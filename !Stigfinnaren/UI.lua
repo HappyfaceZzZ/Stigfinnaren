@@ -587,6 +587,7 @@ function UI.Render()
     end
     for _, reason in ipairs(inf and inf.reasons or {}) do chips[#chips + 1] = { reason, C.good } end
     if inf and inf.gear then chips[#chips + 1] = { "gear: " .. inf.gear, C.gold } end
+    if inf and inf.dungeon then chips[#chips + 1] = { inf.dungeon .. " quest", C.info } end
     for _, q in ipairs(step.todoQuests or {}) do
       if q.unlocks then chips[#chips + 1] = { "unlocks " .. q.unlocks, C.good } end
       if q.minLevel and q.minLevel > ((UI.result and UI.result.player and UI.result.player.level) or 0) then

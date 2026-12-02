@@ -39,10 +39,12 @@ the same way, but treats it as a **map of what is left** instead of a checklist:
 1. **Install the guide.** With the CurseForge app, install
    [Guidelime](https://www.curseforge.com/wow/addons/guidelime), the TUG guide
    (GuideLime_TUGs_Forever) and, strongly recommended,
-   [Questie](https://www.curseforge.com/wow/addons/questie).
+   [Questie](https://www.curseforge.com/wow/addons/questie). Also recommended:
+   GearQuestForever, Leatrix Maps, Attune and OneForAll (the setup shows which you have).
 2. **Install Stigfinnaren.** Download this repository and run `.\install.ps1` in
    PowerShell. It finds WoW, checks the addons above and copies Stigfinnaren in.
-3. **Log in.** The window appears below the minimap. There is no guide to pick:
+3. **Log in.** The first time, a short setup opens (see below). Then the window appears
+   below the minimap. There is no guide to pick:
    Stigfinnaren chooses the TUG parts for your faction and race, reads your quest log
    and finished quests, and starts at the right step, even on a character you have
    played before.
@@ -58,6 +60,37 @@ the same way, but treats it as a **map of what is left** instead of a checklist:
    automatically. Nothing to set up.
 
 Type `/sf help` in game for every command.
+
+### First-time setup
+
+The first time you log in, four short pages:
+
+1. **Your addons:** what Stigfinnaren needs (Guidelime, TUG), what we **recommend**
+   (Questie, GearQuestForever, Leatrix Maps, Attune, OneForAll), and the ones you already have
+   that work together with it. Missing ones are marked, so you know what to install.
+   AllClassPlan shows up as *not needed* if you have it: OneForAll's info bar already shows
+   new trainer spells, and AllClassPlan's reminders can't be switched off.
+2. **How much should it do?** **Recommended** is what we tuned for the fastest leveling;
+   **Only show the way** keeps just the window and the arrow. Any switch that differs from
+   the recommended setup is marked.
+3. **Who does what:** each job (accepting quests, selling junk, ...) with the addon that
+   does it now and the one we recommend. **Use Stigfinnaren** (or **Use all recommended**)
+   moves a job over and turns it off in the other addon. That includes Questie's own quest
+   tracker, which is hidden at once (no `/reload`), so you don't get two quest lists.
+4. **Ready:** the few commands worth knowing.
+
+<p>
+  <img src="docs/images/setup-addons.png" width="32%" alt="Setup: your addons">
+  <img src="docs/images/setup-settings.png" width="32%" alt="Setup: recommended settings">
+  <img src="docs/images/setup-jobs.png" width="32%" alt="Setup: who does what">
+</p>
+
+Run it again any time with `/sf setup` or the button on the options page.
+
+**What stays on screen:** after **Use all recommended**, the Stigfinnaren window is the one
+to follow. Guidelime's window is hidden and Questie's tracker is off. Still shown: Questie's
+quest marks on the map and minimap, the minimap buttons of your addons (OneForAll or Leatrix
+Plus can gather them), and the other addons' own windows when you open them.
 
 ## A tour
 
@@ -127,7 +160,7 @@ All of these are on by default, and each can be turned off on the options page.
 | | Helper | What it does |
 |---|---|---|
 | ⚡ | **Auto quests** | TUG quests the route still wants are accepted and handed in as soon as you talk to the NPC. Hold **Shift** to do it yourself. Other quests are never touched. |
-| 🎁 | **Rewards** | If no choice is an upgrade you can use, the one that sells for the most is taken. If one looks like an upgrade, you pick (chat says which). |
+| 🎁 | **Rewards** | If no choice is an upgrade you can use, the one that sells for the most is taken. If one is an upgrade, you pick (chat says which). With OneForAll installed, "upgrade" means by its stat weights for your class and spec (chat shows the % gain), not just a higher item level. |
 | 🦅 | **Flights** | On a "Fly to" step, opening the flight master flies you there. |
 | 💰 | **Vendor** | Gray items are sold and gear repaired when you open a vendor. A warning when 3 or fewer bag slots are left. |
 | 🎯 | **Buttons** | The step's quest item, and a button that targets the next objective mob. Both can be key-bound. |
@@ -144,7 +177,7 @@ The small jobs that cost time when you forget them. They show up as cards under
 | 🗑️ | **Gray quests** | Unfinished gray quests in your log get an "Abandon?" card. **Yes** abandons them, **No** keeps them for good. Finished ones and old quests that open a better one are left alone. |
 | 🗺️ | **Flight paths** | A flight master you haven't talked to within 300 yards gets a reminder card. TUG's "Get the flight path" steps check themselves off once you know the flight point. |
 | 🏠 | **Hearthstone** | On a "Set hearth" step the innkeeper binds you. If the next hearthstone step would take you somewhere else than where your hearthstone is set, a card says so. |
-| 📖 | **Trainer** | A reminder at every even level, with "your trainer is here" in a capital. The trainer prints what the new spells cost. |
+| 📖 | **Trainer** | A reminder at every even level, with "your trainer is here" in a capital. The trainer prints what the new spells cost. With *New trainer spells* on OneForAll's info bar, OneForAll does this instead. |
 | 🍞 | **Supplies** | A warning when food, drink (if you use mana) or ammo (hunters) runs low. Vendors top you up with the best item you can use, never spending more than a quarter of your money. |
 | 📜 | **Old quest items** | Quest items from finished quests are sold at vendors. The ones that can't be sold get a "Delete?" card. |
 | 📌 | **Quest tracker** | The game's tracker shows the quests of the next steps, and nothing else. |
@@ -157,8 +190,8 @@ Cards too, for things only Stigfinnaren can see. Each can be turned off.
 | | Tip | When |
 |---|---|---|
 | ⏳ | **Wait for the group** | Someone in the group is dead or offline: don't pull the next mobs yet. |
-| 🏰 | **Dungeon for your group** | 3+ in the group and a dungeon fits your level and side (from OneForAll's dungeon list). |
-| ⭐ | **Talent points** | You have unspent points; the card says where your talent plan is (AllClassPlan or OneForAll). |
+| 🏰 | **Dungeon for your group** | 3+ in the group and a dungeon fits your level and side (from OneForAll or Attune), with its quests: how many are in your log and where to pick up the rest (Attune). |
+| ⭐ | **Talent points** | You have unspent points; the card says where your talent plan is (OneForAll). |
 | 🛏️ | **A good place to stop** | After 45 minutes, when you are resting in an inn or a city: logging out here earns rested XP. |
 
 ## Works with your other addons
@@ -173,10 +206,18 @@ addon, so it reads the other addons' own settings and steps aside where they alr
 | **EllesmereUI** | *Auto sell junk* / *Auto repair* (on by default) | selling gray items / repairing | yes |
 | **Ellesmere Quest Tracker** | *Auto accept* / *Auto turn in* / *Auto track zone* | accepting / turning in / the quest tracker | yes |
 | **OneForAll** | *Auto accept* / *Auto turn in* / *Sell junk* / *Auto repair* | the same jobs | yes |
-| **AllClassPlan** | always (it knows your spell ranks) | the trainer reminder | no (no switch) |
+| **Guidelime** | *Auto accept / turn in* ("Current", on by default) / *Auto select flight* | accepting / turning in / picking the flight | yes |
+| **Questie** | *Auto accept* / *Auto complete* (off by default) | accepting / turning in | yes |
+| **Questie** | its tracker with *Auto track quests* (on by default) | the quest tracker | yes (turns its tracker off, no reload) |
+| **OneForAll** | its info bar with *New trainer spells* | the trainer reminder (recommended: OneForAll) | – |
+| **AllClassPlan** | always | the trainer and talent reminders | no (no switch; not needed, turn it off under AddOns) |
 | **Leatrix Maps** | – | nothing overlaps; use both | – |
 
 Choosing between quest rewards always stays with Stigfinnaren.
+
+**Why Guidelime can't just be removed:** the TUG guide is a Guidelime guide (its toc needs
+Guidelime), so WoW only loads TUG when Guidelime is on. Stigfinnaren hides Guidelime's window
+and arrow, and the setup turns off its own quest clicks and flights, so it only loads the guide.
 
 **Who does what** (`/sf addons`, or Options > Stigfinnaren > Who does what) lists every job,
 who does it now, and marks it red when two addons do the same thing. **Use Stigfinnaren**
@@ -188,8 +229,15 @@ does what and warns about conflicts.
 
 - **GearQuestForever:** a quest that rewards an upgrade you are hunting gets a gold
   "gear: …" chip, and the speed check never skips it.
-- **OneForAll:** its dungeon list feeds the dungeon card.
-- **AllClassPlan / OneForAll:** named on the talent card as where your talent plan is.
+- **OneForAll:** its dungeon list feeds the dungeon card, and its stat weights (Gear Planner
+  Value) decide which quest reward is an upgrade for your class.
+- **OneForAll:** with *New trainer spells* on its info bar, it does the trainer reminder and
+  Stigfinnaren's stays quiet. Named on the talent card as where your talent plan is.
+- **Attune:** route steps whose quest leads to a dungeon quest get a blue "The Deadmines quest"
+  chip, and the dungeon card lists that dungeon's quests: how many are in your log and where
+  to pick up the rest. Attune's own window still works as before; Stigfinnaren only reads its data.
+
+<p><img src="docs/images/attune.png" width="45%" alt="The Deadmines quest chip and the dungeon card with Attune"></p>
 
 ## How it works
 
@@ -233,6 +281,9 @@ if it cannot find WoW.
 GuideLime_TUGs_Forever (the TUG guide).
 **Strongly recommended:** [Questie](https://www.curseforge.com/wow/addons/questie), which
 supplies places, mob levels, quest items and elite info.
+**Recommended:** GearQuestForever (gear chips), Leatrix Maps, Attune (dungeon quests) and
+OneForAll (reward stat weights, dungeons, trainer spells on its info bar). AllClassPlan is
+not needed.
 If you level in a group, everyone should have Stigfinnaren.
 
 ## Commands
@@ -259,6 +310,7 @@ the minimap icon.
 | `/sf session` | what this session gave: time, XP, levels, quests |
 | `/sf wait` · `dungeons` · `talents` · `rested` | turn each tip on/off |
 | `/sf addons` | who does what among your addons, and the page to fix conflicts |
+| `/sf setup` | the first-time setup again |
 | `/sf debug` | show all errors in chat |
 
 **Key bindings** (Esc > Key Bindings > AddOns > Stigfinnaren): show/hide the window,

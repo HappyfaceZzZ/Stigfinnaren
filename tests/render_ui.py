@@ -318,6 +318,7 @@ def with_names(lua):
     names = lua.table_from(QUEST_NAMES)
     lua.globals().QUEST_NAMES = names
     lua.execute("""
+      StigfinnarenDB = { setupDone = '0.1.0' }   -- pictures of the window, not the setup guide
       local G = ADDON_NS.Game
       local orig = G.QuestName
       G.QuestName = function(id, fb) return QUEST_NAMES[id] or orig(id, fb) end

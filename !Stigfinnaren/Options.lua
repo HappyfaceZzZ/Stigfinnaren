@@ -135,6 +135,8 @@ function O.Create()
   reset:SetPoint("TOPLEFT", 20, y)
   local hidden = button(panel, "Show hidden suggestions", 190, function() SlashCmdList.STIGFINNAREN("class") end)
   hidden:SetPoint("LEFT", reset, "RIGHT", 8, 0)
+  local setup = button(panel, "Run setup again", 150, function() SlashCmdList.STIGFINNAREN("setup") end)
+  setup:SetPoint("LEFT", hidden, "RIGHT", 8, 0)
   y = y - 34
 
   panel.info = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")

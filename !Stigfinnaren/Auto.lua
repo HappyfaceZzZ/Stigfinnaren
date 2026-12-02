@@ -52,22 +52,58 @@ function A.WantHandIn(id, title, Game)
 end
 
 -- Rewards ---------------------------------------------------------------------
--- choices = { { index, usable, equipLoc, ilvl, equippedIlvl, sell } }
--- Returns { index, upgrade = true/false } or nil when nothing is known.
+-- choices = { { index, usable, equipLoc, ilvl, equippedIlvl, sell, score } }
+-- score (from OneForAll's stat weights for your class and spec, when it is installed):
+-- { kind = "up" | "new" | "down" | "same" | "worn", pct = change in % of your whole gear }
+-- With a score for every usable piece of gear, that decides; otherwise item level does.
+-- Returns { index, upgrade = true/false, pct, weights = true } or nil when nothing is known.
 local NOT_GEAR = { [""] = true, INVTYPE_BAG = true, INVTYPE_AMMO = true, INVTYPE_QUIVER = true,
                    INVTYPE_TABARD = true, INVTYPE_BODY = true, INVTYPE_NON_EQUIP = true }
+local function isGear(c) return c.usable and c.equipLoc and not NOT_GEAR[c.equipLoc] end
 function A.PickReward(choices)
+  local scored, anyGear = true, false
+  for _, c in ipairs(choices or {}) do
+    if isGear(c) then
+      anyGear = true
+      if not c.score then scored = false end
+    end
+  end
+  scored = scored and anyGear
   local best, bestGain, richest, bestSell
   for _, c in ipairs(choices or {}) do
-    if c.usable and c.equipLoc and not NOT_GEAR[c.equipLoc] and c.ilvl then
-      local gain = c.ilvl - (c.equippedIlvl or 0)
-      if gain > 0 and (not bestGain or gain > bestGain) then best, bestGain = c, gain end
+    if isGear(c) then
+      local gain
+      if scored then
+        local k = c.score.kind
+        -- "new": nothing of value worn there (an empty slot): always worth it
+        if k == "up" then gain = c.score.pct or 0.1 elseif k == "new" then gain = 1000 + (c.score.pct or 0) end
+      elseif c.ilvl then
+        gain = c.ilvl - (c.equippedIlvl or 0)
+        if gain <= 0 then gain = nil end
+      end
+      if gain and (not bestGain or gain > bestGain) then best, bestGain = c, gain end
     end
     if c.sell and (not bestSell or c.sell > bestSell) then richest, bestSell = c, c.sell end
   end
-  if best then return { index = best.index, upgrade = true } end
-  if richest then return { index = richest.index, upgrade = false } end
+  if best then
+    return { index = best.index, upgrade = true, weights = scored or nil, pct = scored and best.score.pct or nil }
+  end
+  if richest then return { index = richest.index, upgrade = false, weights = scored or nil } end
   return nil
+end
+
+-- OneForAll's Gear Planner Value: the change this item makes to your gear (nil = not installed / no data)
+function A.GearScore(link)
+  if not link then return nil end
+  local isLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  if not (isLoaded and isLoaded("OneForAll")) then return nil end
+  local ofa = rawget(_G, "OneForAll")
+  local GV = type(ofa) == "table" and ofa.GearValue
+  local id = tonumber(link:match("item:(%d+)"))
+  if type(GV) ~= "table" or type(GV.Change) ~= "function" or not id then return nil end
+  local ok, kind, pct = pcall(GV.Change, id, link)
+  if not ok or not kind then return nil end
+  return { kind = kind, pct = pct }
 end
 
 -- Flights ---------------------------------------------------------------------
@@ -213,21 +249,24 @@ SF.On("QUEST_COMPLETE", function()
     local name, _, _, ilvl, _, _, _, _, loc, _, sell = GetItemInfo(link or "")
     if not name then return end            -- item not cached yet: let the player choose
     choices[i] = { index = i, usable = usable, equipLoc = loc, ilvl = ilvl, sell = sell,
-                   equippedIlvl = equippedIlvl(loc), link = link }
+                   equippedIlvl = equippedIlvl(loc), link = link, score = A.GearScore(link) }
   end
   local pick = A.PickReward(choices)
   if not pick then return end
   local link = choices[pick.index].link
   if pick.upgrade then
-    SF.Print("Pick your reward: " .. link .. " looks like an upgrade.")
+    local how = pick.weights and (pick.pct and string.format(" (+%.1f%% for your gear, OneForAll's stat weights)", pick.pct)
+                                  or " (an empty slot, OneForAll's stat weights)") or ""
+    SF.Print("Pick your reward: " .. link .. " looks like an upgrade" .. how .. ".")
   else
-    SF.Print("Took " .. link .. " (sells for " .. A.Money(choices[pick.index].sell) .. ").")
+    SF.Print("Took " .. link .. " (sells for " .. A.Money(choices[pick.index].sell) .. ")"
+      .. (pick.weights and "; no upgrade for your class by OneForAll's stat weights." or "."))
     GetQuestReward(pick.index)
   end
 end)
 
 SF.On("TAXIMAP_OPENED", function()
-  if paused("fly") then return end
+  if paused("fly") or partner("fly") then return end
   local step = SF.result and SF.result.current
   if not (step and step.kind == "fly" and step.fly) then return end
   local names, reach = {}, {}

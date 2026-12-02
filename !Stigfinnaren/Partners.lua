@@ -12,31 +12,48 @@
 --   Leatrix Plus       LeaPlusDB.AutomateQuests / AutoSellJunk / AutoRepairGear == "On"
 --   EllesmereUIQoL     EllesmereUIDB.autoSellJunk / autoRepair (nil counts as on)
 --   Ellesmere tracker  <profile>.questTracker.autoAccept / autoTurnIn / autoTrackZone
---   OneForAll          OneForAllDB.qol.autoAccept / autoTurnIn / sellJunk / autoRepair
---   AllClassPlan       its class part (AllClassPlan_Warrior, ...) has a trainer reminder
+--   OneForAll          OneForAllDB.qol.autoAccept / autoTurnIn / sellJunk / autoRepair; its info bar
+--                      (qol.infoBar == true) with the "trainer" element shows new trainer spells
+--   AllClassPlan       its class part (AllClassPlan_Warrior, ...) has a trainer reminder and
+--                      reminds you of unspent talent points; no switch: not needed with OneForAll's bar
+--   Guidelime          GuidelimeData.autoAcceptQuests / autoTurnInQuests ("Current" by default:
+--                      its own current guide = TUG, even with its window hidden), autoSelectFlight
+--   Questie            Questie.db.profile.autoAccept.enabled / autocomplete (off by default);
+--                      its tracker (trackerEnabled + autoTrackQuests, on by default) tracks every quest;
+--                      turned off like its own /questie tracker toggle: the flag, then QuestieTracker:Update()
 local _, SF = ...
 SF = SF or {}
 local P = {}
 SF.Partners = P
 
-P.JOBS = { "accept", "turnin", "sell", "repair", "tracker", "trainer" }
+P.JOBS = { "accept", "turnin", "fly", "sell", "repair", "tracker", "trainer", "talents" }
 P.JOB_LABEL = {
-  accept = "Accept quests", turnin = "Turn in quests", sell = "Sell junk", repair = "Repair",
-  tracker = "Quest tracker", trainer = "Trainer reminder",
+  accept = "Accept quests", turnin = "Turn in quests", fly = "Pick the flight", sell = "Sell junk", repair = "Repair",
+  tracker = "Quest tracker", trainer = "Trainer reminder", talents = "Talent points",
 }
-local WORDS = { accept = "accepting quests", turnin = "turning in quests", sell = "selling junk",
-                repair = "repairing", tracker = "the quest tracker", trainer = "the trainer reminder" }
+local WORDS = { accept = "accepting quests", turnin = "turning in quests", fly = "picking the flight",
+                sell = "selling junk", repair = "repairing", tracker = "the quest tracker",
+                trainer = "the trainer reminder", talents = "the talent reminder" }
 
 -- our options and the jobs they cover
 P.OPTION_JOBS = { auto = { "accept", "turnin" }, vendor = { "sell", "repair" }, trainer = { "trainer" },
-                  tracker = { "tracker" } }
+                  tracker = { "tracker" }, fly = { "fly" }, talents = { "talents" } }
 P.JOB_OPTION = { accept = "auto", turnin = "auto", sell = "vendor", repair = "vendor", trainer = "trainer",
-                 tracker = "tracker" }
+                 tracker = "tracker", fly = "fly", talents = "talents" }
 
 local function lea(env, key) return env.lea and env.lea[key] == "On" end
 local function eui(env, key) return env.eui ~= nil and env.eui[key] ~= false end
 local function eqt(env, key) return env.eqt and env.eqt[key] == true end
 local function ofa(env, key) return env.ofa and env.ofa[key] == true end
+local function gl(env, key) local v = env.gl and env.gl[key]; return v ~= nil and v ~= false end
+local function qp(env) return env.qp end
+local function classPart(e) return e.loaded("AllClassPlan_" .. (e.classPart or "")) end
+-- OneForAll's info bar is on and shows this element
+local function ofaBar(e, key)
+  if not (e.ofa and e.ofa.infoBar == true and type(e.ofa.infoBarItems) == "table") then return false end
+  for _, k in ipairs(e.ofa.infoBarItems) do if k == key then return true end end
+  return false
+end
 local function set(tbl, key, value) return function(env) if env[tbl] then env[tbl][key] = value end end end
 
 -- { job, addon folder, name shown, on(env), fix(env) or nil, where to turn it off }
@@ -73,10 +90,52 @@ P.RULES = {
   { job = "repair", addon = "OneForAll", name = "OneForAll", on = function(e) return ofa(e, "autoRepair") end,
     fix = set("ofa", "autoRepair", false), where = "OneForAll (/ofa) > QoL" },
 
-  { job = "trainer", addon = "AllClassPlan", name = "AllClassPlan",
-    on = function(e) return e.loaded("AllClassPlan_" .. (e.classPart or "")) end,
-    where = "AllClassPlan's trainer reminder can't be turned off" },
+  { job = "trainer", addon = "OneForAll", name = "OneForAll", on = function(e) return ofaBar(e, "trainer") end,
+    where = "OneForAll's info bar (right-click it) > New trainer spells" },
+
+  { job = "trainer", addon = "AllClassPlan", name = "AllClassPlan", on = classPart,
+    where = "AllClassPlan has no switch: turn it off under AddOns at the character screen" },
+  { job = "talents", addon = "AllClassPlan", name = "AllClassPlan", on = classPart,
+    where = "AllClassPlan has no switch: turn it off under AddOns at the character screen" },
+
+  -- Guidelime keeps running its own copy of the TUG guide even with its window hidden
+  { job = "accept", addon = "Guidelime", name = "Guidelime", on = function(e) return gl(e, "autoAcceptQuests") end,
+    fix = set("gl", "autoAcceptQuests", false), where = "Guidelime options > Automation" },
+  { job = "turnin", addon = "Guidelime", name = "Guidelime", on = function(e) return gl(e, "autoTurnInQuests") end,
+    fix = set("gl", "autoTurnInQuests", false), where = "Guidelime options > Automation" },
+  { job = "fly", addon = "Guidelime", name = "Guidelime", on = function(e) return e.gl and e.gl.autoSelectFlight == true end,
+    fix = set("gl", "autoSelectFlight", false), where = "Guidelime options > Automation" },
+
+  { job = "accept", addon = "Questie", name = "Questie",
+    on = function(e) local p = qp(e); return p and type(p.autoAccept) == "table" and p.autoAccept.enabled == true end,
+    fix = function(e) e.qp.autoAccept.enabled = false end, where = "Questie options (/questie) > Auto" },
+  { job = "turnin", addon = "Questie", name = "Questie",
+    on = function(e) local p = qp(e); return p and p.autocomplete == true end,
+    fix = function(e) e.qp.autocomplete = false end, where = "Questie options (/questie) > Auto" },
+  { job = "tracker", addon = "Questie", name = "Questie",
+    on = function(e) local p = qp(e); return p and p.trackerEnabled ~= false and p.autoTrackQuests ~= false end,
+    fix = function(e) e.qp.trackerEnabled = false; if e.questieTracker then e.questieTracker() end end,
+    where = "Questie options (/questie) > Tracker > Enable tracker" },
 }
+
+-- What we recommend for each job, and why. OneForAll's info bar already shows new trainer
+-- spells when you have put that element on it; AllClassPlan isn't needed.
+P.RECOMMEND = {
+  accept = "only the quests the route wants",
+  turnin = "rewards: picks the upgrade or the best sell value",
+  sell = "also sells old quest items and buys supplies in the same visit",
+  repair = "one vendor visit does everything",
+  tracker = "shows the quests of the next steps",
+  trainer = "a reminder at even levels",
+  fly = "flies to the route's next step",
+  talents = "a card for unspent points",
+}
+function P.Recommended(env, job)
+  if job == "trainer" and env.loaded("OneForAll") and ofaBar(env, "trainer") then
+    return "OneForAll", "its info bar shows new trainer spells"
+  end
+  return "Stigfinnaren", P.RECOMMEND[job]
+end
 
 -- job -> list of rules that are on right now (in the order above)
 function P.Doers(env)
@@ -108,9 +167,11 @@ function P.Status(env, ours)
       if not r.fix then fixable = false; manual[#manual + 1] = r.where end
     end
     local owner = names[1] or ((ours and ours(job)) and "Stigfinnaren" or nil)
+    local rec, why = P.Recommended(env, job)
     out[#out + 1] = { job = job, label = P.JOB_LABEL[job], owner = owner, names = names,
                       conflict = #names > 1, fixable = #list > 0 and fixable, manual = manual,
-                      partner = #list > 0 }
+                      partner = #list > 0, recommended = rec, why = why,
+                      asRecommended = owner == rec and #names <= 1 }
   end
   return out
 end
@@ -188,6 +249,13 @@ local function eqtSettings()
   return type(addon) == "table" and type(addon.questTracker) == "table" and addon.questTracker or nil
 end
 
+-- Questie's settings (AceDB: unset keys read its defaults)
+local function questieProfile()
+  local q = rawget(_G, "Questie")
+  local ok, p = pcall(function() return q.db.profile end)
+  return ok and type(p) == "table" and p or nil
+end
+
 function P.Env()
   local class
   if UnitClass then class = select(2, UnitClass("player")) end
@@ -198,6 +266,12 @@ function P.Env()
     eui = type(rawget(_G, "EllesmereUIDB")) == "table" and EllesmereUIDB or nil,
     eqt = eqtSettings(),
     ofa = type(ofaDB) == "table" and type(ofaDB.qol) == "table" and ofaDB.qol or nil,
+    gl = type(rawget(_G, "GuidelimeData")) == "table" and GuidelimeData or nil,
+    qp = questieProfile(),
+    -- hide Questie's tracker now, the way its own toggle does (in combat: at its next update)
+    questieTracker = function()
+      pcall(function() QuestieLoader:ImportModule("QuestieTracker"):Update() end)
+    end,
     classPart = PARTS[class or ""],
   }
 end

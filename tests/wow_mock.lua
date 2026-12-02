@@ -681,3 +681,13 @@ Settings.RegisterCanvasLayoutSubcategory = function(parent, frame, name)
   function c:GetID() return self.ID end
   return c
 end
+
+-- Setup.lua: installed addons, enabled buttons, Esc-closable frames
+INSTALLED = {}   -- folder -> true (installed but maybe not loaded); LOADED counts as installed
+function GetAddOnInfo(name)
+  if LOADED[name] or INSTALLED[name] then return name, name, "", true, nil end
+  return nil, nil, nil, false, "MISSING"
+end
+function Methods:SetEnabled(v) self._enabled = v and true or false end
+function Methods:IsEnabled() return self._enabled ~= false end
+UISpecialFrames = {}

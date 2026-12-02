@@ -2,7 +2,9 @@
 -- it can tell you.
 --  * GearQuestForever: quests that reward a gear upgrade you are hunting get a "gear"
 --    chip, and the speed check never skips them
---  * OneForAll: a dungeon that fits your level, when you have a group for it
+--  * OneForAll / Attune: a dungeon that fits your level, when you have a group for it,
+--    with its quests (Attune: done, in your log, still to pick up and where)
+--  * Attune: route steps whose quest leads to a dungeon quest get a "<dungeon> quest" chip
 --  * unspent talent points (and where your talent plan is: AllClassPlan / OneForAll)
 --  * rested XP: a good place to stop when you are resting after a long session
 --  * the group: wait for someone who is dead or offline
@@ -38,10 +40,74 @@ function I.Dungeon(list, level, faction, ignore)
     if lo and hi and ours and level >= lo and level <= hi and not (ignore and ignore[d.name]) then
       -- the one you are most in the middle of
       local mid = math.abs(level - (lo + hi) / 2)
-      if not best or mid < best.mid then best = { name = d.name, lo = lo, hi = hi, area = d.area, mid = mid } end
+      if not best or mid < best.mid then
+        best = { name = d.name, lo = lo, hi = hi, area = d.area, mid = mid, source = d.source }
+      end
     end
   end
   return best
+end
+
+-- "The Deadmines" and "Deadmines" are the same dungeon
+function I.Key(name)
+  return (tostring(name or ""):lower():gsub("^the%s+", ""):gsub("[^%w]", ""))
+end
+
+-- Attune's dungeon quests. attunes = Attune_Data.attunes, steps = Attune_Data.steps,
+-- group = the name Attune gives its dungeon group. Returns
+--  list: { { name, key, level = "17-26", territory, source, quests = { { id, where } } } }
+--        (quests = the ones you pick up for the dungeon, its "Pick Up" steps)
+--  byQuest: quest id -> dungeon name, for those and the quests leading up to them
+function I.AttuneDungeons(attunes, steps, faction, group)
+  local list, byId, byQuest = {}, {}, {}
+  for _, a in ipairs(attunes or {}) do
+    local side = a.FACTION == "Both" and "Contested" or a.FACTION
+    if a.GROUP == group and (side == "Contested" or side == faction) and a.LEVELS then
+      local d = { name = a.NAME, key = I.Key(a.NAME), level = a.LEVELS, territory = side, source = "Attune", quests = {} }
+      list[#list + 1] = d
+      byId[a.ID] = d
+    end
+  end
+  for _, st in ipairs(steps or {}) do
+    local d = byId[st.ID_ATTUNE]
+    local id = tonumber(st.ID_WOWHEAD)
+    if d and id and id > 0 and (st.TYPE == "Pick Up" or st.TYPE == "Quest" or st.TYPE == "Turn In") then
+      byQuest[id] = byQuest[id] or d.name
+      if st.TYPE == "Pick Up" then
+        local seen = false
+        for _, q in ipairs(d.quests) do if q.id == id then seen = true end end
+        if not seen then d.quests[#d.quests + 1] = { id = id, where = st.LOCATION } end
+      end
+    end
+  end
+  return list, byQuest
+end
+
+-- How far you are with a dungeon's quests: { done, log, todo = { { id, where } } }
+function I.QuestStatus(quests, done, inLog)
+  local out = { done = 0, log = 0, todo = {} }
+  for _, q in ipairs(quests or {}) do
+    if done(q.id) then out.done = out.done + 1
+    elseif inLog(q.id) then out.log = out.log + 1
+    else out.todo[#out.todo + 1] = q end
+  end
+  return out
+end
+
+-- "Quests: 2 in your log, 1 to pick up in Stormwind City" (nil when nothing is left)
+function I.QuestLine(st)
+  if not st then return nil end
+  local parts = {}
+  if st.log > 0 then parts[#parts + 1] = st.log .. " in your log" end
+  if #st.todo > 0 then
+    local where, seen = {}, {}
+    for _, q in ipairs(st.todo) do
+      if q.where and q.where ~= "" and not seen[q.where] then seen[q.where] = true; where[#where + 1] = q.where end
+    end
+    parts[#parts + 1] = #st.todo .. " to pick up" .. (#where > 0 and (" in " .. table.concat(where, ", ")) or "")
+  end
+  if #parts == 0 then return nil end
+  return "Quests: " .. table.concat(parts, ", ")
 end
 
 -- Group members to wait for: { { name, dead, offline } } -> names with why
@@ -66,9 +132,10 @@ function I.Cards(o)
   end
   if o.dungeon then
     local d = o.dungeon
+    local quests = I.QuestLine(d.status)
     out[#out + 1] = { id = "dungeon", kind = "chore", title = "Dungeon for your group: " .. d.name,
-      text = string.format("Levels %d-%d%s. Good XP and gear while you are grouped (from OneForAll).",
-        d.lo, d.hi, d.area and (", " .. d.area) or "") }
+      text = string.format("Levels %d-%d%s. %s (from %s).", d.lo, d.hi, d.area and (", " .. d.area) or "",
+        quests or "Good XP and gear while you are grouped", d.source or "OneForAll") }
   end
   if o.talents and o.talents.points > 0 then
     local n = o.talents.points
@@ -112,11 +179,53 @@ function I.Gear()
   return gearCache
 end
 
-function I.DungeonNow(level, groupSize, ignore)
-  if groupSize < I.DUNGEON_GROUP or not loaded("OneForAll") then return nil end
-  local ofa = rawget(_G, "OneForAll")
-  if type(ofa) ~= "table" or type(ofa.DUNGEONS) ~= "table" then return nil end
-  return I.Dungeon(ofa.DUNGEONS, level, UnitFactionGroup("player"), ignore)
+-- Attune's dungeons and dungeon quests (its data doesn't change while playing: read once)
+local attuneList, attuneByQuest
+function I.Attune()
+  if attuneList then return attuneList, attuneByQuest end
+  local data, lang = rawget(_G, "Attune_Data"), rawget(_G, "AttuneLang")
+  if not (loaded("Attune") and type(data) == "table" and type(data.attunes) == "table"
+          and type(data.steps) == "table") then
+    return {}, {}
+  end
+  local okGroup, group = pcall(function() return lang and lang["DUNGEONS"] end)
+  local ok, list, byQuest = pcall(I.AttuneDungeons, data.attunes, data.steps, UnitFactionGroup("player"),
+                                  okGroup and group or "Dungeons")
+  if not ok then return {}, {} end
+  attuneList, attuneByQuest = list, byQuest
+  return list, byQuest
+end
+
+function I.ResetAttune() attuneList, attuneByQuest = nil, nil end   -- tests
+
+-- quest id -> dungeon name (Attune), for the chip on route steps
+function I.QuestDungeon()
+  local _, byQuest = I.Attune()
+  return byQuest
+end
+
+-- done(id), inLog(id): from Game
+function I.DungeonNow(level, groupSize, ignore, done, inLog)
+  if groupSize < I.DUNGEON_GROUP then return nil end
+  local faction = UnitFactionGroup("player")
+  local attune = I.Attune()
+  local ofa = loaded("OneForAll") and rawget(_G, "OneForAll")
+  local best
+  if type(ofa) == "table" and type(ofa.DUNGEONS) == "table" then
+    best = I.Dungeon(ofa.DUNGEONS, level, faction, ignore)
+    if best then best.source = "OneForAll" end
+  end
+  if not best and #attune > 0 then best = I.Dungeon(attune, level, faction, ignore) end
+  if not best then return nil end
+  -- its quests, from Attune
+  for _, d in ipairs(attune) do
+    if d.key == I.Key(best.name) then
+      if done and inLog then best.status = I.QuestStatus(d.quests, done, inLog) end
+      if best.source ~= "Attune" then best.source = best.source .. " and Attune" end
+      break
+    end
+  end
+  return best
 end
 
 function I.Talents()

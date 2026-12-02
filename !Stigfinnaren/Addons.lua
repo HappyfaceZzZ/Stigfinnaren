@@ -32,6 +32,7 @@ function A.Lines()
   for _, s in ipairs(P.Status(P.Env(), P.Ours)) do
     local who = s.owner or "nobody (off)"
     if s.conflict then who = table.concat(s.names, " + ") .. "  <- two addons do the same" end
+    if not s.asRecommended then who = who .. "  (recommended: " .. s.recommended .. ")" end
     out[#out + 1] = s.label .. ": " .. who
   end
   return out
@@ -57,9 +58,12 @@ function A.Refresh()
       r.label:SetText(s.label)
       r.owner:SetText(ownerText(s))
       local note = ""
-      if s.partner and not s.fixable then note = "Turn it off in " .. table.concat(s.manual, "; ") .. "." end
+      if not s.asRecommended then
+        note = "Recommended: " .. s.recommended .. " (" .. s.why .. ")."
+        if s.partner and not s.fixable then note = note .. " Turn it off in " .. table.concat(s.manual, "; ") .. "." end
+      end
       r.note:SetText(SF.Colorize(note, SF.color.muted))
-      if s.partner and s.fixable then r.button:Show() else r.button:Hide() end
+      if s.partner and s.fixable and s.recommended == "Stigfinnaren" then r.button:Show() else r.button:Hide() end
     end
   end
 end

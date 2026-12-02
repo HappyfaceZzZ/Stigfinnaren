@@ -33,5 +33,6 @@ Chores.lua
 Insights.lua
 Options.lua
 Addons.lua
+Setup.lua
 MinimapIcon.lua
 Main.lua

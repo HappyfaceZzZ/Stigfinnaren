@@ -316,10 +316,13 @@ local function suggestions(player, routed)
   extra = {}
   if db.dungeons then
     local ignore = ch.dungeonIgnore[player.level] or {}
-    extra.dungeon = IN.DungeonNow(player.level, player.groupSize or 1, ignore)
+    extra.dungeon = IN.DungeonNow(player.level, player.groupSize or 1, ignore,
+      function(id) return G.IsCompleted(id) end, function(id) return G.LogQuest(id) ~= nil end)
     chores.dungeon = extra.dungeon
   end
-  if db.talents and ch.talentsDismissed ~= player.level then extra.talents = IN.Talents() end
+  if db.talents and not SF.Partners.By("talents") and ch.talentsDismissed ~= player.level then
+    extra.talents = IN.Talents()
+  end
   if db.rested and not restDismissed and IsResting and IsResting()
      and GetTime() - (session.start or GetTime()) >= IN.REST_AFTER then
     extra.rest = { rested = GetXPExhaustion and GetXPExhaustion() or 0, xpMax = player.xpMax }
@@ -449,6 +452,7 @@ local function plan(sync)
   -- XP per shown step, distances, time, grind spots, group notes
   local speed = G.Speed()
   local gear = SF.Insights.Gear()
+  local dungeonOf = SF.Insights.QuestDungeon()
   local projected, secs = 0, 0
   local shown = { current }
   for _, s in ipairs(upcoming) do shown[#shown + 1] = s end
@@ -481,8 +485,8 @@ local function plan(sync)
     end
     if xp and xp > 0 then inf.xp, inf.xpExact = xp, exact end
     for _, q in ipairs(s.quests or {}) do
-      local item = gear[q.id]
-      if item then inf.gear = item; break end
+      if gear[q.id] then inf.gear = gear[q.id] end
+      if dungeonOf[q.id] then inf.dungeon = dungeonOf[q.id] end
     end
     if not inf.point and start then inf.point = locate(s, start) end
     if inf.point and start and not inf.dist then
@@ -836,6 +840,10 @@ SF.On("PLAYER_LOGIN", function()
   SF.Buttons.Create()
   SF.Options.Create()
   SF.Addons.Create()
+  -- first time with Stigfinnaren: the setup guide (after the window and guides are ready)
+  if SF.Setup.ShouldShow(StigfinnarenDB) then
+    C_Timer.After(2, function() SF.Try("setup", SF.Setup.Open) end)
+  end
   SF.MinimapIcon.Create()
   if not SF.captureReady or #SF.guides == 0 then
     UI.emptyTitle = "No TUG guide found"
@@ -987,6 +995,8 @@ SlashCmdList.STIGFINNAREN = function(msg)
           (GP.plan and GP.plan.from == name) and ", leads the route" or ""))
       end
     end
+  elseif msg == "setup" then
+    SF.Setup.Open()
   elseif msg == "addons" then
     SF.Print("Who does what:")
     for _, line in ipairs(SF.Addons.Lines()) do SF.Print("  " .. line) end
@@ -1002,6 +1012,7 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Print("/sf auto   |   /sf fly   |   /sf vendor   |   /sf buttons   |   /sf sound   (each turns that part on/off)")
     SF.Print("/sf abandon | flightpaths | hearth | trainer | supplies | questitems | tracker (on/off)   |   /sf session")
     SF.Print("/sf dungeons | talents | rested | wait (on/off)   |   /sf addons - who does what (your other addons)")
+    SF.Print("/sf setup - the first-time setup again")
     SF.Print("Key bindings: Esc > Key Bindings > AddOns > Stigfinnaren.")
   end
 end

@@ -966,18 +966,18 @@ def options_test(tug):
       O = SF.Options
       CAT = SETTINGS.categories[1]
       NCHECK = 0
-      for _, r in ipairs(REGIONS) do if r._kind == 'CheckButton' and r.key then NCHECK = NCHECK + 1 end end
+      for _, r in ipairs(REGIONS) do if r._kind == 'CheckButton' and r._parent == SF.Options.panel and r.key then NCHECK = NCHECK + 1 end end
       O.panel._scripts.OnShow(O.panel)
       -- untick "Accept and turn in" and "Arrow" on the page
       for _, r in ipairs(REGIONS) do
-        if r._kind == 'CheckButton' and (r.key == 'auto' or r.key == 'arrow') then
+        if r._kind == 'CheckButton' and r._parent == SF.Options.panel and (r.key == 'auto' or r.key == 'arrow') then
           r:SetChecked(false); r:Click()
         end
       end
       AUTO_OFF, ARROW_OFF = StigfinnarenDB.auto, StigfinnarenDB.arrow
       SlashCmdList.STIGFINNAREN('auto')
       AUTO_BOX = nil
-      for _, r in ipairs(REGIONS) do if r._kind == 'CheckButton' and r.key == 'auto' then AUTO_BOX = r._checked end end
+      for _, r in ipairs(REGIONS) do if r._kind == 'CheckButton' and r._parent == SF.Options.panel and r.key == 'auto' then AUTO_BOX = r._checked end end
       SlashCmdList.STIGFINNAREN('options')
       -- minimap icon: registered with LibDBIcon, clicks, tooltip, hide/show
       ICON = DBICON.registered['Stigfinnaren']
@@ -1597,6 +1597,306 @@ def insights_test(tug):
     check("A good place to stop" in g.REST and "talent" not in g.REST, "resting after 45 min: a good place to stop")
 
 
+def setup_test(tug):
+    print("\n25) First-time setup")
+    lua = new_lua()
+    load_addon_file(lua, "Setup.lua")
+    lua.execute("""
+      local S = SF.Setup
+      local st = { Guidelime = 'on', GuideLime_TUGs_Forever = 'on', Questie = 'off', OneForAll = 'on' }
+      NO_ACP = true
+      for _, a in ipairs(S.AddonList(function(f) return st[f] or 'missing' end)) do
+        if a.name == 'AllClassPlan' then NO_ACP = false end
+      end
+      ACP_ON = ''
+      for _, a in ipairs(S.AddonList(function(f) return f == 'AllClassPlan' and 'on' or 'missing' end)) do
+        if a.name == 'AllClassPlan' then ACP_ON = a.kind end
+      end
+      local list = S.AddonList(function(f) return st[f] or 'missing' end)
+      local t = {}
+      for _, a in ipairs(list) do t[#t + 1] = a.name .. '=' .. a.kind .. '/' .. a.state end
+      LIST = table.concat(t, ' ')
+      local on = {}
+      for k, v in pairs(S.PRESETS.recommended) do on[k] = v end
+      REC = S.Matching(function(k) return on[k] end)
+      on.auto = false
+      MIX = S.Matching(function(k) return on[k] end)
+      FIRST, AGAIN = S.ShouldShow({}), S.ShouldShow({ setupDone = '0.1.0' })
+    """)
+    g = lua.globals()
+    print("        " + g.LIST)
+    check("Questie=recommended/off" in g.LIST and "GearQuestForever=recommended/missing" in g.LIST
+          and "OneForAll=recommended/on" in g.LIST and "Leatrix Plus" not in g.LIST,
+          "the addon list: needed, recommended (also when missing), and works-together ones only when installed")
+    check(g.NO_ACP is not False and g.ACP_ON == "notneeded", "AllClassPlan: listed as not needed, only when installed")
+    check(g.REC == "recommended" and g.MIX is None and g.FIRST and not g.AGAIN, "presets are recognised; shown only the first time")
+
+    lua = make_player(tug, """
+      LOADED['Guidelime'] = true; LOADED['GuideLime_TUGs_Forever'] = true; LOADED['Questie'] = true
+      LOADED['EllesmereUIQoL'] = true; LOADED['EllesmereUI'] = true; LOADED['OneForAll'] = true
+      INSTALLED['Leatrix_Maps'] = true
+      EllesmereUIDB = {}
+      OneForAllDB = { qol = { autoAccept = true } }
+    """)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      S = SF.Setup
+      SHOWN = S.frame ~= nil and S.frame:IsShown()
+      local function pageText()
+        local t = {}
+        for _, r in ipairs(REGIONS) do
+          if r._text and r._text ~= '' and r._kind == 'FontString' and r:IsVisible() then
+            local p = r
+            while p and p ~= S.frame do p = p._parent end
+            if p then t[#t + 1] = PlainText(r._text) end
+          end
+        end
+        return table.concat(t, ' | ')
+      end
+      P1 = pageText()
+      SF.SetOption('supplies', false)
+      S.Open(2)
+      P2 = pageText()
+      S.Open(3)
+      P3 = pageText()
+      PRINTED = {}
+      S.UseRecommended()
+      FIXED = EllesmereUIDB.autoSellJunk == false and EllesmereUIDB.autoRepair == false and OneForAllDB.qol.autoAccept == false
+      S.Open(3)
+      P3b = pageText()
+      S.Open(4)
+      S.frame.next:Click()
+      DONE = StigfinnarenDB.setupDone ~= nil and not S.frame:IsShown()
+      -- next login: not again; /sf setup opens it
+      SF.Setup.frame:Hide()
+      SlashCmdList.STIGFINNAREN('setup')
+      AGAIN = S.frame:IsShown() and S.Page() == 1
+    """)
+    check(g.SHOWN, "the setup opens by itself the first time")
+    print("        page 1: " + g.P1)
+    check("installed   Questie" in g.P1 and "not installed   GearQuestForever" in g.P1 and "turned off   Leatrix Maps" in g.P1
+          and "works together" in g.P1, "page 1 lists installed, missing and recommended addons")
+    print("        page 2: " + g.P2)
+    check("Buy food, drink and ammo" in g.P2 and "recommended: on" in g.P2 and "Your own mix" in g.P2,
+          "page 2 marks what differs from Recommended")
+    print("        page 3: " + g.P3)
+    check("Use Stigfinnaren" in g.P3 and "Use all recommended" in g.P3 and "EllesmereUI" in g.P3, "page 3 shows who does each job and the recommended one")
+    print("        after: " + g.P3b)
+    check(g.FIXED and "Use Stigfinnaren" not in g.P3b, "Use all recommended moves every job to the recommended addon")
+    check(g.DONE and g.AGAIN, "Start leveling closes it for good; /sf setup opens it again")
+
+
+def guidelime_questie_test(tug):
+    print("\n26) Guidelime and Questie: their own quest clicks, flights and tracker")
+    lua = new_lua()
+    load_addon_file(lua, "Partners.lua")
+    lua.execute("""
+      local P = SF.Partners
+      local function env(loaded, t) t.loaded = function(n) return loaded[n] == true end; return t end
+      -- Guidelime's defaults: accept/turn in "Current", auto flight on; Questie's: tracker on, auto off
+      local e = env({ Guidelime = true, Questie = true },
+        { gl = { autoAcceptQuests = 'Current', autoTurnInQuests = 'Current', autoSelectFlight = true },
+          qp = { autoAccept = { enabled = false }, autocomplete = false, trackerEnabled = true, autoTrackQuests = true } })
+      local h = P.Evaluate(e)
+      DEFAULTS = h.accept == 'Guidelime' and h.turnin == 'Guidelime' and h.fly == 'Guidelime' and h.tracker == 'Questie'
+      local st = {}
+      for _, s in ipairs(P.Status(e, function() return true end)) do st[s.job] = s end
+      REC = st.accept.recommended == 'Stigfinnaren' and st.accept.fixable and st.tracker.fixable
+      local updated = false
+      e.questieTracker = function() updated = true end
+      P.TakeOver(e, 'tracker')
+      TRACKER_OFF = e.qp.trackerEnabled == false and updated and P.Evaluate(e).tracker == nil
+      e.qp.trackerEnabled = true
+      P.TakeOver(e, 'accept'); P.TakeOver(e, 'turnin'); P.TakeOver(e, 'fly')
+      FIXED = e.gl.autoAcceptQuests == false and e.gl.autoTurnInQuests == false and e.gl.autoSelectFlight == false
+      h = P.Evaluate(e)
+      AFTER = h.accept == nil and h.fly == nil and h.tracker == 'Questie'
+      -- Questie with auto accept on
+      local q = env({ Questie = true }, { qp = { autoAccept = { enabled = true }, autocomplete = true, trackerEnabled = false } })
+      h = P.Evaluate(q)
+      QUESTIE = h.accept == 'Questie' and h.turnin == 'Questie' and h.tracker == nil
+      P.TakeOver(q, 'accept'); P.TakeOver(q, 'turnin')
+      QFIX = q.qp.autoAccept.enabled == false and q.qp.autocomplete == false
+      -- AllClassPlan's class part reminds too, but isn't recommended: OneForAll's info bar does the trainer
+      local a = env({ AllClassPlan = true, AllClassPlan_Mage = true }, { classPart = 'Mage' })
+      for _, s in ipairs(P.Status(a, function() return true end)) do st[s.job] = s end
+      ACP = st.talents.owner == 'AllClassPlan' and st.talents.recommended == 'Stigfinnaren'
+            and not st.talents.asRecommended and not st.talents.fixable
+      local o = env({ OneForAll = true }, { ofa = { infoBar = true, infoBarItems = { 'clock', 'trainer' } } })
+      for _, s in ipairs(P.Status(o, function() return true end)) do st[s.job] = s end
+      OFA_BAR = st.trainer.owner == 'OneForAll' and st.trainer.recommended == 'OneForAll' and st.trainer.asRecommended
+      o.ofa.infoBar = false
+      for _, s in ipairs(P.Status(o, function() return true end)) do st[s.job] = s end
+      OFA_OFF = st.trainer.owner == 'Stigfinnaren' and st.trainer.asRecommended
+    """)
+    g = lua.globals()
+    check(g.DEFAULTS, "Guidelime's defaults accept, turn in and fly; Questie's tracker tracks every quest")
+    check(g.REC, "recommended: Stigfinnaren; Guidelime and Questie's tracker can be fixed from here")
+    check(g.TRACKER_OFF, "Use Stigfinnaren turns Questie's tracker off and hides it at once")
+    check(g.FIXED and g.AFTER, "Use Stigfinnaren turns Guidelime's auto quests and flights off")
+    check(g.QUESTIE and g.QFIX, "Questie's auto accept / turn in (when on) are seen and can be turned off")
+    check(g.ACP, "AllClassPlan's reminders are seen, but not recommended (no switch: turn it off)")
+    check(g.OFA_BAR and g.OFA_OFF, "OneForAll's info bar with New trainer spells does the trainer reminder (recommended)")
+
+    # in the fake WoW: Guidelime as installed by default
+    lua = make_player(tug, """
+      LOADED['Guidelime'] = true
+      GuidelimeData = { autoAcceptQuests = 'Current', autoTurnInQuests = 'Current', autoSelectFlight = true }
+    """)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      DID = {}
+      for id in pairs(SF.Auto.take) do WANT = WANT and math.min(WANT, id) or id end
+      DIALOG = { id = WANT }; FireEvent('QUEST_DETAIL')
+      BEFORE = table.concat(DID, ','); DID = {}
+      SF.Setup.Open(3); SF.Setup.UseRecommended()
+      FireEvent('QUEST_DETAIL')
+      AFTER = table.concat(DID, ',')
+      OFF = GuidelimeData.autoAcceptQuests == false and GuidelimeData.autoSelectFlight == false and StigfinnarenDB.auto
+    """)
+    check(g.BEFORE == "", "while Guidelime accepts quests, Stigfinnaren doesn't click too (%s)" % g.BEFORE)
+    check(g.AFTER.startswith("accept") and g.OFF, "after Use all recommended: Guidelime is quiet, Stigfinnaren accepts (%s)" % g.AFTER)
+
+
+def reward_weights_test(tug):
+    print("\n27) Quest rewards by OneForAll's stat weights")
+    lua = new_lua()
+    load_addon_file(lua, "Auto.lua")
+    lua.execute("""
+      local A = SF.Auto
+      -- higher item level, wrong stats (int plate for a warrior): not an upgrade by weights
+      local plate = { index = 1, usable = true, equipLoc = 'INVTYPE_CHEST', ilvl = 30, equippedIlvl = 20, sell = 900,
+                      score = { kind = 'down', pct = 1.5 } }
+      local boots = { index = 2, usable = true, equipLoc = 'INVTYPE_FEET', ilvl = 22, equippedIlvl = 22, sell = 300,
+                      score = { kind = 'up', pct = 2.4 } }
+      local ring = { index = 3, usable = true, equipLoc = 'INVTYPE_FINGER', ilvl = 22, equippedIlvl = 0, sell = 100,
+                     score = { kind = 'up', pct = 0.8 } }
+      W_UP = A.PickReward({ plate, boots, ring })
+      boots.score = { kind = 'same' }; ring.score = { kind = 'down', pct = 0.2 }
+      W_NONE = A.PickReward({ plate, boots, ring })
+      ring.score = { kind = 'new', pct = 0.5 }
+      W_NEW = A.PickReward({ plate, boots, ring })
+      -- one piece without a score (not cached in OneForAll yet): item level decides, as before
+      ring.score = nil
+      W_MIXED = A.PickReward({ plate, boots, ring })
+    """)
+    g = lua.globals()
+    check(g.W_UP.index == 2 and g.W_UP.upgrade and g.W_UP.weights and abs(g.W_UP.pct - 2.4) < 1e-9,
+          "the biggest gain by stat weights wins, not the highest item level")
+    check(g.W_NONE.index == 1 and g.W_NONE.upgrade is False and g.W_NONE.weights,
+          "no upgrade by weights: the reward that sells best is taken")
+    check(g.W_NEW.index == 3 and g.W_NEW.upgrade, "an empty slot counts as an upgrade")
+    check(g.W_MIXED.index == 3 and g.W_MIXED.upgrade and not g.W_MIXED.weights, "without a score for every piece: item level, as before")
+
+    lua = make_player(tug, """
+      LOADED['OneForAll'] = true
+      OneForAll = { GearValue = { Change = function(id, link)
+        if id == 501 then return 'down', 3.0 elseif id == 502 then return 'up', 1.7 end
+      end } }
+    """)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      EQUIPPED = { [5] = 'chest:old', [8] = 'feet:old' }
+      ITEMINFO['chest:old'] = { name = 'Old Vest', ilvl = 15 }
+      ITEMINFO['feet:old'] = { name = 'Old Boots', ilvl = 25 }
+      ITEMINFO['item:501'] = { name = 'Robe of Intellect', ilvl = 30, equipLoc = 'INVTYPE_CHEST', sell = 500 }
+      ITEMINFO['item:502'] = { name = 'Sturdy Boots', ilvl = 22, equipLoc = 'INVTYPE_FEET', sell = 800 }
+      for id in pairs(SF.Auto.inGuide) do if COMPLETED[id] then DONE_ID = id; break end end
+      DIALOG = { id = DONE_ID, choices = { { name = 'Robe', usable = true, link = 'item:501' }, { name = 'Boots', usable = true, link = 'item:502' } } }
+      DID = {}; PRINTED = {}
+      FireEvent('QUEST_COMPLETE')
+      UP_DID = table.concat(DID, ','); UP_LINE = PlainText(tostring(PRINTED[#PRINTED] or ''))
+      OneForAll.GearValue.Change = function(id) return 'down', 1.0 end
+      DID = {}; PRINTED = {}
+      FireEvent('QUEST_COMPLETE')
+      SELL_DID = table.concat(DID, ','); SELL_LINE = PlainText(tostring(PRINTED[#PRINTED] or ''))
+    """)
+    print("        " + g.UP_LINE)
+    check(g.UP_DID == "" and "item:502" in g.UP_LINE and "+1.7%" in g.UP_LINE,
+          "the robe has the higher item level, but the boots are the upgrade for this class: left to you, with the %")
+    print("        " + g.SELL_LINE)
+    check(g.SELL_DID == "reward:2" and "OneForAll's stat weights" in g.SELL_LINE,
+          "no upgrade for this class: the best-selling reward is taken (%s)" % g.SELL_DID)
+
+
+def attune_test(tug):
+    print("\n28) Attune: dungeon quests on the route and on the dungeon card")
+    lua = new_lua()
+    load_addon_file(lua, "Insights.lua")
+    lua.execute("""
+      local I = SF.Insights
+      local attunes = {
+        { ID = '170', NAME = 'The Deadmines', GROUP = 'Dungeons', FACTION = 'Alliance', LEVELS = '17-26' },
+        { ID = '180', NAME = 'Wailing Caverns', GROUP = 'Dungeons', FACTION = 'Horde', LEVELS = '15-24' },
+        { ID = '125', NAME = 'Scarlet Key', GROUP = 'Keys', FACTION = 'Both' },
+      }
+      local steps = {
+        { ID_ATTUNE = '170', TYPE = 'Level', ID_WOWHEAD = '14' },
+        { ID_ATTUNE = '170', TYPE = 'Pick Up', ID_WOWHEAD = '168', LOCATION = 'Stormwind City' },
+        { ID_ATTUNE = '170', TYPE = 'Quest', ID_WOWHEAD = '65', LOCATION = 'Westfall' },
+        { ID_ATTUNE = '170', TYPE = 'Pick Up', ID_WOWHEAD = '167', LOCATION = 'Stormwind City' },
+        { ID_ATTUNE = '170', TYPE = 'Pick Up', ID_WOWHEAD = '2040', LOCATION = 'Ironforge' },
+        { ID_ATTUNE = '170', TYPE = 'Turn In', ID_WOWHEAD = '168', LOCATION = 'Westfall' },
+        { ID_ATTUNE = '170', TYPE = 'Item', ID_WOWHEAD = '1894' },
+        { ID_ATTUNE = '180', TYPE = 'Pick Up', ID_WOWHEAD = '914' },
+      }
+      local list, byQuest = I.AttuneDungeons(attunes, steps, 'Alliance', 'Dungeons')
+      LIST = #list == 1 and list[1].key == 'deadmines' and #list[1].quests == 3
+      BYQ = byQuest[65] == 'The Deadmines' and byQuest[168] == 'The Deadmines' and byQuest[1894] == nil
+            and byQuest[914] == nil and byQuest[14] == nil
+      KEY = I.Key('The Deadmines') == I.Key('Deadmines')
+      local st = I.QuestStatus(list[1].quests, function(id) return id == 168 end, function(id) return id == 167 end)
+      LINE = I.QuestLine(st)
+      NONE = I.QuestLine(I.QuestStatus(list[1].quests, function() return true end, function() return false end))
+      local d = I.Dungeon(list, 20, 'Alliance')
+      d.status = st
+      CARD = I.Cards({ dungeon = d })[1].text
+    """)
+    g = lua.globals()
+    check(g.LIST and g.BYQ and g.KEY, "Attune's dungeons for your side, their quests, and the quests leading to them")
+    print("        " + str(g.LINE))
+    check(g.LINE == "Quests: 1 in your log, 1 to pick up in Ironforge" and g.NONE is None, "the quest line says what is left and where")
+    print("        " + g.CARD)
+    check("Quests: 1 in your log" in g.CARD and "(from Attune)" in g.CARD, "the dungeon card shows the quests")
+
+    lua = make_player(tug, """
+      LOADED['Attune'] = true
+      AttuneLang = { DUNGEONS = 'Dungeons' }
+      Attune_Data = { attunes = {
+        { ID = '170', NAME = 'The Deadmines', GROUP = 'Dungeons', FACTION = 'Alliance', LEVELS = '17-26' } },
+        steps = {} }
+    """)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      -- the current step's quest leads to the Deadmines (Attune)
+      CUR_Q = SF.UI.result.current.quests[1].id
+      table.insert(Attune_Data.steps, { ID_ATTUNE = '170', TYPE = 'Quest', ID_WOWHEAD = tostring(CUR_Q), LOCATION = 'Westfall' })
+      table.insert(Attune_Data.steps, { ID_ATTUNE = '170', TYPE = 'Pick Up', ID_WOWHEAD = '99001', LOCATION = 'Stormwind City' })
+      SF.Insights.ResetAttune()
+      SF.Refresh(); RunTimers()
+      local t = {}
+      for _, r in ipairs(REGIONS) do if r._text and r._text:find('Deadmines quest') then t[#t + 1] = PlainText(r._text) end end
+      CHIP = table.concat(t, ' | ')
+      PARTY = { 'Kalle', 'Olle' }
+      FireEvent('GROUP_ROSTER_UPDATE'); RunTimers(); SF.Replan(); RunTimers()
+      local c = {}
+      for _, card in ipairs(SF.UI.suggCards) do
+        if card._shown then c[#c + 1] = PlainText(card.title._text) end
+      end
+      for _, r in ipairs(REGIONS) do if r._text and r._text:find('to pick up') then c[#c + 1] = PlainText(r._text) end end
+      CARDS = table.concat(c, ' || ')
+    """)
+    print("        chip: " + g.CHIP)
+    check("The Deadmines quest" in g.CHIP, "a route step whose quest leads to a dungeon gets a chip (Attune)")
+    print("        " + g.CARDS)
+    check("Dungeon for your group: The Deadmines" in g.CARDS and "1 to pick up in Stormwind City" in g.CARDS,
+          "with only Attune installed, the dungeon card comes from Attune with its quests")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--wow", default=DEFAULT_WOW)
@@ -1886,6 +2186,10 @@ def main():
     chores_game_test(files)
     partners_test(files)
     insights_test(files)
+    setup_test(files)
+    guidelime_questie_test(files)
+    reward_weights_test(files)
+    attune_test(files)
 
     print("\n" + ("ALL TESTS OK" if not failures else "%d TEST(S) FAILED" % len(failures)))
     sys.exit(1 if failures else 0)

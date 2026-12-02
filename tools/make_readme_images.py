@@ -149,6 +149,24 @@ def main():
     x, y, w, h = window_crop(comp, s, "SF.UI.compact")
     photo(shot_html(comp, x, y, w, max(h, 230)), os.path.join(OUT, "compact.png"), w, max(h, 230))
 
+    # the first-time setup: your addons, and who does what (EllesmereUI sells and repairs too)
+    s.execute("""
+      SF.UI.SetCompact(false); SF.UI.Render()
+      for _, n in ipairs({ 'Guidelime', 'GuideLime_TUGs_Forever', 'Questie', 'AllClassPlan', 'EllesmereUI',
+                           'EllesmereUIQoL', 'OneForAll' }) do LOADED[n] = true end
+      EllesmereUIDB = {}; OneForAllDB = { qol = {} }
+      SF.Map.arrow:Hide(); if StigfinnarenButtons then StigfinnarenButtons:Hide() end
+      SF.Setup.Open(1); RunTimers()
+    """)
+    for n, name in ((1, "setup-addons.png"), (2, "setup-settings.png"), (3, "setup-jobs.png")):
+        s.execute("SF.Setup.Open(%d)" % n)
+        cap = R.capture(s)
+        fid = s.eval("SF.Setup.frame._id")
+        rect = next(e for e in R.to_py(s.eval("DumpUI()")) if e["id"] == fid)
+        x, y = int(rect["l"]) - 20, int(R.SCREEN_H - rect["t"]) - 20
+        w, h = int(rect["r"] - rect["l"]) + 40, int(rect["t"] - rect["b"]) + 40
+        photo(shot_html(cap, x, y, w, h, icon=False), os.path.join(OUT, name), w, h)
+
     # group: the catch-up question, then the route after "Yes"
     asked, ras_after, kal_after, players = R.group(tug)
     for name, cap in (("group-question.png", asked), ("group-catchup.png", ras_after)):
