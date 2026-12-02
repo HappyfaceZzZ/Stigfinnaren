@@ -384,9 +384,13 @@ end
 function HBD:GetPlayerWorldPosition()
   return 2000 + PLAYER.x * 1000, PLAYER.y * 1000, 0
 end
+-- Same result as the real HereBeDragons: angle counterclockwise from north, like
+-- GetPlayerFacing. The mock's world has +x east and +y SOUTH (zone coordinates),
+-- the real one +x west and +y north.
 function HBD:GetWorldVector(inst, ox, oy, dx, dy)
   local x, y = dx - ox, dy - oy
-  return math.atan2(-x, y) % (2 * math.pi), math.sqrt(x * x + y * y)
+  local east, north = x, -y
+  return (-math.atan2(east, north)) % (2 * math.pi), math.sqrt(x * x + y * y)
 end
 PINS = { mini = 0, world = 0, onMini = {} }   -- onMini: what the minimap shows, for the renderer
 local Pins = {}

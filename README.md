@@ -34,6 +34,31 @@ the same way, but treats it as a **map of what is left** instead of a checklist:
 - **It levels with friends.** Everyone with the addon shares one route, and the one who
   falls behind can be helped to catch up.
 
+## Getting started
+
+1. **Install the guide.** With the CurseForge app, install
+   [Guidelime](https://www.curseforge.com/wow/addons/guidelime), the TUG guide
+   (GuideLime_TUGs_Forever) and, strongly recommended,
+   [Questie](https://www.curseforge.com/wow/addons/questie).
+2. **Install Stigfinnaren.** Download this repository and run `.\install.ps1` in
+   PowerShell. It finds WoW, checks the addons above and copies Stigfinnaren in.
+3. **Log in.** The window appears below the minimap. There is no guide to pick:
+   Stigfinnaren chooses the TUG parts for your faction and race, reads your quest log
+   and finished quests, and starts at the right step, even on a character you have
+   played before.
+4. **Follow the arrow.** It points at the current target and shows the distance. Talk to
+   the quest givers: TUG quests are accepted and handed in for you (hold **Shift** to do
+   it yourself). Steps check themselves off as you go.
+5. **Use the buttons.** When a step needs a quest item, it appears under the arrow; the
+   button next to it targets the mob you need. Both can be put on keys
+   (Esc > Key Bindings > AddOns > Stigfinnaren).
+6. **Skip what you don't want.** Press **Later** on any step or suggestion to push it back.
+   Right-click the minimap icon for the options.
+7. **Bring friends.** If everyone in the party has Stigfinnaren, you share one route
+   automatically. Nothing to set up.
+
+Type `/sf help` in game for every command.
+
 ## A tour
 
 ### The window

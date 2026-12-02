@@ -8,6 +8,7 @@ the real TUG guide files from your WoW folder, with a fake "game" for each scena
     python tests/run_tests.py --wow "D:/World of Warcraft"
 """
 import argparse
+import math
 import os
 import re
 import sys
@@ -215,6 +216,29 @@ def smoke_test(tug):
     """)
     check(g.HAS_TARGET and g.ARROW._shown and g.ARROW.tex._rot is not False,
           "the arrow points at the now step (%s, %s)" % (g.ARROW.name._text, g.ARROW.dist._text))
+    # direction: the arrow turns counterclockwise (SetRotation) by bearing - facing
+    dirs = lua.eval("""(function()
+      local G, out = SF.Game, {}
+      local px, py, inst = G.PlayerWorld()
+      local function rel(dx, dy, facing)
+        PLAYER.facing = facing
+        local a = G.Vector({ wx = px + dx, wy = py + dy, inst = inst })
+        return a
+      end
+      out.north = rel(0, -100, 0)                -- straight ahead
+      out.west = rel(-100, 0, 0)                 -- facing north: to the left
+      out.east = rel(100, 0, 0)                  -- to the right
+      out.turned = rel(100, 0, -math.pi / 2)     -- facing east: straight ahead
+      out.behind = rel(0, 100, 0)                -- south: behind
+      PLAYER.facing = 1.0
+      return out
+    end)()""")
+    def near(a, b):
+        d = (a - b) % (2 * math.pi)
+        return min(d, 2 * math.pi - d) < 0.01
+    check(near(dirs.north, 0) and near(dirs.west, math.pi / 2) and near(dirs.east, 3 * math.pi / 2)
+          and near(dirs.turned, 0) and near(dirs.behind, math.pi),
+          "the arrow points the right way (ahead 0, left 90, right 270, behind 180 degrees)")
     check(g.PINS.mini > 0 and g.PINS.world > 0, "dots on the minimap (%d) and world map (%d)" % (g.PINS.mini, g.PINS.world))
     check(g.PINS.dots > 3, "dashed path on the minimap (%d dots)" % g.PINS.dots)
     check(lua.eval("SF.UI.mainProj ~= nil and SF.UI.mainProj._shown"), "striped route XP on the game's own XP bar")

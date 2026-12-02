@@ -1,7 +1,7 @@
 # Handoff
-Updated: 2026-12-02T21:00+01:00
+Updated: 2026-12-02T21:45+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
-Status: completed slice - new README with pictures (uncommitted); earlier work pushed at 5876d6c; NOT yet tried in WoW
+Status: completed slice - Getting started + arrow picture fix committed and pushed to origin/main; NOT yet tried in WoW
 
 ## Latest request and current task
 User: "What else can we do for speed and QoL? Everything must be in English", then
@@ -27,7 +27,18 @@ Latest (20:15-21:00): "Lets do an awesome readme with some nice pics" -> done, u
 - !Stigfinnaren/Buttons.lua: default button position TOP -215 (was -160, overlapped the
   arrow's text - seen in screen.png).
 - 21:00 `python tests/run_tests.py` -> ALL TESTS OK.
-Next: ask the user whether to commit + push these.
+21:05 user said "Yes": committed 4a814c6 and pushed to origin/main. Only this handoff edit is uncommitted.
+
+21:15 user asked (Swedish) how a guide is chosen / can it be automatic -> answered: it already is (Sync.SelectGuides: all TUG parts, faction filter, start zones by race or own progress, steps filtered by [A ...]; Sync.Run picks current step across parts by game state). No code change.
+
+21:20 user asked if README has a how-to; 21:25 "yes add it" + "doesn't the arrow point the wrong way?":
+- README: new "Getting started" (7 steps) after "Why". Uncommitted.
+- Arrow: addon math is RIGHT (checked against installed Guidelime/Libs/HereBeDragons-2.0.lua:
+  GetWorldVector = ccw from north like GetPlayerFacing; Map.lua SetRotation(angle - facing)).
+  The FAKE WoW (tests/wow_mock.lua HBD:GetWorldVector) had north/south flipped, so README
+  pictures showed the arrow wrong. Fixed the mock; new test in run_tests.py "the arrow points
+  the right way" (ahead/left/right/behind/turned). Pictures + mockup/riktig.html regenerated.
+- 21:40 tests ALL TESTS OK. 21:50 user said "Commit and push": done (see git log).
 
 ## Repository state
 - main at 307e9ce (= branch `stigfinnaren-english-qol`, merged, can be deleted) has:
