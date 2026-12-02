@@ -185,7 +185,7 @@ function B.Create()
   holder:SetClampedToScreen(true)
   local pt = StigfinnarenDB.buttonsPoint
   if pt then holder:SetPoint(pt[1], UIParent, pt[2], pt[3], pt[4])
-  else holder:SetPoint("TOP", UIParent, "TOP", 0, -160) end
+  else holder:SetPoint("TOP", UIParent, "TOP", 0, -215) end   -- below the arrow and its two text lines
   itemBtn = makeButton("StigfinnarenItemButton", "Interface\\Icons\\INV_Misc_Bag_08")
   itemBtn:SetPoint("LEFT", holder, "LEFT", 0, 0)
   itemBtn:SetScript("OnEnter", function(self)

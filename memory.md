@@ -74,3 +74,5 @@ EgnaWowAddons: the user's own WoW addons. Current project: "Stigfinnaren"
 - Settings: Options.lua (options page under AddOns, Settings API with InterfaceOptions
   fallback) and MinimapIcon.lua (LibDBIcon from Guidelime/Questie so EllesmereUIMinimap
   can collect it; own button if missing). All switches go through Main's SF.SetOption.
+
+- README pictures in docs/images/ are generated from the real addon code: `python tools/make_readme_images.py` (needs Chrome/Edge). Regenerate them after UI changes instead of editing PNGs.

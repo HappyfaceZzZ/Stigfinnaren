@@ -84,7 +84,12 @@ ICON = {
     "INV_Misc_Book_09": ("#c79cff", "✦", "#2a1d3d"),
     "UI-Taxi-Icon-Green": ("#4fd16b", "✈", None),
     "UI-Taxi-Icon-Yellow": ("#f5c400", "✈", None),
+    "Ability_Hunter_SniperShot": ("#ff7a66", "◎", "#3a1512"),   # target button
+    "134400": ("#a8e07a", "⚗", "#1f3317"),                       # quest item (GetItemIcon in the mock)
+    "INV_Misc_Bag_08": ("#a8e07a", "⚗", "#1f3317"),
 }
+# button frames drawn as a plain dark rim instead of a stand-in icon
+RIMS = {"UI-Quickslot2"}
 INDICATOR = {"Yellow": "#f5c400", "Green": "#3fd35a", "Red": "#e8473b", "Gray": "#9a9a9a"}
 
 
@@ -99,6 +104,10 @@ def texture_html(e, l, top, w, h):
     transform = "transform:rotate(%.4frad);" % (-rot) if rot else ""
     if not tex:
         return ""
+    tex = str(tex)
+    if tex.split("\\")[-1] in RIMS:
+        return '<div class="r" style="%s"></div>' % css_box(l + w * 0.22, top + h * 0.22, w * 0.56, h * 0.56, alpha,
+            "border:2px solid #0d0b08;border-radius:4px;box-shadow:0 0 0 1px #5a4a2a,0 2px 6px #000a;")
     if tex == "COLOR" or tex.endswith("WHITE8x8"):
         return '<div class="r" style="%s"></div>' % css_box(l, top, w, h, alpha, "background:%s;%s" % (rgba(color or [1, 1, 1, 1]), transform))
     base = tex.split("\\")[-1]

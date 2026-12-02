@@ -1,7 +1,7 @@
 # Handoff
-Updated: 2026-12-02T19:50+01:00
+Updated: 2026-12-02T21:00+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
-Status: completed slice - English translation, 8 speed/QoL features, options page + minimap icon; committed (307e9ce) and merged into main; NOT yet tried in WoW
+Status: completed slice - new README with pictures (uncommitted); earlier work pushed at 5876d6c; NOT yet tried in WoW
 
 ## Latest request and current task
 User: "What else can we do for speed and QoL? Everything must be in English", then
@@ -14,10 +14,20 @@ setter for slash, page and icon. 19:40 tests ALL TESTS OK (new section 20).
 19:45 user said "Commit": committed on new branch `stigfinnaren-english-qol` (made from
 main 3761cc0, not pushed, no remote). 19:50 user said "Yes": main fast-forwarded to
 307e9ce and checked out. Only this handoff edit is uncommitted.
-20:00 user: "Push to github". Blocked: no git remote and no GitHub CLI (gh) installed;
-Git Credential Manager is set up. Asked the user to create an empty repo on GitHub
-(private recommended, no README) and paste its URL; then `git remote add origin <url>`
-and `git push -u origin main`. Repo files checked: no secrets or personal data.
+20:10 pushed: remote origin = https://github.com/HappyfaceZzZ/Stigfinnaren.git ;
+main (5876d6c, incl. a handoff-only commit after 307e9ce) pushed and tracks origin/main.
+
+Latest (20:15-21:00): "Lets do an awesome readme with some nice pics" -> done, uncommitted:
+- README.md rewritten: banner, badges, why, tour (window/screen/compact/group pics),
+  speed-helper table, mermaid flow, install, commands, key bindings, development, credits.
+- tools/make_readme_images.py (new): renders scenes with tests/render_ui.py and photographs
+  them with headless Chrome/Edge into docs/images/ (banner, window, screen, compact,
+  group-question, group-catchup, group-meet; 2x scale). Fake minimap icon drawn there.
+- tests/render_ui.py: icons for item/target buttons, RIMS, str(tex).
+- !Stigfinnaren/Buttons.lua: default button position TOP -215 (was -160, overlapped the
+  arrow's text - seen in screen.png).
+- 21:00 `python tests/run_tests.py` -> ALL TESTS OK.
+Next: ask the user whether to commit + push these.
 
 ## Repository state
 - main at 307e9ce (= branch `stigfinnaren-english-qol`, merged, can be deleted) has:
@@ -56,4 +66,4 @@ and `git push -u origin main`. Repo files checked: no secrets or personal data.
   UICheckButtonTemplate/UIPanelButtonTemplate look, whether EllesmereUIMinimap collects
   the LibDBIcon button (LibStub picks the newest LibDBIcon loaded by Guidelime/Questie).
 - PLAN.md and old hand-made mockups are still Swedish.
-- Suggested commit: "English UI and speed/QoL helpers (auto quests, buttons, quest clock)".
+- Suggested commit: "README with pictures drawn from the addon; move buttons below arrow text".

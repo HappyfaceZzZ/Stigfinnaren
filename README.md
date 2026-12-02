@@ -1,7 +1,134 @@
-# Stigfinnaren
+<p align="center">
+  <img src="docs/images/banner.png" alt="Stigfinnaren – the leveling route that follows you" width="100%">
+</p>
 
-Smart leveling guide for WoW (`_forever_`) built on the TUG guide. It follows you
-automatically: no clicks, and it finds the right step even if you did things out of order.
+<p align="center">
+  <b>A smart leveling route for World of Warcraft (<code>_forever_</code>), built on the TUG guide.</b><br>
+  No clicking through steps. It sees what you have done, finds the fastest order, and keeps your group together.
+</p>
+
+<p align="center">
+  <img alt="Interface 16001" src="https://img.shields.io/badge/interface-16001-e2b549?style=flat-square">
+  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-8b6fd6?style=flat-square">
+  <img alt="Lua 5.1" src="https://img.shields.io/badge/Lua-5.1-2c2d72?style=flat-square">
+  <img alt="Tested offline" src="https://img.shields.io/badge/tests-offline%20Lua%20suite-3fa66a?style=flat-square">
+</p>
+
+---
+
+## Why Stigfinnaren?
+
+A normal guide is a list you tick off by hand. Do one quest out of order and you are
+scrolling to find your place again. Stigfinnaren ("the pathfinder") reads the TUG guide
+the same way, but treats it as a **map of what is left** instead of a checklist:
+
+- **It follows you.** Quests you take, finish or hand in are checked off automatically,
+  in any order. Walk off-route and it simply picks the nearest thing worth doing.
+- **It picks the order.** Among the steps that are open right now, the closest and most
+  rewarding one comes first, so you stop running back and forth.
+- **It skips slow quests.** Every quest gets an XP-per-minute value for its whole chain,
+  learned from *your* pace. Quests far below the route's normal rate are skipped, and it
+  tells you why.
+- **It knows where you stand.** Your level is compared with where TUG expects you to be,
+  with XP/hour, time to next level and steps left.
+- **It levels with friends.** Everyone with the addon shares one route, and the one who
+  falls behind can be helped to catch up.
+
+## A tour
+
+### The window
+
+<table>
+<tr>
+<td width="340" valign="top"><img src="docs/images/window.png" alt="The Stigfinnaren window" width="332"></td>
+<td valign="top">
+
+**Top:** your level and how far ahead of (or behind) TUG you are. The striped part of
+the bar is the XP waiting in quests you can already hand in.
+
+**Now:** the one thing to do next, with the XP it gives, how far away it is, and why it
+was picked. Press **Later** to push it back.
+
+**Next:** the following steps with XP and time estimates. Icons show the kind of step:
+take `!`, hand in `?`, kill, use the hearthstone, fly.
+
+**Suggestions:** class quests and grind spots that are not in TUG but are worth knowing
+about. **Later** hides them until `/sf class`.
+
+</td>
+</tr>
+</table>
+
+### On screen
+
+<p align="center">
+  <img src="docs/images/screen.png" alt="The full screen: arrow, item button, minimap route and window" width="100%">
+</p>
+
+- **The arrow** points at the current target and shows the distance.
+- **The item button** under it holds the quest item the step needs (here 3 left). A second
+  button targets the next mob for the objective. Shift-drag to move them.
+- **Minimap and world map** get a dotted route through the next targets.
+- **The minimap icon:** left-click shows the window, Shift-click switches to one-line mode,
+  right-click opens the options.
+
+### One-line mode
+
+<p align="center">
+  <img src="docs/images/compact.png" alt="One-line mode" width="332">
+</p>
+
+When you want the screen to yourself, `/sf compact` (or the `-` in the title) shrinks the
+window to the current step only.
+
+### Leveling in a group
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/images/group-question.png" alt="Catch-up question" width="260"><br><sub><b>Someone is behind.</b> The group is asked once whether to help them catch up.</sub></td>
+<td align="center" width="33%"><img src="docs/images/group-catchup.png" alt="Catch-up route" width="260"><br><sub><b>"Yes":</b> the shared route puts the quests the one behind still needs first.</sub></td>
+<td align="center" width="33%"><img src="docs/images/group-meet.png" alt="Meet the group card" width="260"><br><sub><b>Split up?</b> Whoever wandered off gets a "meet the group" card.</sub></td>
+</tr>
+</table>
+
+Everyone in the party who runs Stigfinnaren shares progress through addon messages. The
+window lists each member with their level, XP and distance, or the zone they are in when
+it differs from yours. Elite quests are only kept while you are in a group.
+
+## Speed helpers
+
+All of these are on by default, and each can be turned off on the options page.
+
+| | Helper | What it does |
+|---|---|---|
+| ⚡ | **Auto quests** | TUG quests the route still wants are accepted and handed in as soon as you talk to the NPC. Hold **Shift** to do it yourself. Other quests are never touched. |
+| 🎁 | **Rewards** | If no choice is an upgrade you can use, the one that sells for the most is taken. If one looks like an upgrade, you pick (chat says which). |
+| 🦅 | **Flights** | On a "Fly to" step, opening the flight master flies you there. |
+| 💰 | **Vendor** | Gray items are sold and gear repaired when you open a vendor. A warning when 3 or fewer bag slots are left. |
+| 🎯 | **Buttons** | The step's quest item, and a button that targets the next objective mob. Both can be key-bound. |
+| ⏱️ | **Quest clock** | The real time you spend on each quest is stored and used instead of the estimate next time a quest is judged. |
+| 🔔 | **Done** | A sound and a short gold flash when a step is done. |
+
+## How it works
+
+```mermaid
+flowchart LR
+    TUG[TUG guide<br/>via Guidelime] --> Parser
+    Questie[(Questie data)] --> Sync
+    Parser --> Sync[Sync<br/><sub>what you have done</sub>]
+    Sync --> Speed[Speed<br/><sub>is it worth it?</sub>]
+    Clock[Clock<br/><sub>your real times</sub>] --> Speed
+    Speed --> Router[Router<br/><sub>best order from here</sub>]
+    Group[Group<br/><sub>party members' state</sub>] <--> Router
+    Router --> UI[Window]
+    Router --> Map[Arrow & map]
+    Router --> Buttons[Item & target buttons]
+    Router --> Auto[Auto quests, flights, vendor]
+```
+
+Each module in [`!Stigfinnaren/`](!Stigfinnaren) is plain Lua 5.1. The decision code
+(parsing, syncing, speed, routing, group logic) never touches the WoW API directly, which is
+what makes the offline tests below possible.
 
 ## Install
 
@@ -11,81 +138,75 @@ automatically: no clicks, and it finds the right step even if you did things out
 .\install.ps1 -Uninstall
 ```
 
-Needs Guidelime and GuideLime_TUGs_Forever. Questie is strongly recommended: places,
-mob levels and elite info come from it. If you level in a group, everyone should have
-Stigfinnaren.
+The script finds your WoW folder, checks that the addons below are installed and enabled,
+and backs up an older Stigfinnaren before replacing it. Use `-WowPath "D:\World of Warcraft"`
+if it cannot find WoW.
 
-## In game
+**Needs:** [Guidelime](https://www.curseforge.com/wow/addons/guidelime) and
+GuideLime_TUGs_Forever (the TUG guide).
+**Strongly recommended:** [Questie](https://www.curseforge.com/wow/addons/questie), which
+supplies places, mob levels, quest items and elite info.
+If you level in a group, everyone should have Stigfinnaren.
 
-Everything can be set on the **options page** (Esc > Options > AddOns > Stigfinnaren)
-or with the **minimap icon**: left-click shows/hides the window, Shift-click switches
-to one-line mode, right-click opens the options. The commands below do the same.
+## Commands
+
+Everything is also on the **options page** (Esc > Options > AddOns > Stigfinnaren) and
+the minimap icon.
 
 | Command | Does |
 |---|---|
 | `/sf` | show/hide the window |
-| `/sf options` | open the options page (also Esc > Options > AddOns > Stigfinnaren) |
+| `/sf options` | open the options page |
 | `/sf minimap` | minimap icon on/off |
-| `/sf compact` | switch to/from one-line mode (or click `-` in the title) |
+| `/sf compact` | switch to/from one-line mode |
 | `/sf arrow` | arrow to the next target on/off |
 | `/sf map` | dots on the minimap and world map on/off |
 | `/sf reset` | move the window and arrow back |
 | `/sf guidelime` | keep Guidelime's own window / hide it |
-| `/sf class` | show suggestions (class quests, grind) you pressed Later on again |
-| `/sf pace` | your measured pace (seconds per kill) |
+| `/sf class` | show suggestions you pressed Later on again |
+| `/sf pace` | your measured pace and how many quests are timed |
 | `/sf group` | who in the group has Stigfinnaren, and who leads the route |
 | `/sf catchup` | change the group's answer to "help the one behind catch up?" |
-| `/sf auto` | auto accept / turn in TUG quests on/off |
-| `/sf fly` | auto flight to the step's destination on/off |
-| `/sf vendor` | sell gray items and repair at vendors on/off |
-| `/sf buttons` | quest item and target buttons on/off |
-| `/sf sound` | sound when a step is done on/off |
+| `/sf auto` · `fly` · `vendor` · `buttons` · `sound` | turn each speed helper on/off |
 | `/sf debug` | show all errors in chat |
 
-### Speed helpers (all on by default)
+**Key bindings** (Esc > Key Bindings > AddOns > Stigfinnaren): show/hide the window,
+Later on the current step, use the quest item, target the objective mob.
 
-- **Auto quests:** TUG quests the route still wants are accepted, and TUG quests
-  are handed in, as soon as you talk to the NPC. Hold **Shift** to do it yourself.
-  Other quests are never touched.
-- **Rewards:** if none of the choices is an upgrade you can use, the one that sells
-  for the most is taken. If one looks like an upgrade, you pick (chat says which).
-- **Flights:** on a "Fly to" step the flight master flies you there.
-- **Vendor and bags:** gray items are sold and your gear repaired when you open a
-  vendor. When 3 or fewer bag slots are left, chat warns once and the now card says so.
-- **Buttons** (under the arrow, Shift-drag to move): the quest item the step needs,
-  and a button that targets the next objective mob.
-- **Quest clock:** the time you really spend on each quest is stored per account and
-  used instead of the estimate the next time the addon decides whether a quest is
-  worth it (`/sf pace` shows how many quests are measured).
-- **Group:** when the group is split up, whoever is away from the next step gets a
-  "meet the group" card; members in another zone show their zone name.
-- **Done:** a sound and a short gold flash when a step is done.
-- **Key bindings:** Esc > Key Bindings > AddOns > Stigfinnaren (window, Later, quest
-  item, target).
-
-## Test without WoW
+## Development
 
 ```powershell
 python tests\run_tests.py
 ```
 
-Runs the addon's own Lua (5.1, same as WoW) against the real TUG files, and the whole
-addon on a fake WoW (`tests/wow_mock.lua`). Needs `pip install --user lupa`.
+Runs the addon's own Lua (5.1, same as WoW, via `pip install --user lupa`) against the real
+TUG files, and the whole addon on a fake WoW (`tests/wow_mock.lua`): events, frames, quest
+dialogs, flight masters, vendors, secure buttons and the options page.
 
 ```powershell
 python tests\render_ui.py
+python tools\make_readme_images.py
 ```
 
-Draws the real window (solo and group) to `mockup/riktig.html`, from the frames,
-sizes and colors the code actually creates. Fonts and the game's icons are approximate.
+The first draws the real window (solo and group) to `mockup/riktig.html`, from the frames,
+sizes and colors the code actually creates. The second photographs the same scenes with
+headless Chrome or Edge into `docs/images/`, so **every picture in this README is drawn by
+the addon's own code**. Fonts and the game's icons are approximations.
 
 The addon's own textures (pill, stripes, dot, arrow) are made with
 `python tools\make_media.py` and live in `!Stigfinnaren/media/`.
 
-## Files
+### Layout
 
-- `!Stigfinnaren/` – the addon. The folder name starts with `!` because it must load
-  before the TUG guide.
-- `PLAN.md` – the plan and decisions. `mockup/` – HTML mockups, and `riktig.html`,
-  which is drawn from the code.
-- `tools/make_media.py` – makes the textures. `tests/` – tests and the renderer.
+| Path | What |
+|---|---|
+| `!Stigfinnaren/` | the addon. The `!` makes it load before the TUG guide. |
+| `tests/` | the test suite, the fake WoW and the renderer |
+| `tools/` | texture and README-picture generators |
+| `docs/images/` | the pictures above |
+| `PLAN.md`, `mockup/` | early plan and HTML mockups |
+
+## Credits
+
+The route comes from the **TUG** guide for Guidelime, and quest data from **Questie**.
+Neither is included here; install them separately. Stigfinnaren only reads them.
