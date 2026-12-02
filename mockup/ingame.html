@@ -1,6 +1,6 @@
 <title>Stigfinnaren i spelet</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Marcellus+SC&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@500&display=swap">
 <style>
 /* Layout: one 16:9 game screen (built at 1280x720, scaled to fit), demo controls above, callout explanations below. Single dark look. */
 :root{
@@ -8,6 +8,8 @@
   --gold:#ffd100; --gold-soft:#e3b54a; --xp:#8a4fd8; --good:#4fd14a; --bad:#e0483a; --info:#4aa3f0; --later:#c48be8;
   --f-wow:"Marcellus","Friz Quadrata TT",Georgia,serif;
   --f-ui:"Source Sans 3","Arial Narrow",system-ui,sans-serif;
+  --f-sc:"Marcellus SC","Marcellus",Georgia,serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -42,37 +44,62 @@ body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:15px
 .zone{position:absolute;right:54px;top:12px;width:170px;text-align:center;font-size:13px;color:var(--gold)}
 .minimap{position:absolute;right:54px;top:32px;width:170px;height:170px;border-radius:50%;overflow:hidden;border:4px solid #8c7a55;box-shadow:0 0 0 2px #000,0 2px 8px rgba(0,0,0,.6)}
 
-/* Stigfinnaren frame */
-.sf{position:absolute;right:22px;top:222px;width:262px;background:rgba(8,7,6,.72);border:1px solid rgba(255,255,255,.14);border-radius:3px;padding:7px 9px 8px;font-size:12px;box-shadow:0 2px 10px rgba(0,0,0,.5)}
-.sf-head{display:flex;justify-content:space-between;align-items:baseline;color:var(--gold);font-size:12px;letter-spacing:.02em}
-.sf-head span{color:#c9c1ad;font-size:11px}
-.sf-now{margin-top:6px;display:flex;flex-direction:column;gap:3px}
-.sf-now .r{display:flex;align-items:center;gap:7px}
-.sf-now .nm{font-size:15px;color:#fff;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sf-now .ct{font-size:14px;color:#fff;font-variant-numeric:tabular-nums}
-.sf-bar{height:4px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
-.sf-bar i{display:block;height:100%;background:var(--good);transition:width .35s}
-.sf-sub{color:#b5ac98;font-size:11px}
-.sf-sub b{color:#d2b6ff;font-weight:400}
-.sf-list{margin-top:7px;border-top:1px solid rgba(255,255,255,.1);padding-top:5px;display:flex;flex-direction:column;gap:1px}
-.sf-row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:6px;align-items:center;padding:2px 3px;border-radius:2px;color:#ddd5c2;position:relative}
-.sf-row.grp{box-shadow:inset 2px 0 0 var(--good)}
-.sf-row .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sf-row .x{color:#9e9686;font-variant-numeric:tabular-nums}
-.sf-row .lt{display:none;font-size:10px;color:var(--later);border:1px solid #6c4b8f;border-radius:2px;padding:0 4px;background:#1d1426}
-.sf-row:hover{background:rgba(255,255,255,.06)}
-.sf-row:hover .x{display:none}.sf-row:hover .lt{display:inline}
-.sf-foot{margin-top:6px;display:flex;justify-content:space-between;color:#8f8775;font-size:11px}
-.sf-foot b{color:var(--later);font-weight:400}
-.ic{width:14px;height:14px;border-radius:2px;display:grid;place-items:center;font-size:9px;font-family:var(--f-ui);font-weight:700;color:#1a1408;flex:none}
-.ic.big{width:20px;height:20px;font-size:12px}
-.ic.do{background:var(--bad);color:#fff}.ic.acc{background:var(--gold)}.ic.turn{background:var(--good)}.ic.hs{background:#c8b6f0}.ic.fly{background:var(--info)}
+/* Stigfinnaren frame — same look as the first mockup, scaled to fit the screen */
+.sf,.sf1{position:absolute;right:16px;top:214px;width:300px;font-family:var(--f-ui);font-size:12px;line-height:1.35;color:#ece4d3;
+  background:linear-gradient(180deg,rgba(32,29,24,.96),rgba(23,21,15,.96));border:1px solid #8a6d2a;border-radius:5px;box-shadow:0 8px 24px rgba(0,0,0,.55);overflow:hidden}
+.sf-title{display:flex;align-items:center;justify-content:space-between;padding:5px 10px;background:#120f0a;border-bottom:1px solid #8a6d2a}
+.sf-title b{font-family:var(--f-sc);font-weight:400;color:#e3b54a;font-size:14px}
+.sf-title span{font-size:11px;color:#6fc56a}
+.sf-sec{padding:7px 10px;border-bottom:1px solid #3a342b;display:flex;flex-direction:column;gap:5px}
+.sf-sec:last-child{border-bottom:0}
+.lvlrow{display:flex;justify-content:space-between;font-size:11px;color:#a49a86}
+.lvlrow strong{color:#ece4d3}
+.wxp{position:relative;height:9px;background:#0c0b09;border:1px solid #000;border-radius:2px;overflow:hidden}
+.wxp .f2{position:absolute;inset:0 auto 0 0;background:#9b6cf0;transition:width .5s}
+.wxp .g2{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,rgba(155,108,240,.55) 0 4px,rgba(155,108,240,.2) 4px 8px);transition:all .5s}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.stat{background:#24211c;border:1px solid #3a342b;border-radius:3px;padding:3px 6px;min-width:0}
+.stat small{display:block;font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:#a49a86}
+.stat span{font-family:var(--f-mono);font-size:12px;font-variant-numeric:tabular-nums}
+.lbl{font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:#a49a86}
+.now{background:#24211c;border:1px solid #8a6d2a;border-radius:4px;padding:7px 8px;display:flex;flex-direction:column;gap:4px}
+.now .what{font-size:14px;font-weight:700;display:flex;gap:7px;align-items:center}
+.now .where{color:#a49a86;font-size:11px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{font-size:10px;padding:0 6px;border-radius:9px;border:1px solid #3a342b;background:#15130f;font-variant-numeric:tabular-nums}
+.chip.xp{border-color:#5b3fa0;color:#cdb6ff}.chip.t{color:#5aa8e6;border-color:#2f5b7d}.chip.g{color:#6fc56a;border-color:#36632f}
+.chip.w{color:#e0913a;border-color:#6b4a20}.chip.s{color:#e3b54a;border-color:#8a6d2a}.chip.f{color:#5aa8e6;border-color:#2f5b7d}
+.ask{background:#291f12;border:1px solid #7a4f21;border-radius:4px;padding:6px 8px;display:flex;flex-direction:column;gap:4px}
+.ask b{font-weight:600;color:#e0913a;font-size:11px}.ask p{margin:0;font-size:10px}
+.ask .yn{display:flex;justify-content:flex-end;gap:4px}.ask button{font:inherit;cursor:pointer}
+.gm{display:grid;grid-template-columns:minmax(0,1fr) 50px 52px;gap:8px;align-items:center;font-size:11px}
+.gm .lv{color:#a49a86}.gm .ld{color:#e3b54a}
+.gm .b{height:3px;background:#0c0b09;border-radius:2px;overflow:hidden}.gm .b i{display:block;height:100%;background:#9b6cf0}
+.gm .d{font-family:var(--f-mono);font-size:10px;color:#a49a86;text-align:right}.gm .d.far{color:#e0913a}
+.prog{display:flex;align-items:center;gap:6px;font-family:var(--f-mono);font-size:10px;color:#a49a86}
+.prog .bar{flex:1;height:5px;background:#0c0b09;border-radius:3px;overflow:hidden}
+.prog .bar i{display:block;height:100%;background:#6fc56a;width:0;transition:width .35s}
+.nowfoot{display:flex;justify-content:space-between;align-items:center}
+.auto{font-size:10px;color:#6fc56a}
+.btn-l{font-family:var(--f-ui);font-size:10px;padding:0 6px;border-radius:3px;background:#2a1f33;color:#c48be8;border:1px solid #5d3f86}
+.slist{display:flex;flex-direction:column;gap:1px}
+.sf-row{display:grid;grid-template-columns:18px minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:2px 4px;border-radius:3px}
+.sf-row.grp{box-shadow:inset 2px 0 0 #6fc56a}
+.sf-row .n{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sf-row .x{font-family:var(--f-mono);font-size:10px;color:#a49a86;white-space:nowrap}
+.sf-row .sp{width:0}
+.more{display:flex;justify-content:space-between;font-size:11px;color:#a49a86}
+.more b{font-weight:400;color:#c48be8}
+.ic{width:18px;height:18px;border-radius:3px;display:grid;place-items:center;font-size:10px;font-family:var(--f-mono);font-weight:700;color:#1a1408;flex:none}
+.ic.big{width:20px;height:20px;font-size:11px}
+.ic.do{background:#d9574a;color:#fff}.ic.acc{background:#e3b54a}.ic.turn{background:#6fc56a}.ic.hs{background:#c8b6f0}.ic.fly{background:#5aa8e6}
 
 /* one-line mode */
-.sf1{position:absolute;right:22px;top:222px;width:262px;background:rgba(8,7,6,.72);border:1px solid rgba(255,255,255,.14);border-radius:3px;padding:5px 8px;font-size:12px;display:flex;flex-direction:column;gap:3px}
-.sf1 .r{display:flex;align-items:center;gap:6px;white-space:nowrap}
-.sf1 .r .nm{font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.sf1 .r .m{color:#c9c1ad;font-variant-numeric:tabular-nums}
+.sf1{padding:6px 9px;display:flex;flex-direction:column;gap:4px}
+.sf1 .r{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.sf1 .r .nm{font-size:13px;font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sf1 .r .m{font-family:var(--f-mono);font-size:11px;color:#cdb6ff}
+.sf1 .prog .bar{height:4px}
 
 /* waypoint arrow */
 .arrow{position:absolute;left:640px;top:86px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
@@ -122,6 +149,8 @@ body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:15px
     Demo:
     <span>Fönster</span>
     <span class="seg" role="group" aria-label="Fönsterläge"><button id="v-full" aria-pressed="true">Fullt</button><button id="v-one" aria-pressed="false">En rad</button></span>
+    <span>Spelar</span>
+    <span class="seg" role="group" aria-label="Solo eller grupp"><button id="g-solo" aria-pressed="true">Solo</button><button id="g-grp" aria-pressed="false">I grupp</button></span>
     <span>Förklaringar</span>
     <span class="seg" role="group" aria-label="Förklaringar"><button id="c-on" aria-pressed="true">Visa</button><button id="c-off" aria-pressed="false">Dölj</button></span>
   </div>
@@ -196,18 +225,45 @@ body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:15px
 
       <!-- Stigfinnaren window -->
       <div class="sf" id="sf">
-        <div class="sf-head"><span style="color:var(--gold);font-size:12px">Stigfinnaren</span><span id="eta">lvl 23 om ~24 min</span></div>
-        <div class="sf-now">
-          <div class="r"><span class="ic big do" id="nic">⚔</span><span class="nm" id="nname">Encroaching Gnolls</span><span class="ct" id="ncount">6/10</span></div>
-          <div class="sf-bar"><i id="nbar" style="width:60%"></i></div>
-          <div class="sf-sub" id="nsub">Redridge Gnoll · närmast · <b>+1 650 XP</b></div>
+        <div class="sf-title"><b>Stigfinnaren</b><span id="wstatus">● följer dig</span></div>
+        <div class="sf-sec">
+          <div class="lvlrow"><span>Level <strong id="wlvl">22</strong></span><span id="wxpt"></span></div>
+          <div class="wxp"><div class="f2" id="wf"></div><div class="g2" id="wg"></div></div>
+          <div class="stats">
+            <div class="stat"><small>XP / timme</small><span id="wxph"></span></div>
+            <div class="stat"><small>Nästa level</small><span id="eta"></span></div>
+            <div class="stat"><small>Stopp kvar</small><span id="wleft"></span></div>
+          </div>
         </div>
-        <div class="sf-list" id="slist"></div>
-        <div class="sf-foot"><span>Hoppas över 3</span><b>Senare 1</b></div>
+        <div class="sf-sec" id="gsec" hidden>
+          <span class="lbl">Grupp</span>
+          <div class="gm"><span>Kalle <span class="lv">lvl 22</span></span><span class="b"><i style="width:62%"></i></span><span class="d">18 yd</span></div>
+          <div class="gm"><span>Mirelle <span class="lv">lvl 21</span></span><span class="b"><i style="width:85%"></i></span><span class="d far">340 yd</span></div>
+        </div>
+        <div class="sf-sec">
+          <span class="lbl">Nu</span>
+          <div class="now">
+            <div class="what"><span class="ic big do" id="nic">⚔</span><span id="nname">Encroaching Gnolls</span></div>
+            <div class="where" id="nwhere">Norra stranden</div>
+            <div class="chips" id="nchips"></div>
+            <div class="prog" id="nprog"><span id="nobj">Redridge Gnoll</span><div class="bar"><i id="nbar"></i></div><span id="ncount">6/10</span></div>
+            <div class="nowfoot"><span class="auto">Bockas av automatiskt</span><span class="btn-l" id="nlater">Senare</span></div>
+          </div>
+        </div>
+        <div class="sf-sec" id="asksec" hidden>
+          <span class="lbl">Fråga</span>
+          <div class="ask"><b>Mirelle ligger 2,1 level efter</b><p>Ska rutten hjälpa Mirelle ikapp? Mirelles quests tas först.</p>
+            <div class="yn"><button class="btn-l" id="ask-yes">Ja</button><button class="btn-l" id="ask-no">Nej</button></div></div>
+        </div>
+        <div class="sf-sec">
+          <span class="lbl">Sen</span>
+          <div class="slist" id="slist"></div>
+        </div>
+        <div class="sf-sec"><div class="more"><span id="wskip" title="t.ex. &quot;långsam: 6 min för 400 XP&quot;">▸ Hoppas över (3)</span><span>▸ Förslag (2)</span><b id="wlater">▸ Senare (2)</b></div></div>
       </div>
       <div class="sf1" id="sf1" hidden>
-        <div class="r"><span class="ic do" id="oic">⚔</span><span class="nm shadow-txt" id="oname">Encroaching Gnolls 6/10</span><span class="m" id="ometa">+1 650</span></div>
-        <div class="sf-bar"><i id="obar" style="width:60%"></i></div>
+        <div class="r"><span class="ic do" id="oic">⚔</span><span class="nm" id="oname">Encroaching Gnolls</span><span class="m" id="ometa">+1 650</span></div>
+        <div class="prog"><span id="oobj">6/10</span><div class="bar"><i id="obar"></i></div><span id="odist"></span></div>
       </div>
 
       <!-- props: chat -->
@@ -227,7 +283,7 @@ body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:15px
       <div class="xpb"><div class="f" id="xpf"></div><div class="p" id="xpp"></div><div class="tx" id="xpt"></div></div>
 
       <!-- callouts -->
-      <div class="co" style="left:1000px;top:226px">1</div>
+      <div class="co" style="left:950px;top:206px">1</div>
       <div class="co" style="left:574px;top:96px">2</div>
       <div class="co" style="left:1032px;top:40px">3</div>
       <div class="co" style="left:300px;top:688px">4</div>
@@ -242,22 +298,27 @@ body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:15px
     <div class="note"><span class="k">3</span><div><h3>Minikartan</h3><p>Rutten som streckad linje och prickar, med nästa mål pulserande. Görs med HereBeDragons-pins, samma bibliotek som Questie använder.</p></div></div>
     <div class="note"><span class="k">4</span><div><h3>XP-baren</h3><p>Den randiga delen visar hur mycket XP rutten ger. Ser du att den når hela vägen vet du att du får level när du lämnar in.</p></div></div>
     <div class="note"><span class="k">5</span><div><h3>Chatten</h3><p>En rad när något viktigt händer, som synken efter Deadmines. Inga spam-meddelanden.</p></div></div>
+    <div class="note"><span class="k">7</span><div><h3>Snabbare</h3><p>Den mäter ditt eget tempo per kill och räknar XP per minut för varje quest med hela kedjan. Långsamma quests hoppas över med skäl ("långsam: 6 min för 400 XP"). Elite hoppas över solo. "Grinda till X" pekar på bästa mob-platsen nära dig.</p></div></div>
+    <div class="note"><span class="k">8</span><div><h3>Grupp</h3><p>Tryck <b>I grupp</b> ovanför. Alla med Stigfinnaren får samma rutt, ledaren räknar ut den. Kortet visar kompisarnas räknare, "Vänta på Mirelle" och "Dela med Mirelle". Senare-quests kommer tillbaka av sig själva. Ligger någon 1,5 level efter frågar den en gång om rutten ska hjälpa den personen ikapp (svaret gäller hela gruppen, ändra med <code>/sf ikapp</code>).</p></div></div>
     <div class="note"><span class="k">6</span><div><h3>Bekräftelse</h3><p>När ett steg bockas av automatiskt visas en kort gul rad mitt på skärmen, som spelets egna meddelanden.</p></div></div>
   </div>
 </div>
 
 <script>
 const XP_NEED = 21300;
-let xp = 15250;
+let xp = 15250, lvl = 22;
 const STEPS = [
-  {t:"do",ic:"⚔",n:"Encroaching Gnolls",obj:"Redridge Gnoll",c:6,cnt:10,xp:1650,dist:0,rot:-35,why:"närmast",mm:[112,46]},
-  {t:"do",ic:"⚔",n:"Underbelly Scales",obj:"Underbelly Scales",c:0,cnt:6,xp:1350,dist:84,rot:-10,why:"samma område",mm:[140,40]},
-  {t:"do",ic:"⚔",n:"Blackrock Menace",obj:"Blackrock Champion",c:0,cnt:8,xp:2100,dist:212,rot:40,why:"på vägen",mm:[158,92]},
-  {t:"hs",ic:"H",n:"Hearth till Lakeshire",obj:"",c:0,cnt:0,xp:0,dist:0,rot:0,why:"sparar 4 min"},
-  {t:"turn",ic:"✓",n:"Lämna in 4 quests",obj:"",c:0,cnt:0,xp:6350,dist:36,rot:-80,why:"ger level 23"},
-  {t:"fly",ic:"✈",n:"Flyg till Darkshire",obj:"",c:0,cnt:0,xp:0,dist:60,rot:-120,why:"nästa: Duskwood"}
+  {t:"do",ic:"⚔",n:"Encroaching Gnolls",where:"Norra stranden",obj:"Redridge Gnoll",c:6,cnt:10,xp:1650,min:"2,0",dist:0,rot:-35,why:"närmast just nu",mm:[112,46]},
+  {t:"do",ic:"⚔",n:"Underbelly Scales",where:"Norra stranden",obj:"Underbelly Scales",c:0,cnt:6,xp:1350,min:"3,8",dist:84,rot:-10,why:"samma område",mm:[140,40]},
+  {t:"do",ic:"⚔",n:"Blackrock Menace",where:"Alther's Mill",obj:"Blackrock Champion",c:0,cnt:8,xp:2100,min:"7,8",dist:212,rot:40,why:"på vägen",mm:[158,92]},
+  {t:"do",ic:"⚔",n:"Selling Fish",where:"Östra sjöstranden",obj:"Spotted Sunfish",c:0,cnt:10,xp:1250,min:"4,6",dist:96,rot:120,why:"samma område",mm:[150,118]},
+  {t:"hs",ic:"H",n:"Hearth till Lakeshire",where:"Hearthstone redo",obj:"",c:0,cnt:0,xp:0,min:"0,3",dist:0,rot:0,why:"sparar 4 min springtid"},
+  {t:"turn",ic:"✓",n:"Lämna in: 4 quests",where:"Lakeshire Town Hall",obj:"",c:0,cnt:0,xp:6350,min:"1,6",dist:36,rot:-80,why:"ger level 23"},
+  {t:"fly",ic:"✈",n:"Flyg till Darkshire",where:"Nästa del: Duskwood 24–25",obj:"",c:0,cnt:0,xp:0,min:"1,4",dist:60,rot:-120,why:"följer TUG"}
 ];
 let st, i, phase, d, timer = null;
+let GROUP = false, ASKED = null;
+const MATE = {0:{p:"Kalle 7/10, Mirelle 5/10"},1:{p:"Kalle 2/6"},2:{s:"Dela med Mirelle (klicka)"},5:{w:"Vänta på Mirelle 7/8"}};
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("sv-SE");
 const ICC = {do:"do",acc:"acc",turn:"turn",hs:"hs",fly:"fly"};
@@ -265,7 +326,7 @@ const ICC = {do:"do",acc:"acc",turn:"turn",hs:"hs",fly:"fly"};
 function fit(){ const w = $("box").clientWidth, s = w/1280; $("screen").style.transform = `scale(${s})`; $("box").style.height = (720*s)+"px"; }
 new ResizeObserver(fit).observe($("box")); fit();
 
-function start(){ st = STEPS.map(s=>({...s})); i = 0; xp = 15250; phase = st[0].dist>0 ? "travel":"work"; d = st[0].dist; draw(); }
+function start(){ st = STEPS.map(s=>({...s})); i = 0; xp = 15250; lvl = 22; phase = st[0].dist>0 ? "travel":"work"; d = st[0].dist; draw(); }
 function cur(){ return st[i]; }
 
 function draw(){
@@ -273,21 +334,31 @@ function draw(){
   // window
   $("nic").className = "ic big "+ICC[s.t]; $("nic").textContent = s.ic;
   $("nname").textContent = s.n;
+  $("nwhere").textContent = s.where;
   $("ncount").textContent = s.cnt ? `${s.c}/${s.cnt}` : "";
+  $("nobj").textContent = s.obj || "Pågår";
   const pct = s.cnt ? s.c/s.cnt*100 : (phase==="work" ? 50 : 0);
   $("nbar").style.width = pct+"%"; $("obar").style.width = pct+"%";
-  const xpTxt = s.xp ? ` · <b>+${fmt(s.xp)} XP</b>` : "";
-  $("nsub").innerHTML = (s.obj ? s.obj+" · " : "") + s.why + xpTxt;
-  const rows = st.slice(i+1, i+6).map((r,k,arr)=>{
+  const dTxt = phase==="travel" ? `${Math.round(d)} yd bort` : "på plats";
+  $("nchips").innerHTML = (s.xp ? `<span class="chip xp">+${fmt(s.xp)} XP${s.t==="do"?" vid inlämning":""}</span>` : "") +
+    `<span class="chip t">${dTxt}</span><span class="chip g">${s.why}</span>` + groupChips(i);
+  $("wstatus").textContent = !GROUP ? "● följer dig" : (ASKED === "yes" ? "● hjälper Mirelle ikapp" : "● du leder rutten");
+  $("asksec").hidden = !GROUP || ASKED !== null;
+  $("gsec").hidden = !GROUP;
+  $("wlater").textContent = GROUP ? "▸ Senare (0) · med i rutten" : "▸ Senare (2)";
+  $("nlater").hidden = s.t!=="do";
+  const rows = st.slice(i+1, i+7).map((r,k,arr)=>{
     const prev = k===0 ? s : arr[k-1];
     const grp = r.t==="do" && prev.t==="do" && r.dist < 120;
-    return `<div class="sf-row${grp?" grp":""}"><span class="ic ${ICC[r.t]}">${r.ic}</span><span class="n">${r.n}</span><span class="x">${r.xp?"+"+fmt(r.xp):""}</span>${r.t==="do"?'<span class="lt">Senare</span>':""}</div>`;
+    return `<div class="sf-row${grp?" grp":""}"><span class="ic ${ICC[r.t]}">${r.ic}</span><span class="n">${r.n}</span><span class="x">${r.xp?"+"+fmt(r.xp)+" · ":""}${r.min}m</span>${r.t==="do"?'<span class="btn-l">Senare</span>':'<span class="sp"></span>'}</div>`;
   }).join("");
-  $("slist").innerHTML = rows || '<div class="sf-row"><span></span><span class="n" style="color:#8f8775">Redridge klar</span><span></span></div>';
+  $("slist").innerHTML = rows || '<div class="sf-row"><span></span><span class="n" style="color:#a49a86">Redridge klar</span><span></span><span></span></div>';
   // one-line
   $("oic").className = "ic "+ICC[s.t]; $("oic").textContent = s.ic;
-  $("oname").textContent = s.n + (s.cnt ? `  ${s.c}/${s.cnt}` : "");
-  $("ometa").textContent = phase==="travel" ? `${Math.round(d)} yd` : (s.xp ? "+"+fmt(s.xp) : "");
+  $("oname").textContent = s.n;
+  $("ometa").textContent = s.xp ? "+"+fmt(s.xp) : "";
+  $("oobj").textContent = s.cnt ? `${s.c}/${s.cnt}` : "";
+  $("odist").textContent = phase==="travel" ? `${Math.round(d)} yd` : "på plats";
   // arrow
   $("arrt").textContent = s.n;
   $("arrd").textContent = phase==="travel" ? `${Math.round(d)} yd` : "i området";
@@ -306,10 +377,22 @@ function draw(){
   $("xpp").style.left = (xp/XP_NEED*100)+"%";
   $("xpp").style.width = (Math.min(route, XP_NEED-xp)/XP_NEED*100)+"%";
   $("xpt").textContent = `XP ${fmt(xp)} / ${fmt(XP_NEED)}` + (route ? ` · rutten ger +${fmt(route)}` : "");
+  $("wxpt").textContent = `${fmt(xp)} / ${fmt(XP_NEED)} XP`;
+  $("wf").style.width = (xp/XP_NEED*100)+"%";
+  $("wg").style.left = (xp/XP_NEED*100)+"%";
+  $("wg").style.width = (Math.min(route, XP_NEED-xp)/XP_NEED*100)+"%";
+  $("wlvl").textContent = lvl;
+  $("wleft").textContent = st.length - i;
   const minsLeft = Math.max(1, Math.round(st.slice(i).reduce((a,r)=>a+(r.cnt? (r.cnt-r.c)*0.5 : 1)+r.dist/60,0)));
-  $("eta").textContent = route ? `lvl 23 om ~${minsLeft} min` : "Redridge klar";
+  $("eta").textContent = route ? `~${minsLeft} min` : "–";
+  $("wxph").textContent = route ? fmt(route/minsLeft*60) : "–";
 }
 
+function groupChips(k){
+  if (!GROUP || !MATE[k]) return "";
+  const m = MATE[k];
+  return (m.p ? `<span class="chip f">${m.p}</span>` : "") + (m.s ? `<span class="chip s">${m.s}</span>` : "") + (m.w ? `<span class="chip w">${m.w}</span>` : "");
+}
 function say(text){
   $("msg").textContent = text; $("msg").style.opacity = 1;
   clearTimeout(say.t); say.t = setTimeout(()=>$("msg").style.opacity = 0, 2600);
@@ -331,7 +414,7 @@ function tick(){
       // step completes (in the game: from quest log / XP / zone events)
       if (s.t==="do") say(`${s.n} klar`);
       if (s.t==="hs") say("Lakeshire");
-      if (s.t==="turn") { xp += s.xp; say("Level 23!"); chat("Level 23 på 24 min. Nästa del: Duskwood 24–25."); if (xp>=XP_NEED) xp -= XP_NEED; }
+      if (s.t==="turn") { xp += s.xp; say("Level 23!"); chat("Level 23 på 24 min. Nästa del: Duskwood 24–25."); if (xp>=XP_NEED) { xp -= XP_NEED; lvl = 23; } }
       if (s.t==="fly") { say("Flyger till Darkshire"); clearInterval(timer); setTimeout(()=>{ start(); timer = setInterval(tick, 650); }, 3500); return; }
       i++; const n = cur(); d = n.dist; phase = d>0 ? "travel" : "work";
     }
@@ -342,6 +425,10 @@ function tick(){
 function seg(onId, offId, fn){ $(onId).onclick = ()=>{ $(onId).setAttribute("aria-pressed","true"); $(offId).setAttribute("aria-pressed","false"); fn(); }; }
 seg("v-full","v-one",()=>{ $("sf").hidden=false; $("sf1").hidden=true; });
 seg("v-one","v-full",()=>{ $("sf").hidden=true; $("sf1").hidden=false; });
+seg("g-solo","g-grp",()=>{ GROUP=false; ASKED=null; draw(); });
+$("ask-yes").onclick = ()=>{ ASKED="yes"; draw(); };
+$("ask-no").onclick = ()=>{ ASKED="no"; draw(); };
+seg("g-grp","g-solo",()=>{ GROUP=true; draw(); });
 seg("c-on","c-off",()=>$("screen").classList.remove("hide-co"));
 seg("c-off","c-on",()=>$("screen").classList.add("hide-co"));
 

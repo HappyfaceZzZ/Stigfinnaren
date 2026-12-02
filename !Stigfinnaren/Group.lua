@@ -1,0 +1,502 @@
+-- Group: leveling together. Every member runs Stigfinnaren; they talk over a
+-- hidden addon channel in the party:
+--   S  state: level, xp, position
+--   T  guide steps the member still has to do (from their own sync)
+--   L  quest log with progress
+--   P  the shared route (only the planner sends it: the party leader, or the
+--      alphabetically first member with the addon if the leader doesn't have it)
+--   H  hello: "send me everything"
+--   C  the group's answer to "help X catch up?" ("Kalle:1" / "Kalle:0")
+-- A step is done for the group when nobody needs it any more.
+-- Everything except GP.transport is pure Lua (tested offline with two "players").
+local _, SF = ...
+SF = SF or {}
+local GP = {}
+SF.Group = GP
+
+GP.PREFIX = "Stigfinnaren"
+GP.CHUNK = 200          -- addon messages are max 255 bytes
+GP.PLAN_FRESH = 15      -- seconds a received plan is trusted
+GP.STALE = 120          -- seconds without news = member gone
+
+GP.members = {}         -- name -> { level, xp, xpMax, pos, todo, log, seen }
+GP.plan = nil           -- { from, ids, at }
+GP.now = function() return GetTime() end
+GP.transport = function(text)
+  if C_ChatInfo and C_ChatInfo.SendAddonMessage then
+    C_ChatInfo.SendAddonMessage(GP.PREFIX, text, "PARTY")
+  elseif SendAddonMessage then
+    SendAddonMessage(GP.PREFIX, text, "PARTY")
+  end
+end
+
+-- encoding ---------------------------------------------------------------------
+function GP.StepId(step) return step.guide.order .. "." .. step.index end
+
+-- steps -> "o.i,o.i", behind steps get a "b"
+function GP.EncodeSteps(steps, behind)
+  local t = {}
+  for _, s in ipairs(steps) do t[#t + 1] = GP.StepId(s) .. ((behind and behind[s]) and "b" or "") end
+  return table.concat(t, ",")
+end
+
+function GP.DecodeSteps(str)
+  local out = {}
+  for id, b in (str or ""):gmatch("(%d+%.%d+)(b?)") do out[#out + 1] = { id = id, behind = b == "b" } end
+  return out
+end
+
+-- quest log -> "id:c:h/n:h/n;id:..."   (c = 1 complete, 0 not)
+function GP.EncodeLog(log)
+  local ids = {}
+  for id in pairs(log or {}) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local t = {}
+  for _, id in ipairs(ids) do
+    local q = log[id]
+    local parts = { tostring(id), q.complete and "1" or "0" }
+    for _, o in ipairs(q.objectives or {}) do
+      parts[#parts + 1] = (o.have or (o.done and 1 or 0)) .. "/" .. (o.need or 1)
+    end
+    t[#t + 1] = table.concat(parts, ":")
+  end
+  return table.concat(t, ";")
+end
+
+function GP.DecodeLog(str)
+  local out = {}
+  for entry in (str or ""):gmatch("[^;]+") do
+    local id, c, rest = entry:match("^(%d+):(%d)(.*)$")
+    if id then
+      local q = { complete = c == "1", objectives = {} }
+      for h, n in rest:gmatch(":(%d+)/(%d+)") do
+        h, n = tonumber(h), tonumber(n)
+        q.objectives[#q.objectives + 1] = { have = h, need = n, done = h >= n }
+      end
+      out[tonumber(id)] = q
+    end
+  end
+  return out
+end
+
+function GP.EncodeState(p, pos)
+  local wx, wy, inst = "", "", ""
+  if pos then wx, wy, inst = string.format("%.0f", pos.wx), string.format("%.0f", pos.wy), tostring(pos.inst) end
+  return table.concat({ p.level, p.xp, p.xpMax, wx, wy, inst, SF.version or "?" }, ",")
+end
+
+function GP.DecodeState(str)
+  local f = {}
+  for v in ((str or "") .. ","):gmatch("([^,]*),") do f[#f + 1] = v end
+  local s = { level = tonumber(f[1]) or 1, xp = tonumber(f[2]) or 0, xpMax = tonumber(f[3]) or 1, version = f[7] }
+  if tonumber(f[4]) and tonumber(f[5]) then
+    s.pos = { wx = tonumber(f[4]), wy = tonumber(f[5]), inst = tonumber(f[6]) or f[6], radius = 0 }
+  end
+  return s
+end
+
+-- sending, in chunks -------------------------------------------------------------
+local msgId = 0
+local lastSent = {}
+
+-- `force`: send even if it's the same as last time
+function GP.Send(kind, data, force)
+  data = data or ""
+  if not force and lastSent[kind] == data then return false end
+  lastSent[kind] = data
+  msgId = (msgId % 999) + 1
+  local n = math.max(1, math.ceil(#data / GP.CHUNK))
+  for i = 1, n do
+    local part = data:sub((i - 1) * GP.CHUNK + 1, i * GP.CHUNK)
+    GP.transport(kind .. "\t" .. msgId .. "\t" .. i .. "\t" .. n .. "\t" .. part)
+  end
+  return true
+end
+
+function GP.ForgetSent() lastSent = {} end
+
+-- receiving ------------------------------------------------------------------------
+local buffers = {}
+
+local function member(name)
+  local m = GP.members[name]
+  if not m then
+    m = { name = name, level = 0, xp = 0, xpMax = 1, todo = {}, todoList = {}, log = {} }
+    GP.members[name] = m
+  end
+  m.seen = GP.now()
+  return m
+end
+
+-- returns the kind of a complete message (or nil while waiting for more chunks)
+function GP.OnMessage(sender, text, me)
+  sender = (sender or ""):gsub("%-.*$", "")
+  if sender == "" or sender == me then return nil end
+  local kind, id, i, n, part = text:match("^(%a)\t(%d+)\t(%d+)\t(%d+)\t(.*)$")
+  if not kind then return nil end
+  i, n = tonumber(i), tonumber(n)
+  local key = sender .. ":" .. kind .. ":" .. id
+  local buf = buffers[key] or { parts = {}, got = 0 }
+  buffers[key] = buf
+  if not buf.parts[i] then buf.parts[i] = part; buf.got = buf.got + 1 end
+  if buf.got < n then return nil end
+  buffers[key] = nil
+  local data = table.concat(buf.parts, "", 1, n)
+
+  local m = member(sender)
+  if kind == "S" then
+    local s = GP.DecodeState(data)
+    m.level, m.xp, m.xpMax, m.pos, m.version = s.level, s.xp, s.xpMax, s.pos, s.version
+  elseif kind == "T" then
+    m.todo, m.todoList = {}, GP.DecodeSteps(data)
+    for _, e in ipairs(m.todoList) do m.todo[e.id] = e.behind and "behind" or "todo" end
+  elseif kind == "L" then
+    m.log = GP.DecodeLog(data)
+  elseif kind == "P" then
+    local ids = {}
+    for _, e in ipairs(GP.DecodeSteps(data)) do ids[#ids + 1] = e.id end
+    GP.plan = { from = sender, ids = ids, at = GP.now() }
+  elseif kind == "H" then
+    m.wantsAll = true
+  elseif kind == "C" then
+    local target, yes = data:match("^(.+):([01])$")
+    if target then GP.Choose(target, yes == "1", sender) end
+  end
+  return kind
+end
+
+-- party changes: drop people who left (or went quiet)
+function GP.Prune(partyNames, me)
+  local inParty = {}
+  for _, n in ipairs(partyNames or {}) do inParty[n] = true end
+  local now = GP.now()
+  for name, m in pairs(GP.members) do
+    if not inParty[name] or (m.seen and now - m.seen > GP.STALE) then GP.members[name] = nil end
+  end
+  if GP.plan and not GP.members[GP.plan.from] then GP.plan = nil end
+  if GP.choice and GP.choice.target ~= me and not inParty[GP.choice.target] then GP.choice = nil end
+  if #(partyNames or {}) == 0 then GP.choice = nil end
+end
+
+function GP.Count()
+  local n = 0
+  for _ in pairs(GP.members) do n = n + 1 end
+  return n
+end
+
+function GP.Active() return GP.Count() > 0 end
+
+-- who works out the route
+function GP.Planner(me, leader)
+  if leader == me then return me end
+  if leader and GP.members[leader] then return leader end
+  local best = me
+  for name in pairs(GP.members) do if name < best then best = name end end
+  return best
+end
+
+-- the shared view ---------------------------------------------------------------------
+-- o = { sync (my Sync result), me, stepById(id) -> step }
+-- returns { queue, extras, needers = { [step] = {names} }, names = {me, ...} }
+function GP.Build(o)
+  local needers, behindFor, list = {}, {}, {}
+  local names = { o.me }
+  for name in pairs(GP.members) do names[#names + 1] = name end
+  table.sort(names, function(a, b) if a == o.me then return true elseif b == o.me then return false end return a < b end)
+
+  -- how far into the guide each person's list reaches: beyond that we don't know
+  -- what they need, so nothing there counts as "only one of us needs it"
+  local horizon = {}
+  local function add(step, name, behind)
+    if not step then return end
+    if not behind then
+      local pos = GP.Pos(step)
+      if pos > (horizon[name] or 0) then horizon[name] = pos end
+    end
+    if not needers[step] then needers[step] = {}; behindFor[step] = 0; list[#list + 1] = step end
+    local t = needers[step]
+    for _, n in ipairs(t) do if n == name then return end end
+    t[#t + 1] = name
+    if behind then behindFor[step] = behindFor[step] + 1 end
+  end
+
+  for _, s in ipairs(o.sync.queue or {}) do add(s, o.me, false) end
+  for _, s in ipairs(o.sync.behindSteps or {}) do add(s, o.me, true) end
+  local join = {}   -- step -> name: a quest someone has that you could get shared
+  for name, m in pairs(GP.members) do
+    for _, e in ipairs(m.todoList or {}) do
+      local s = o.stepById(e.id)
+      add(s, name, e.behind)
+      -- they have it, you don't, and you could take it: do it together
+      if s and o.canTake and m.log then
+        for _, q in ipairs(s.quests or {}) do
+          if (q.kind == "QC" or q.kind == "QT") and m.log[q.id] and o.canTake(q.id) then
+            add(s, o.me, e.behind)
+            join[s] = join[s] or name
+          end
+        end
+      end
+    end
+  end
+
+  table.sort(list, function(a, b)
+    if a.guide.order ~= b.guide.order then return a.guide.order < b.guide.order end
+    return a.index < b.index
+  end)
+  local queue, extras = {}, {}
+  for _, s in ipairs(list) do
+    if behindFor[s] == #needers[s] then extras[#extras + 1] = s else queue[#queue + 1] = s end
+  end
+  return { queue = queue, extras = extras, needers = needers, names = names, join = join, horizon = horizon }
+end
+
+function GP.Pos(step) return (step.guide.order or 0) * 100000 + (step.index or 0) end
+
+-- is this step inside everyone else's known list (so "only one needs it" is true)?
+function GP.WithinHorizon(view, step, name)
+  if not view.horizon then return true end
+  local pos = GP.Pos(step)
+  for _, n in ipairs(view.names) do
+    if n ~= name and (view.horizon[n] or 0) < pos then return false end
+  end
+  return true
+end
+
+-- What the card says about the group for one step.
+-- returns { who, wait = {"Kalle 4/10"}, share = { id, names }, progress = {"Kalle 4/10"} }
+function GP.Annotate(step, view, me, Game)
+  local names = view.needers[step] or {}
+  local a = { wait = {}, progress = {} }
+  if #names == 0 then return a end
+  if #names == #view.names then a.who = "alla"
+  else a.who = table.concat(names, ", ") end
+
+  local function logOf(name, id)
+    if name == me then return Game.LogQuest(id) end
+    local m = GP.members[name]
+    return m and m.log[id]
+  end
+  local function progress(q)
+    local h, n = 0, 0
+    for _, o in ipairs(q.objectives or {}) do h = h + (o.have or 0); n = n + (o.need or 1) end
+    if n == 0 then return nil end
+    return h .. "/" .. n
+  end
+
+  local iNeed = false
+  for _, n in ipairs(names) do if n == me then iNeed = true end end
+  if not iNeed then
+    -- why not me? e.g. a prerequisite you never did (your own sync's reason)
+    for _, q in ipairs(step.quests or {}) do
+      if q.state == "skip" and q.reason and q.reason:find("^kräver först") then a.blocked = q.reason end
+    end
+  end
+  for _, q in ipairs(step.quests or {}) do
+    if q.kind == "QT" or q.kind == "QC" then
+      local lack, has = {}, nil
+      for _, name in ipairs(names) do
+        local lq = logOf(name, q.id)
+        if lq and not lq.complete then
+          local pr = progress(lq)
+          local label = name .. (pr and (" " .. pr) or "")
+          if q.kind == "QT" and name ~= me then a.wait[#a.wait + 1] = label end
+          if q.kind == "QC" and name ~= me then a.progress[#a.progress + 1] = label end
+        end
+        if lq then has = has or name else lack[#lack + 1] = name end
+      end
+      -- someone joins a quest another one already has: it has to be shared
+      if #lack > 0 and has then
+        if has == me then a.share = { id = q.id, names = lack }
+        else
+          for _, n in ipairs(lack) do if n == me then a.getFrom = has end end
+        end
+      end
+    elseif q.kind == "QA" then
+      -- I have it, someone who needs it doesn't: share it
+      if Game.LogQuest(q.id) then
+        local lack = {}
+        for _, name in ipairs(names) do
+          if name ~= me and not logOf(name, q.id) then lack[#lack + 1] = name end
+        end
+        if #lack > 0 then a.share = { id = q.id, names = lack } end
+      end
+    end
+  end
+  return a
+end
+
+-- Shared quests first, and "help the one behind catch up" ---------------------------
+GP.SHARED_PENALTY = 150   -- yards per member who doesn't need a step
+GP.CATCHUP_GAP = 1.5      -- levels between lowest and highest before we ask
+GP.CATCHUP_BONUS = 250    -- yards: the one behind's steps come sooner
+GP.CATCHUP_COST = 400     -- yards: steps the one behind doesn't need come later
+GP.choice = nil           -- { target, yes, from }: the group's answer
+
+-- levels with progress, e.g. 21.4, for everyone in the view
+function GP.Levels(view, me, myPlayer)
+  local out = {}
+  for _, name in ipairs(view.names) do
+    if name == me then
+      out[name] = myPlayer.level + myPlayer.xp / math.max(1, myPlayer.xpMax)
+    else
+      local m = GP.members[name]
+      if m and m.level and m.level > 0 then out[name] = m.level + (m.xp or 0) / math.max(1, m.xpMax or 1) end
+    end
+  end
+  return out
+end
+
+-- who is far behind (and by how much, compared with the highest)
+function GP.Behind(levels)
+  local lowN, low, high
+  for name, l in pairs(levels) do
+    if not low or l < low or (l == low and name < lowN) then lowN, low = name, l end
+    if not high or l > high then high = l end
+  end
+  if low and high - low >= GP.CATCHUP_GAP then return lowN, high - low end
+  return nil
+end
+
+-- does the group want to help `target` catch up?
+function GP.CatchingUp(target)
+  return target ~= nil and GP.choice ~= nil and GP.choice.target == target and GP.choice.yes
+end
+
+-- the question hasn't been answered for this person yet
+function GP.NeedsAnswer(target)
+  return target ~= nil and (GP.choice == nil or GP.choice.target ~= target)
+end
+
+-- answer (here or from someone else in the group)
+function GP.Choose(target, yes, from)
+  GP.choice = { target = target, yes = yes and true or false, from = from }
+end
+
+function GP.EncodeChoice()
+  if not GP.choice then return nil end
+  return GP.choice.target .. ":" .. (GP.choice.yes and "1" or "0")
+end
+
+-- extra yards for a step in the shared route (lower = sooner)
+GP.UNLOCK_BONUS = 150    -- yards: a step that opens quests the whole group can do
+
+function GP.Penalty(step, view, catchupTarget)
+  local names = view.needers[step] or {}
+  local p = (#view.names - #names) * GP.SHARED_PENALTY
+  if catchupTarget then
+    -- helping someone catch up: what they need comes first, the most XP for them
+    -- (and anything that opens quests you can all do) first of all; the rest last
+    for _, n in ipairs(names) do
+      if n == catchupTarget then
+        local w = view.worth and view.worth[step]
+        local bonus = GP.CATCHUP_BONUS * (w and (0.4 + 0.6 * w) or 1)
+        if view.unlocks and view.unlocks[step] then bonus = bonus + GP.UNLOCK_BONUS end
+        return -bonus
+      end
+    end
+    return p + GP.CATCHUP_COST
+  end
+  return p
+end
+
+-- XP the one behind gets from each of their steps (0..1, best = 1), and the steps
+-- whose quest leads on to one that others also need (a chain you then do together).
+function GP.Weigh(view, target, level, Game, XP)
+  local worth, unlocks, best = {}, {}, 0
+  local needed = {}   -- quest id -> number of people needing it
+  for s, names in pairs(view.needers) do
+    for _, q in ipairs(s.quests or {}) do needed[q.id] = math.max(needed[q.id] or 0, #names) end
+  end
+  for s, names in pairs(view.needers) do
+    local mine = false
+    for _, n in ipairs(names) do if n == target then mine = true end end
+    if mine then
+      local xp = 0
+      for _, q in ipairs(s.quests or {}) do
+        local v = XP.QuestXP(q.id, math.floor(level), Game)
+        if v then xp = xp + v end
+        local nxt = Game.Questie(q.id, "nextQuestInChain")
+        if type(nxt) == "number" and nxt > 0 and (needed[nxt] or 0) >= 2 then unlocks[s] = true end
+      end
+      worth[s] = xp
+      if xp > best then best = xp end
+    end
+  end
+  if best > 0 then for s, v in pairs(worth) do worth[s] = v / best end end
+  return worth, unlocks
+end
+
+-- Behind in quests: someone has lots of quest XP left that nobody else needs
+-- (the others did those quests already). Returns name, xp, count.
+GP.QUEST_GAP_SHARE = 0.6  -- of that person's current level
+GP.QUEST_GAP_MIN = 3      -- quests
+function GP.QuestGap(view, levels, xpMax, Game, XP)
+  local own, count = {}, {}
+  for s, names in pairs(view.needers) do
+    if #names == 1 and #view.names > 1 and GP.WithinHorizon(view, s, names[1]) then
+      local n = names[1]
+      for _, q in ipairs(s.quests or {}) do
+        if q.kind == "QT" then
+          local v = XP.QuestXP(q.id, math.floor(levels[n] or 1), Game)
+          if v then own[n] = (own[n] or 0) + v; count[n] = (count[n] or 0) + 1 end
+        end
+      end
+    end
+  end
+  local bestN, bestXP
+  for n, xp in pairs(own) do
+    if count[n] >= GP.QUEST_GAP_MIN and xp >= GP.QUEST_GAP_SHARE * (xpMax[n] or math.huge)
+       and (not bestXP or xp > bestXP) then
+      bestN, bestXP = n, xp
+    end
+  end
+  if bestN then return bestN, bestXP, count[bestN] end
+  return nil
+end
+
+-- Kill XP you get on a step only others need (shared kills while helping).
+function GP.HelperXP(step, view, me, Game, XP, player)
+  local best = 0
+  for _, q in ipairs(step.quests or {}) do
+    if q.kind == "QC" then
+      local obj = Game.Questie(q.id, "objectives")
+      local mobs = type(obj) == "table" and obj[1]
+      if type(mobs) == "table" then
+        for _, name in ipairs(view.needers[step] or {}) do
+          local m = name ~= me and GP.members[name]
+          local lq = m and m.log and m.log[q.id]
+          if lq then
+            local xp = 0
+            for i, o in ipairs(mobs) do
+              local lo = lq.objectives[i]
+              local left = lo and lo.need and lo.have and (lo.need - lo.have) or 0
+              if left > 0 and type(o) == "table" then
+                local lvl = Game.Npc(o[1], "maxLevel") or Game.Npc(o[1], "minLevel")
+                xp = xp + left * math.floor(XP.MobXP(lvl, player.level) * XP.GroupShare(player.groupSize))
+              end
+            end
+            if xp > best then best = xp end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- Turn a received plan back into steps (skipping ones this client doesn't know).
+function GP.PlanSteps(stepById)
+  local out = {}
+  if not GP.plan then return out end
+  for _, id in ipairs(GP.plan.ids) do
+    local s = stepById(id)
+    if s then out[#out + 1] = s end
+  end
+  return out
+end
+
+function GP.PlanFresh()
+  return GP.plan ~= nil and (GP.now() - GP.plan.at) <= GP.PLAN_FRESH
+end
+
+return GP

@@ -1,0 +1,461 @@
+-- Game: everything we read from the WoW client, in one place.
+-- Sync.lua only talks to this table, so tests can replace it with a fake.
+local _, SF = ...
+local G = {}
+SF.Game = G
+
+local completedCache = {}   -- questID -> true (only ever grows)
+local log = {}              -- questID -> { title, level, complete, objectives }
+
+-- Player ------------------------------------------------------------------
+function G.Player()
+  local _, race = UnitRace("player")
+  local _, class = UnitClass("player")
+  return {
+    level = UnitLevel("player"),
+    xp = UnitXP("player"),
+    xpMax = UnitXPMax("player"),
+    rested = GetXPExhaustion and GetXPExhaustion() or 0,
+    race = (race or ""):lower(),
+    class = (class or ""):lower(),
+    faction = UnitFactionGroup("player"),
+  }
+end
+
+-- Completed quests --------------------------------------------------------
+function G.LoadCompleted()
+  local t
+  if GetQuestsCompleted then
+    t = GetQuestsCompleted()
+  elseif C_QuestLog and C_QuestLog.GetAllCompletedQuestIDs then
+    t = {}
+    for _, id in ipairs(C_QuestLog.GetAllCompletedQuestIDs() or {}) do t[id] = true end
+  end
+  for id in pairs(t or {}) do completedCache[id] = true end
+end
+
+function G.MarkCompleted(id) if id then completedCache[id] = true end end
+
+function G.IsCompleted(id)
+  if completedCache[id] then return true end
+  local fn = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
+  if fn and fn(id) then
+    completedCache[id] = true
+    return true
+  end
+  return false
+end
+
+-- Quest log ---------------------------------------------------------------
+local function readObjectives(index, questID)
+  local out = {}
+  if GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
+    for j = 1, (GetNumQuestLeaderBoards(index) or 0) do
+      local text, _, finished = GetQuestLogLeaderBoard(j, index)
+      local have, need = (text or ""):match("(%d+)%s*/%s*(%d+)")
+      out[#out + 1] = { text = text or "", done = finished and true or false,
+                        have = tonumber(have), need = tonumber(need) }
+    end
+  elseif C_QuestLog and C_QuestLog.GetQuestObjectives then
+    for _, o in ipairs(C_QuestLog.GetQuestObjectives(questID) or {}) do
+      out[#out + 1] = { text = o.text or "", done = o.finished and true or false,
+                        have = o.numFulfilled, need = o.numRequired }
+    end
+  end
+  return out
+end
+
+function G.ScanLog()
+  wipe(log)
+  if GetQuestLogTitle then
+    local n = GetNumQuestLogEntries()
+    for i = 1, n do
+      local title, level, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
+      if not isHeader and questID and questID > 0 then
+        log[questID] = { title = title, level = level, complete = (isComplete == 1),
+                         objectives = readObjectives(i, questID) }
+      end
+    end
+  elseif C_QuestLog and C_QuestLog.GetNumQuestLogEntries then
+    for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+      local info = C_QuestLog.GetInfo(i)
+      if info and not info.isHeader and info.questID and info.questID > 0 then
+        log[info.questID] = { title = info.title, level = info.level,
+                              complete = C_QuestLog.IsComplete(info.questID) and true or false,
+                              objectives = readObjectives(i, info.questID) }
+      end
+    end
+  end
+  -- a quest with no objectives that is in the log is "ready" as soon as you have it
+  for _, q in pairs(log) do
+    if not q.complete and #q.objectives == 0 then q.complete = true end
+  end
+end
+
+function G.LogQuest(id) return log[id] end
+function G.LogQuests() return log end
+
+-- Questie database (optional) ----------------------------------------------
+-- QuestieDB exposes LibQuestieDB.<Quest|Npc|Object|Item>.Get(id, field).
+-- Older Questie versions only have QuestieDB.Query*Single; both are supported.
+local legacy
+local function entity(kind)
+  local lib = _G.LibQuestieDB
+  if lib and lib[kind] and lib[kind].Get then return lib[kind].Get end
+  if not legacy and QuestieLoader and QuestieLoader.ImportModule then
+    local ok, db = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieDB")
+    if ok and type(db) == "table" and db.QueryQuestSingle then legacy = db end
+  end
+  if legacy then
+    local fn = ({ Quest = legacy.QueryQuestSingle, Npc = legacy.QueryNPCSingle,
+                  Object = legacy.QueryObjectSingle, Item = legacy.QueryItemSingle })[kind]
+    return fn
+  end
+end
+
+local cache = { Quest = {}, Npc = {}, Object = {}, Item = {} }
+local NONE = {}
+local function query(kind, id, field)
+  if not id then return nil end
+  local key = id .. ":" .. field
+  local v = cache[kind][key]
+  if v ~= nil then if v == NONE then return nil end return v end
+  local get = entity(kind)
+  if not get then return nil end  -- not loaded yet: don't cache, try again later
+  local ok, res = pcall(get, id, field)
+  if not ok then res = nil end
+  cache[kind][key] = (res == nil) and NONE or res
+  return res
+end
+
+-- Questie builds its database a little after login; forget empty answers from before that.
+function G.ClearQuestieCache()
+  for _, t in pairs(cache) do for k in pairs(t) do t[k] = nil end end
+  if G.ClearElite then G.ClearElite() end
+end
+
+function G.Questie(id, field) return query("Quest", id, field) end
+function G.Npc(id, field) return query("Npc", id, field) end
+function G.Object(id, field) return query("Object", id, field) end
+function G.Item(id, field) return query("Item", id, field) end
+function G.HasQuestie() return entity("Quest") ~= nil end
+
+function G.AllQuestIds()
+  local lib = _G.LibQuestieDB
+  if lib and lib.Quest and lib.Quest.GetAllIds then
+    local ok, ids = pcall(lib.Quest.GetAllIds)
+    if ok and type(ids) == "table" then return ids end
+  end
+  return nil
+end
+
+-- Questie stores spawns per AreaTable id; the map API wants uiMapIDs.
+local zoneDB
+function G.UiMapForArea(areaId)
+  if not zoneDB and QuestieLoader and QuestieLoader.ImportModule then
+    local ok, z = pcall(QuestieLoader.ImportModule, QuestieLoader, "ZoneDB")
+    if ok and type(z) == "table" and z.GetUiMapIdByAreaId then zoneDB = z end
+  end
+  if not zoneDB then return nil end
+  local ok, id = pcall(zoneDB.GetUiMapIdByAreaId, zoneDB, areaId)
+  return ok and id or nil
+end
+
+-- Names and levels --------------------------------------------------------
+function G.QuestName(id, fallback)
+  local q = log[id]
+  if q and q.title then return q.title end
+  if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+    local t = C_QuestLog.GetTitleForQuestID(id)
+    if t and t ~= "" then return t end
+  end
+  local t = G.Questie(id, "name")
+  if type(t) == "string" and t ~= "" then return t end
+  return fallback or ("Quest " .. id)
+end
+
+function G.QuestLevel(id)
+  local q = log[id]
+  if q and q.level and q.level > 0 then return q.level end
+  local l = G.Questie(id, "questLevel")
+  if type(l) == "number" and l > 0 then return l end
+  return nil
+end
+
+-- Quests that can't both be done: Questie lists them as exclusiveTo.
+function G.ExclusiveDone(id)
+  local ex = G.Questie(id, "exclusiveTo")
+  if type(ex) ~= "table" then return false end
+  for _, other in ipairs(ex) do
+    if G.IsCompleted(other) or log[other] then return true end
+  end
+  return false
+end
+
+-- Prerequisites you still lack (Questie: preQuestSingle = any one of them,
+-- preQuestGroup = all of them). nil when nothing is missing.
+function G.MissingPre(id)
+  local miss
+  local single = G.Questie(id, "preQuestSingle")
+  if type(single) == "table" and #single > 0 then
+    local ok = false
+    for _, p in ipairs(single) do if G.IsCompleted(p) then ok = true break end end
+    if not ok then miss = { any = single } end
+  end
+  local group = G.Questie(id, "preQuestGroup")
+  if type(group) == "table" then
+    local all = {}
+    for _, p in ipairs(group) do if not G.IsCompleted(p) then all[#all + 1] = p end end
+    if #all > 0 then miss = miss or {}; miss.all = all end
+  end
+  return miss
+end
+
+function G.RequiredLevel(id)
+  local r = G.Questie(id, "requiredLevel")
+  return type(r) == "number" and r > 0 and r or nil
+end
+
+-- Could you take this quest right now (e.g. if a friend shares it)?
+function G.CanTake(id, playerLevel)
+  if G.IsCompleted(id) or log[id] then return false end
+  local req = G.RequiredLevel(id)
+  if req and req > playerLevel then return false end
+  if G.IsGray(G.QuestLevel(id), playerLevel) then return false end
+  if G.ExclusiveDone(id) then return false end
+  return G.MissingPre(id) == nil
+end
+
+function G.IsGray(questLevel, playerLevel)
+  if not questLevel then return false end
+  local range = GetQuestGreenRange and GetQuestGreenRange()
+  if not range then
+    range = (playerLevel <= 5 and 5) or (playerLevel <= 39 and 5 + math.floor(playerLevel / 10)) or 9
+  end
+  return questLevel < playerLevel - range
+end
+
+-- Items -------------------------------------------------------------------
+function G.ItemCount(id)
+  local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
+  return fn and fn(id) or 0
+end
+
+function G.ItemName(id, fallback)
+  local name = GetItemInfo and GetItemInfo(id)
+  if not name and C_Item and C_Item.GetItemNameByID then name = C_Item.GetItemNameByID(id) end
+  return name or fallback or ("item " .. id)
+end
+
+-- Quest XP straight from the quest log (exact, includes the low-level penalty).
+-- Selecting a log entry fires QUEST_LOG_UPDATE, so each quest is read only once.
+local logXP = {}
+function G.ReadLogXP()
+  if not (GetQuestLogRewardXP and SelectQuestLogEntry and GetQuestLogSelection and GetQuestLogTitle) then return end
+  if QuestLogFrame and QuestLogFrame:IsShown() then return end
+  if InCombatLockdown and InCombatLockdown() then return end
+  local prev, changed = GetQuestLogSelection(), false
+  for i = 1, GetNumQuestLogEntries() do
+    local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
+    if not isHeader and questID and questID > 0 and logXP[questID] == nil then
+      SelectQuestLogEntry(i)
+      logXP[questID] = GetQuestLogRewardXP() or 0
+      changed = true
+    end
+  end
+  if changed then SelectQuestLogEntry(prev or 0) end
+end
+
+-- quest XP drops as you level, so read it again after a level up
+function G.ClearLogXP() for k in pairs(logXP) do logXP[k] = nil end end
+
+function G.LogXP(id)
+  local v = logXP[id]
+  if v and v > 0 then return v end
+  return nil
+end
+
+-- World positions (HereBeDragons, loaded by Guidelime and Questie) ----------
+local HBD
+local function hbd()
+  if not HBD and LibStub then HBD = LibStub("HereBeDragons-2.0", true) end
+  return HBD
+end
+
+-- uiMapID, x, y (0-100) -> world x, y, instance
+function G.World(mapID, x, y)
+  local h = hbd()
+  if not (h and mapID and x and y) then return nil end
+  local wx, wy, inst = h:GetWorldCoordinatesFromZone(x / 100, y / 100, mapID)
+  if not wx then return nil end
+  return wx, wy, inst
+end
+
+-- world x, y -> map x, y (0-100) on the given uiMapID
+function G.ZoneCoords(wx, wy, mapID)
+  local h = hbd()
+  if not (h and mapID) then return nil end
+  local x, y = h:GetZoneCoordinatesFromWorld(wx, wy, mapID, true)
+  if not x then return nil end
+  return x * 100, y * 100
+end
+
+function G.PlayerWorld()
+  local h = hbd()
+  if not h then return nil end
+  return h:GetPlayerWorldPosition()
+end
+
+-- yards between two world points (nil if on different continents)
+function G.Distance(a, b)
+  if not (a and b and a.inst == b.inst) then return nil end
+  local dx, dy = a.wx - b.wx, a.wy - b.wy
+  return math.sqrt(dx * dx + dy * dy)
+end
+
+-- angle (radians, counter-clockwise from facing) and yards from player to a point
+function G.Vector(p)
+  local h = hbd()
+  local px, py, inst = G.PlayerWorld()
+  if not (h and px and p and p.inst == inst) then return nil end
+  local angle, dist = h:GetWorldVector(inst, px, py, p.wx, p.wy)
+  if not angle then return nil end
+  local facing = GetPlayerFacing and GetPlayerFacing()
+  if not facing then return nil end
+  return angle - facing, dist
+end
+
+-- Zone name (as written in TUG) -> uiMapID, built once from the map tree.
+local mapByName
+function G.MapIdByName(name)
+  if not name then return nil end
+  if not mapByName then
+    mapByName = {}
+    if C_Map and C_Map.GetMapChildrenInfo then
+      for _, root in ipairs({ 947, 946, 1414, 1415, 1945 }) do
+        local ok, kids = pcall(C_Map.GetMapChildrenInfo, root, nil, true)
+        if ok and kids then
+          for _, m in ipairs(kids) do
+            local key = m.name and m.name:lower()
+            if key and (not mapByName[key] or m.mapType == 3) then mapByName[key] = m.mapID end
+          end
+        end
+      end
+    end
+  end
+  return mapByName[name:lower()]
+end
+
+-- Running speed in yards per second (remembers the last speed while moving).
+local lastSpeed = 7
+function G.Speed()
+  local s = GetUnitSpeed and GetUnitSpeed("player")
+  if s and s > 0 and not (UnitOnTaxi and UnitOnTaxi("player")) then lastSpeed = math.max(7, math.min(s, 14)) end
+  return lastSpeed
+end
+
+-- Speed / grind helpers -----------------------------------------------------
+-- Raw NPC field without our cache (for the one-time background scan of all mobs).
+function G.NpcRaw(id, field)
+  local get = entity("Npc")
+  if not get then return nil end
+  local ok, v = pcall(get, id, field)
+  return ok and v or nil
+end
+
+function G.AllNpcIds()
+  local lib = _G.LibQuestieDB
+  if lib and lib.Npc and lib.Npc.GetAllIds then
+    local ok, ids = pcall(lib.Npc.GetAllIds)
+    if ok and type(ids) == "table" then return ids end
+  end
+  return nil
+end
+
+-- Elite quest: Questie's own tag if it has one, else "an objective mob is elite".
+local eliteCache = {}
+function G.ClearElite() for k in pairs(eliteCache) do eliteCache[k] = nil end end
+function G.QuestIsElite(id)
+  if eliteCache[id] ~= nil then return eliteCache[id] end
+  local elite = false
+  if QuestieLoader and QuestieLoader.ImportModule then
+    local ok, db = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieDB")
+    if ok and type(db) == "table" and db.IsGroupQuest then
+      local ok2, v = pcall(db.IsGroupQuest, id)
+      if ok2 and v then elite = true end
+    end
+  end
+  if not elite then
+    local obj = G.Questie(id, "objectives")
+    for _, o in ipairs(type(obj) == "table" and obj[1] or {}) do
+      local rank = G.Npc(o[1], "rank")
+      if type(rank) == "number" and rank >= 1 and rank ~= 4 then elite = true end
+    end
+  end
+  eliteCache[id] = elite
+  return elite
+end
+
+-- Seconds until the hearthstone is ready (0 = ready).
+function G.HearthCooldown()
+  local fn = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
+  if not fn then return 0 end
+  local start, duration = fn(6948)
+  if not (start and duration) or start == 0 or duration <= 1.5 then return 0 end
+  return math.max(0, start + duration - GetTime())
+end
+
+-- Group ---------------------------------------------------------------------
+function G.MyName() return UnitName("player") end
+
+-- party members' names (not raids: a route for 40 people makes no sense)
+function G.PartyNames()
+  local out = {}
+  if IsInRaid and IsInRaid() then return out end
+  for i = 1, 4 do
+    local name = UnitName("party" .. i)
+    if name and name ~= UNKNOWNOBJECT then out[#out + 1] = name end
+  end
+  return out
+end
+
+function G.GroupSize() return #G.PartyNames() + 1 end
+
+function G.LeaderName()
+  if UnitIsGroupLeader and UnitIsGroupLeader("player") then return G.MyName() end
+  for i = 1, 4 do
+    if UnitIsGroupLeader and UnitIsGroupLeader("party" .. i) then return UnitName("party" .. i) end
+  end
+  return nil
+end
+
+-- Share a quest from your log with the group (the game asks them to accept).
+function G.ShareQuest(id)
+  if not (QuestLogPushQuest and SelectQuestLogEntry and GetQuestLogTitle) then return false end
+  for i = 1, GetNumQuestLogEntries() do
+    local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
+    if not isHeader and questID == id then
+      SelectQuestLogEntry(i)
+      QuestLogPushQuest()
+      return true
+    end
+  end
+  return false
+end
+
+function G.InInstance()
+  return IsInInstance and IsInInstance() and true or false
+end
+
+-- Position ----------------------------------------------------------------
+-- returns zoneName, x, y (0-100) or nil
+function G.Position()
+  if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+  local mapID = C_Map.GetBestMapForUnit("player")
+  if not mapID then return nil end
+  local pos = C_Map.GetPlayerMapPosition(mapID, "player")
+  local info = C_Map.GetMapInfo(mapID)
+  if not (pos and info) then return nil end
+  local x, y = pos:GetXY()
+  return info.name, x * 100, y * 100
+end

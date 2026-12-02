@@ -1,0 +1,742 @@
+-- Main: wires game events to Sync, Speed, Router, Group, the window and the map.
+-- Nothing here needs a click.
+local _, SF = ...
+local G, UI = SF.Game, SF.UI
+local GP = SF.Group
+
+local DB_DEFAULTS = { compact = false, hidden = false, hideGuidelime = true, arrow = true, pins = true }
+local CHAR_DEFAULTS = { later = {}, sticky = {}, dismissedClass = {}, pace = {} }
+
+local SHOWN = 6          -- steps shown under "Sen"
+local REPLAN_YARDS = 40  -- re-plan the route after moving this far
+local STEP_OVERHEAD = 25 -- seconds per step for talking, looting, etc. (route ETA)
+local PLAN_SEND = 10     -- planner re-sends the group route at least this often (s)
+
+local function defaults(t, d)
+  for k, v in pairs(d) do
+    if t[k] == nil then t[k] = (type(v) == "table") and {} or v end
+  end
+  return t
+end
+
+-- XP per hour, measured over the last 20 minutes of play ------------------
+local xpSamples, lastXP, lastMax, sessionStart = {}, nil, nil, nil
+
+local function trackXP()
+  local xp, max = UnitXP("player"), UnitXPMax("player")
+  local now = GetTime()
+  sessionStart = sessionStart or now
+  if lastXP then
+    local gained = (xp >= lastXP) and (xp - lastXP) or (lastMax - lastXP + xp)
+    if gained > 0 then xpSamples[#xpSamples + 1] = { t = now, xp = gained } end
+  end
+  lastXP, lastMax = xp, max
+end
+
+local function xpRate()
+  local now = GetTime()
+  local window = 20 * 60
+  while xpSamples[1] and now - xpSamples[1].t > window do table.remove(xpSamples, 1) end
+  local elapsed = now - math.max(sessionStart or now, now - window)
+  if elapsed < 180 or #xpSamples == 0 then return nil end
+  local sum = 0
+  for _, s in ipairs(xpSamples) do sum = sum + s.xp end
+  return sum / elapsed * 3600
+end
+
+-- state -------------------------------------------------------------------
+local lastCurrentKey, announced, lastPlanPos, lastAhead = nil, false, nil, nil
+local zoneCache, detourCache = {}, {}
+local decided, decidedFor = {}, nil     -- Speed decisions, kept per level + solo/group
+local stepById, inGuide = {}, {}
+local grindCache = nil
+local grindDismissedLevel = nil
+local progressSnap, lastProgressAt = {}, nil
+local lastPlanSent = 0
+local lastBehind = nil
+local lastJoin = {}       -- steps of friends' quests you could join (sent with your todo list)
+
+local function byId(id) return stepById[id] end
+SF.StepById = byId
+
+local function buildIndexes()
+  for _, g in ipairs(SF.guides) do
+    for _, s in ipairs(g.steps) do
+      stepById[g.order .. "." .. s.index] = s
+      for _, q in ipairs(s.quests) do inGuide[q.id] = true end
+    end
+  end
+end
+
+local function laterList()
+  local out = {}
+  for id in pairs(StigfinnarenChar.later) do
+    out[#out + 1] = { id = id, name = G.QuestName(id) }
+  end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
+
+local function playerPoint()
+  if G.InInstance() then return nil end
+  local px, py, inst = G.PlayerWorld()
+  if not px then return nil end
+  return { wx = px, wy = py, inst = inst, radius = 0 }
+end
+
+local function locate(step, ref)
+  local ok, p = pcall(SF.Locate.Point, step, ref, G)
+  if ok then return p end
+  return nil
+end
+
+local function inParty() return G.GroupSize() > 1 end
+
+-- Pace: learn seconds per objective unit from how fast your quest counters move.
+local function learnPace()
+  local now = GetTime()
+  local gained, snap = 0, {}
+  for id, q in pairs(G.LogQuests()) do
+    snap[id] = {}
+    for i, o in ipairs(q.objectives) do
+      local h = o.have or 0
+      snap[id][i] = h
+      local before = progressSnap[id] and progressSnap[id][i]
+      if before and h > before then gained = gained + (h - before) end
+    end
+  end
+  progressSnap = snap
+  if gained > 0 then
+    if lastProgressAt and now - lastProgressAt < 120 then
+      SF.Speed.Learn(StigfinnarenChar.pace, now - lastProgressAt, gained)
+    end
+    lastProgressAt = now
+  end
+end
+
+-- Yards between where a quest is taken and where it is done (there and back).
+local function detour(id)
+  local c = detourCache[id]
+  if c ~= nil then return c or nil end
+  local a = locate({ kind = "accept", quests = { { kind = "QA", id = id } } }, nil)
+  local d = a and locate({ kind = "do", quests = { { kind = "QC", id = id } } }, a)
+  local yd = a and d and G.Distance(a, d)
+  detourCache[id] = yd and yd * 2 or false
+  return yd and yd * 2 or nil
+end
+
+-- Sync, then let Speed drop slow quests / elite-while-solo, then sync again.
+local function syncWithSpeed()
+  local p = G.Player()
+  local size = G.GroupSize()
+  local key = p.level .. ":" .. (size > 1 and "group" or "solo")
+  if decidedFor ~= key then decided, decidedFor = {}, key end
+
+  local store = { later = StigfinnarenChar.later, sticky = StigfinnarenChar.sticky,
+                  group = size > 1, avoid = SF.Speed.Avoid(decided) }
+  local sync = SF.Sync.Run(SF.guides, G, store)
+  local rate = xpRate()
+  for _ = 1, 3 do
+    local cands, seen = {}, {}
+    for _, s in ipairs(sync.queue) do
+      if s.kind == "accept" then
+        for _, q in ipairs(s.todoQuests or {}) do
+          if decided[q.id] == nil and not seen[q.id] then seen[q.id] = true; cands[#cands + 1] = q.id end
+        end
+      end
+    end
+    if #cands == 0 then break end
+    local before = 0
+    for _ in pairs(store.avoid) do before = before + 1 end
+    local player = sync.player
+    player.groupSize = size
+    -- an old/gray pre-quest kept only because it opens something: worth the run back?
+    local rescue = sync.rescue or {}
+    local here = playerPoint()
+    SF.Speed.Evaluate({
+      candidates = cands, Game = G, player = player, pace = StigfinnarenChar.pace,
+      speed = G.Speed(), detour = detour, inGuide = inGuide, ahead = lastAhead,
+      unlocks = function(id) return rescue[id] and rescue[id].ids end,
+      backtrack = function(id)
+        if not rescue[id] then return nil end
+        local giver = locate({ kind = "accept", quests = { { kind = "QA", id = id } } }, here)
+        local d = here and giver and G.Distance(here, giver)
+        return d and 2 * d or 4000   -- another zone or continent: a long way
+      end,
+      groupSize = size, decided = decided, measuredPerMin = rate and rate / 60,
+    })
+    local avoid = SF.Speed.Avoid(decided)
+    local after = 0
+    for _ in pairs(avoid) do after = after + 1 end
+    if after == before then break end
+    store.avoid = avoid
+    sync = SF.Sync.Run(SF.guides, G, store)
+  end
+  sync.player.groupSize = size
+  return sync
+end
+
+-- Group: tell the others what I have and need -------------------------------
+local function publish(sync, force)
+  if not (sync and inParty()) then return end
+  local steps, behind = {}, {}
+  for i, s in ipairs(sync.queue) do if i <= 60 then steps[#steps + 1] = s end end
+  for i, s in ipairs(sync.behindSteps) do if i <= 20 then steps[#steps + 1] = s; behind[s] = true end end
+  -- quests a friend has that you could join: tell them, so they see "Dela med ..."
+  for _, s in ipairs(lastJoin) do steps[#steps + 1] = s end
+  GP.Send("S", GP.EncodeState(sync.player, playerPoint()), force)
+  GP.Send("T", GP.EncodeSteps(steps, behind), force)
+  GP.Send("L", GP.EncodeLog(G.LogQuests()), force)
+  local c = GP.EncodeChoice()
+  if c then GP.Send("C", c, force) end
+end
+
+-- Grind spot for a "grind to X" step (cached until you move 300 yd or level).
+local function grindFor(need, start, player)
+  if not (SF.Grind.byLevel and start) then return nil end
+  local key = player.level .. ":" .. math.floor(need / 500)
+  if grindCache and grindCache.key == key then
+    local d = G.Distance(grindCache.pos, start)
+    if d and d < 300 then return grindCache.best end
+  end
+  local best = SF.Grind.Best({
+    player = player, start = start, Game = G, need = need,
+    spawns = function(id) return SF.Locate.Spawns(id, G) end,
+    pace = StigfinnarenChar.pace, speed = G.Speed(), groupSize = player.groupSize,
+  })
+  grindCache = { key = key, pos = start, best = best }
+  return best
+end
+
+local function suggestions(player, routed)
+  local start = routed.start
+  local out = {}
+  -- someone in the group is far behind: ask once whether the route should help
+  local target = routed.behind
+  if target and GP.NeedsAnswer(target) then
+    local me = G.MyName()
+    local title
+    local bq = routed.behindQuests
+    if bq then
+      -- same level, but quests the others already did
+      local what = string.format("%d quests (≈%s XP)", bq.count, SF.Num(bq.xp))
+      title = (target == me) and ("Du har " .. what .. " som de andra redan gjort")
+                             or (target .. " har " .. what .. " som du redan gjort")
+    else
+      local gap = string.format("%.1f", routed.gap):gsub("%.", ",")
+      title = (target == me) and ("Du ligger " .. gap .. " level efter gruppen") or (target .. " ligger " .. gap .. " level efter")
+    end
+    out[#out + 1] = {
+      id = "catchup", kind = "ask", title = title,
+      text = (target == me) and "Ska rutten hjälpa dig ikapp? Dina bästa quests tas först."
+                            or ("Ska rutten hjälpa " .. target .. " ikapp? " .. target .. "s bästa quests tas först, de andra får XP för det ni dödar."),
+    }
+  end
+  -- behind TUG: grind a little here instead of arriving under-levelled
+  if lastAhead and lastAhead < -1 and grindDismissedLevel ~= player.level then
+    local need = math.floor(-lastAhead * player.xpMax)
+    local g = grindFor(need, start, player)
+    if g then
+      local behind = string.format("%.1f", -lastAhead):gsub("%.", ",")
+      out[#out + 1] = {
+        id = "grind", kind = "grind",
+        title = "Du ligger " .. behind .. " level efter TUG",
+        text = string.format("Grinda %s (lvl %d): ~%d kills, ca %d min.", g.name, g.level, g.kills, math.ceil(g.secs / 60)),
+      }
+    end
+  end
+  local CQ = SF.ClassQuests
+  if CQ.list then
+    for _, q in ipairs(CQ.Available(player, G, StigfinnarenChar.dismissedClass)) do
+      if #out >= 2 then break end
+      if zoneCache[q.id] == nil then zoneCache[q.id] = CQ.StartZone(q.id, G) or false end
+      local zone = zoneCache[q.id]
+      q.title = "Klassquest: " .. q.name .. " (lvl " .. q.level .. ")"
+      q.text = zone and ("Börjar i " .. zone .. ". Tryck Senare om du inte vill göra den.")
+                     or "Tryck Senare om du inte vill göra den."
+      out[#out + 1] = q
+    end
+  end
+  return out
+end
+
+-- Route + everything the window and the map need, from the last sync.
+-- Cheap enough to run every few seconds while you move.
+local function plan(sync)
+  local player = sync.player
+  local start = playerPoint()
+  lastPlanPos = start
+
+  -- in a group: everyone's steps, one shared route
+  local me = G.MyName()
+  local view
+  local queue, extras = sync.queue, sync.behindSteps
+  if GP.Active() then
+    view = GP.Build({ sync = sync, me = me, stepById = byId,
+                      canTake = function(id) return G.CanTake(id, player.level) end })
+    queue, extras = view.queue, view.extras
+    lastJoin = {}
+    for s in pairs(view.join) do lastJoin[#lastJoin + 1] = s end
+    table.sort(lastJoin, function(a, b) return a.index < b.index end)
+  else
+    lastJoin = {}
+  end
+  if #queue == 0 then queue, extras = extras, {} end
+
+  local planner = view and GP.Planner(me, G.LeaderName())
+  local behind, gap, catchup, behindQuests
+  if view then
+    local levels = GP.Levels(view, me, player)
+    behind, gap = GP.Behind(levels)
+    if not behind then
+      -- same level, but lots of quests only one of you still has: behind in quests
+      local xpMax = { [me] = player.xpMax }
+      for name, m in pairs(GP.members) do xpMax[name] = m.xpMax end
+      local n, xp, count = GP.QuestGap(view, levels, xpMax, G, SF.XP)
+      if n then behind, behindQuests = n, { xp = xp, count = count } end
+    end
+    catchup = GP.CatchingUp(behind) and behind or nil
+    if catchup then
+      view.worth, view.unlocks = GP.Weigh(view, catchup, levels[catchup] or player.level, G, SF.XP)
+    end
+  end
+
+  -- a quest you can't take yet (level too low) waits; in a group, the shared order
+  local function penalty(s)
+    local p = view and GP.Penalty(s, view, catchup) or 0
+    for _, q in ipairs(s.todoQuests or {}) do
+      if q.minLevel and q.minLevel > player.level then
+        p = p + 400 * (q.minLevel - player.level - player.xp / math.max(1, player.xpMax))
+      end
+    end
+    return p
+  end
+  local route, info, switched
+  if view and planner ~= me and GP.PlanFresh() then
+    -- follow the planner's order; anything it doesn't list comes after
+    route, info = {}, {}
+    local used = {}
+    for _, s in ipairs(GP.PlanSteps(byId)) do
+      if view.needers[s] and not used[s] then used[s] = true; route[#route + 1] = s end
+    end
+    for _, s in ipairs(queue) do if not used[s] then route[#route + 1] = s end end
+  else
+    local ok, r = pcall(SF.Router.Plan, {
+      queue = queue, extras = extras, start = start,
+      point = locate, dist = G.Distance, prevFirst = lastCurrentKey,
+      penalty = penalty,
+    })
+    if not ok or not r then r = { route = queue, info = {} } end
+    route, info, switched = r.route, r.info or {}, r.switched
+    if view and planner == me then
+      local first = {}
+      for i = 1, math.min(12, #route) do first[i] = route[i] end
+      local now = GetTime()
+      local force = now - lastPlanSent > PLAN_SEND
+      if GP.Send("P", GP.EncodeSteps(first), force) then lastPlanSent = now end
+    end
+  end
+
+  local current = route[1]
+  local upcoming = {}
+  for i = 2, math.min(#route, SHOWN + 1) do upcoming[#upcoming + 1] = route[i] end
+
+  -- XP per shown step, distances, time, grind spots, group notes
+  local speed = G.Speed()
+  local projected, secs = 0, 0
+  local shown = { current }
+  for _, s in ipairs(upcoming) do shown[#shown + 1] = s end
+  for _, s in ipairs(shown) do
+    local inf = info[s] or { reasons = {} }
+    info[s] = inf
+    local xp, exact
+    if s.kind == "turnin" then
+      xp, exact = SF.XP.StepXP(s, player, G)
+      projected = projected + (xp or 0)
+    elseif s.kind == "accept" or s.kind == "do" then
+      xp, exact = SF.XP.QuestValue(s, player, G)
+      if s.kind == "do" then
+        local own = SF.XP.StepXP(s, player, G) or 0
+        -- helping a friend: you still get XP for the kills
+        if own == 0 and view then
+          own = GP.HelperXP(s, view, me, G, SF.XP, player)
+          if own > 0 and not (xp and xp > 0) then inf.killXP = own end
+        end
+        projected = projected + own
+      end
+    elseif s.kind == "xp" then
+      local need = SF.XP.XPTo(player, s.xp)
+      s.grind = need > 0 and grindFor(need, start, player) or nil
+      if s.grind then
+        inf.grind = s.grind
+        inf.point = s.grind.point
+        projected = projected + need
+      end
+    end
+    if xp and xp > 0 then inf.xp, inf.xpExact = xp, exact end
+    if not inf.point and start then inf.point = locate(s, start) end
+    if inf.point and start and not inf.dist then
+      local d = G.Distance(start, inf.point)
+      inf.dist = d and math.max(0, d - (inf.point.radius or 0)) or nil
+    end
+    if inf.grind then
+      inf.secs = inf.grind.secs
+    elseif inf.dist then
+      inf.secs = inf.dist / speed + STEP_OVERHEAD
+    else
+      inf.secs = nil
+    end
+    secs = secs + (inf.secs or STEP_OVERHEAD)
+    if view then
+      inf.group = GP.Annotate(s, view, me, G)
+      if catchup then
+        for _, n in ipairs(view.needers[s] or {}) do
+          if n == catchup then inf.group.catchup = catchup end
+        end
+      end
+    end
+  end
+
+  local routeRate = (secs > 0 and projected > 0) and (projected / secs * 3600) or nil
+
+  -- arrow + pins
+  if SF.Map then
+    local cinf = current and info[current]
+    SF.Map.SetTarget(current, cinf and cinf.point, current and SF.Sync.Label(current, G))
+    local pins = {}
+    for _, s in ipairs(shown) do
+      pins[#pins + 1] = { step = s, point = info[s] and info[s].point, label = SF.Sync.Label(s, G) }
+    end
+    SF.Map.SetPins(pins)
+    -- dotted route line on the minimap, up to the first step without a place
+    local line = {}
+    for _, pin in ipairs(pins) do
+      if not pin.point then break end
+      line[#line + 1] = pin.point
+    end
+    SF.Map.SetRoute(start, line)
+  end
+
+  -- the group line in the window
+  local members
+  if view then
+    members = {}
+    for _, name in ipairs(view.names) do
+      if name ~= me then
+        local m = GP.members[name]
+        local d = m and m.pos and start and G.Distance(start, m.pos)
+        members[#members + 1] = { name = name, level = m.level, frac = m.xp / math.max(1, m.xpMax),
+                                  dist = d, planner = name == planner, catchup = name == catchup }
+      end
+    end
+  end
+
+  return {
+    current = current, upcoming = upcoming, info = info,
+    projected = projected, routeRate = routeRate, switched = switched,
+    members = members, iPlan = view and planner == me, start = start,
+    behind = behind, gap = gap, catchup = catchup, behindQuests = behindQuests,
+  }
+end
+
+-- Draw the window from the last sync + a fresh route.
+local function draw()
+  local sync = SF.sync
+  if not sync then return end
+  local routed = plan(sync)
+
+  -- the window shows the routed order
+  local view = {}
+  for k, v in pairs(sync) do view[k] = v end
+  view.current, view.upcoming = routed.current, routed.upcoming
+
+  local rate = xpRate()
+  local p = sync.player
+  local useRate = rate or routed.routeRate
+  local eta = useRate and math.max(1, math.floor((p.xpMax - p.xp) / useRate * 60 + 0.5)) or nil
+
+  local ahead
+  if sync.current and sync.guide then
+    ahead = SF.XP.Ahead(p, sync.guide, sync.current.index or 1)
+  end
+  lastAhead = ahead
+
+  UI.laterList = laterList()
+  lastBehind = routed.behind
+  if routed.members then
+    if routed.catchup then
+      UI.statusText = (routed.catchup == G.MyName()) and "hjälper dig ikapp" or ("hjälper " .. routed.catchup .. " ikapp")
+    else
+      UI.statusText = routed.iPlan and "du leder rutten" or "följer gruppen"
+    end
+  else
+    UI.statusText = routed.switched and "ny väg" or "följer dig"
+  end
+  UI.Update(view, {
+    rate = rate, routeRate = (not rate) and routed.routeRate or nil, eta = eta,
+    info = routed.info, projected = routed.projected, ahead = ahead,
+    suggestions = suggestions(p, routed), members = routed.members,
+  })
+
+  -- quiet confirmation in the middle of the screen when a step gets done
+  local cur = routed.current
+  if lastCurrentKey and (not cur or cur.key ~= lastCurrentKey) then
+    for _, g in ipairs(sync.guides) do
+      for _, step in ipairs(g.steps) do
+        if step.key == lastCurrentKey and step.status == "done" then
+          UIErrorsFrame:AddMessage("Klart: " .. SF.Sync.Label(step, G), SF.color.gold[1], SF.color.gold[2], SF.color.gold[3])
+        end
+      end
+    end
+  end
+  lastCurrentKey = cur and cur.key
+  SF.result = view
+end
+
+local function refresh()
+  if not SF.ready then return end
+  G.ScanLog()
+  G.ReadLogXP()
+  learnPace()
+  SF.sync = syncWithSpeed()
+  publish(SF.sync)
+  draw()
+
+  if not announced then
+    announced = true
+    local r = SF.sync
+    local where = r.guide and r.guide.name or "slutet av guiden"
+    SF.Print(string.format("Synkat med din karaktär: %d av %d steg redan klara. Du är i %s.",
+      r.doneSteps, r.totalSteps, SF.Colorize(where, SF.color.text)))
+  end
+end
+
+function SF.Refresh() SF.Try("Refresh", refresh) end
+
+-- Only the route (you moved, or a group member sent news).
+function SF.Replan()
+  if SF.ready and SF.sync then SF.Try("Replan", draw) end
+end
+
+local function queueRefresh() SF.Debounce("refresh", 0.3, SF.Refresh) end
+local function queueReplan() SF.Debounce("replan", 0.5, SF.Replan) end
+
+-- "Senare", "Gör nu", hiding a suggestion, sharing a quest
+UI.onLater = function(step)
+  for _, q in ipairs(step.todoQuests or {}) do StigfinnarenChar.later[q.id] = true end
+  SF.Refresh()
+end
+UI.onBringBack = function(id)
+  StigfinnarenChar.later[id] = nil
+  SF.Refresh()
+end
+UI.onDismiss = function(id)
+  if id == "grind" then
+    grindDismissedLevel = UnitLevel("player")
+  else
+    StigfinnarenChar.dismissedClass[id] = true
+  end
+  SF.Replan()
+end
+UI.onAnswer = function(id, yes)
+  if id ~= "catchup" or not lastBehind then return end
+  GP.Choose(lastBehind, yes, G.MyName())
+  GP.Send("C", GP.EncodeChoice(), true)
+  SF.Print(yes and ("Rutten hjälper " .. lastBehind .. " ikapp. Ändra med /sf ikapp.")
+              or "Ni kör som vanligt. Ändra med /sf ikapp.")
+  SF.Replan()
+end
+UI.onShare = function(id)
+  if G.ShareQuest(id) then SF.Print("Delar " .. G.QuestName(id) .. " med gruppen.") end
+end
+
+-- Once a second: arrived at a "walk here" step? Moved far enough to re-plan?
+local ticks = 0
+local function tick()
+  ticks = ticks + 1
+  local step = SF.result and SF.result.current
+  if step and step.kind == "goto" and step.loc then
+    local arrived = false
+    local zone, x, y = G.Position()
+    if zone and zone == step.loc.zone then
+      local dx, dy = x - step.loc.x, y - step.loc.y
+      arrived = dx * dx + dy * dy <= 1.5 * 1.5
+    end
+    local inf = UI.extra and UI.extra.info and UI.extra.info[step]
+    if not arrived and inf and inf.point then
+      local here = playerPoint()
+      local d = here and G.Distance(here, inf.point)
+      arrived = d ~= nil and d <= 15
+    end
+    if arrived then
+      StigfinnarenChar.sticky[step.key] = true
+      SF.Refresh()
+      return
+    end
+  end
+
+  -- position to the group every 3 s (only sent when it changed)
+  if ticks % 3 == 0 and SF.sync and inParty() then
+    GP.Send("S", GP.EncodeState(SF.sync.player, playerPoint()))
+  end
+
+  local here = playerPoint()
+  if here and lastPlanPos then
+    local d = G.Distance(here, lastPlanPos)
+    if d == nil or d >= REPLAN_YARDS then SF.Replan() end
+  elseif (here == nil) ~= (lastPlanPos == nil) then
+    SF.Replan()
+  end
+end
+
+-- Guidelime's own window would show the same guide twice; hide it.
+local function hideGuidelime()
+  if not StigfinnarenDB.hideGuidelime then return end
+  if GuidelimeDataChar and GuidelimeDataChar.mainFrameShowing and Guidelime.toggleMainFrame then
+    pcall(Guidelime.toggleMainFrame)
+  end
+end
+
+-- party changed: drop people who left, say hello to new ones
+local function rosterChanged()
+  GP.Prune(G.PartyNames(), G.MyName())
+  if inParty() then
+    GP.ForgetSent()
+    GP.Send("H", "", true)
+  end
+  queueRefresh()
+end
+
+-- Startup -----------------------------------------------------------------
+SF.On("PLAYER_LOGIN", function()
+  StigfinnarenDB = defaults(StigfinnarenDB or {}, DB_DEFAULTS)
+  StigfinnarenChar = defaults(StigfinnarenChar or {}, CHAR_DEFAULTS)
+
+  for _, raw in ipairs(SF.raw) do
+    local ok, guide = pcall(SF.Parser.ParseGuide, raw.text, raw.order)
+    if ok and guide and guide.minLevel then SF.guides[#SF.guides + 1] = guide end
+  end
+  buildIndexes()
+
+  UI.Create()
+  SF.Map.CreateArrow()
+  if not SF.captureReady or #SF.guides == 0 then
+    UI.emptyTitle = "Hittar ingen TUG-guide"
+    UI.emptyText = "Kolla att Guidelime och GuideLime_TUGs_Forever är påslagna."
+    if SF.tugLoadedTooEarly then UI.emptyText = "TUG laddades före Stigfinnaren. Mappen måste heta !Stigfinnaren." end
+  end
+
+  if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+    C_ChatInfo.RegisterAddonMessagePrefix(GP.PREFIX)
+  elseif RegisterAddonMessagePrefix then
+    RegisterAddonMessagePrefix(GP.PREFIX)
+  end
+
+  G.LoadCompleted()
+  trackXP()
+  SF.ready = true
+
+  -- Questie fills its database a few seconds after login; sync again then.
+  -- (the very first login after a Questie update can take longer, hence 30 s too)
+  local function questieReady() SF.Try("Questie", function()
+    G.ClearQuestieCache()
+    SF.Locate.Clear()
+    detourCache, grindCache, decided, decidedFor = {}, nil, {}, nil
+    SF.Refresh()
+    SF.ClassQuests.Scan(G, G.Player(), SF.Replan)
+    local ids = G.AllNpcIds()
+    if ids then
+      SF.Grind.Scan({
+        ids = ids, get = G.NpcRaw, faction = UnitFactionGroup("player"), perTick = 500,
+        after = function(fn) C_Timer.After(0.02, function() SF.Try("Grind", fn) end) end,
+        done = SF.Replan,
+      })
+    end
+  end) end
+  C_Timer.After(1, SF.Refresh)
+  C_Timer.After(8, questieReady)
+  C_Timer.After(30, questieReady)
+  C_Timer.After(3, hideGuidelime)
+  C_Timer.After(2, rosterChanged)
+  C_Timer.NewTicker(1, function() SF.Try("tick", tick) end)
+end)
+
+for _, ev in ipairs({ "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_LOG_UPDATE",
+                      "BAG_UPDATE_DELAYED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
+  SF.On(ev, queueRefresh)
+end
+SF.On("UNIT_QUEST_LOG_CHANGED", function(unit) if unit == "player" then queueRefresh() end end)
+SF.On("QUEST_TURNED_IN", function(id) G.MarkCompleted(id); queueRefresh() end)
+SF.On("PLAYER_XP_UPDATE", function() trackXP(); queueRefresh() end)
+SF.On("PLAYER_LEVEL_UP", function() G.ClearLogXP(); grindCache = nil; queueRefresh() end)
+SF.On("GROUP_ROSTER_UPDATE", rosterChanged)
+SF.On("CHAT_MSG_ADDON", function(prefix, text, _, sender)
+  if prefix ~= GP.PREFIX or not SF.ready then return end
+  local kind = GP.OnMessage(sender, text, G.MyName())
+  if kind == "H" then
+    SF.Debounce("publish", 0.5, function() SF.Try("publish", publish, SF.sync, true) end)
+  end
+  if kind then queueReplan() end
+end)
+
+-- /sf ---------------------------------------------------------------------
+local function onOff(v) return v and "på" or "av" end
+
+SLASH_STIGFINNAREN1 = "/sf"
+SLASH_STIGFINNAREN2 = "/stigfinnaren"
+SlashCmdList.STIGFINNAREN = function(msg)
+  msg = (msg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+  if not UI.frame then return end
+  if msg == "" then
+    UI.Toggle()
+    SF.Replan()
+  elseif msg == "rad" or msg == "kompakt" then
+    UI.SetCompact(not StigfinnarenDB.compact)
+  elseif msg == "pil" then
+    StigfinnarenDB.arrow = not StigfinnarenDB.arrow
+    SF.Map.Refresh()
+    SF.Print("Pilen: " .. onOff(StigfinnarenDB.arrow))
+  elseif msg == "karta" then
+    StigfinnarenDB.pins = not StigfinnarenDB.pins
+    SF.Replan()
+    SF.Print("Prickar på kartan: " .. onOff(StigfinnarenDB.pins))
+  elseif msg == "reset" then
+    StigfinnarenDB.point, StigfinnarenDB.arrowPoint = nil, nil
+    UI.frame:ClearAllPoints(); UI.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -16, -220)
+    UI.compact:ClearAllPoints(); UI.compact:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -16, -220)
+    if SF.Map.arrow then SF.Map.arrow:ClearAllPoints(); SF.Map.arrow:SetPoint("TOP", UIParent, "TOP", 0, -100) end
+    SF.Print("Fönstret och pilen är tillbaka på sina platser.")
+  elseif msg == "guidelime" then
+    StigfinnarenDB.hideGuidelime = not StigfinnarenDB.hideGuidelime
+    SF.Print("Dölj Guidelimes fönster: " .. onOff(StigfinnarenDB.hideGuidelime))
+  elseif msg == "klass" then
+    StigfinnarenChar.dismissedClass = {}
+    grindDismissedLevel = nil
+    SF.Replan()
+    SF.Print("Dolda förslag visas igen.")
+  elseif msg == "ikapp" then
+    if not lastBehind then
+      SF.Print("Ingen i gruppen ligger efter just nu.")
+    else
+      UI.onAnswer("catchup", not GP.CatchingUp(lastBehind))
+    end
+  elseif msg == "tempo" then
+    local pace = StigfinnarenChar.pace
+    SF.Print(string.format("Ditt tempo: %.0f s per kill/sak (%d mätningar).", SF.Speed.Unit(pace), pace.samples or 0))
+  elseif msg == "grupp" then
+    if not GP.Active() then
+      SF.Print("Ingen i gruppen har Stigfinnaren (eller så är du inte i en grupp).")
+    else
+      for name, m in pairs(GP.members) do
+        SF.Print(string.format("%s: level %d, version %s%s", name, m.level or 0, m.version or "?",
+          (GP.plan and GP.plan.from == name) and ", leder rutten" or ""))
+      end
+    end
+  elseif msg == "debug" then
+    SF.debug = not SF.debug
+    SF.Print("Felsökning: " .. onOff(SF.debug))
+  else
+    SF.Print("/sf - visa/dölj   |   /sf rad - en rad   |   /sf pil - pilen   |   /sf karta - prickar på kartan")
+    SF.Print("/sf reset - flytta tillbaka   |   /sf klass - visa dolda förslag   |   /sf tempo   |   /sf grupp   |   /sf ikapp")
+  end
+end

@@ -1,0 +1,151 @@
+-- Locate: where on the map each step happens.
+-- 1) TUG's own [G x,y Zone] coordinates when the line has them.
+-- 2) Otherwise Questie: who starts the quest (accept), who ends it (turn in),
+--    and where the mobs / objects / drops are (do).
+-- A point is { map, x, y, wx, wy, inst, radius }. World coordinates are in yards.
+local _, SF = ...
+local L = {}
+SF.Locate = L
+
+local MAX_POINTS = 250   -- spawns per entity we look at
+local AREA = 120         -- yards: spawns this close to the nearest one form the area
+
+local spawnCache = {}
+
+local function toPoints(spawns, Game, out)
+  if type(spawns) ~= "table" then return out end
+  local n = 0
+  for areaId, list in pairs(spawns) do
+    local map = Game.UiMapForArea(areaId)
+    if map and type(list) == "table" then
+      for _, c in ipairs(list) do
+        local x, y = c[1], c[2]
+        if x and y and x >= 0 and y >= 0 then
+          local wx, wy, inst = Game.World(map, x, y)
+          if wx then
+            out[#out + 1] = { map = map, x = x, y = y, wx = wx, wy = wy, inst = inst }
+            n = n + 1
+            if n >= MAX_POINTS then return out end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+local function spawnsOf(kind, id, Game)
+  local key = kind .. id
+  if spawnCache[key] then return spawnCache[key] end
+  local pts = {}
+  if kind == "npc" then toPoints(Game.Npc(id, "spawns"), Game, pts)
+  elseif kind == "obj" then toPoints(Game.Object(id, "spawns"), Game, pts) end
+  spawnCache[key] = pts
+  return pts
+end
+
+local function addAll(dst, src) for _, p in ipairs(src) do dst[#dst + 1] = p end end
+
+-- quest giver / receiver: { {npcIds}, {objectIds}, {itemIds} }
+local function giverPoints(list, Game)
+  local pts = {}
+  if type(list) ~= "table" then return pts end
+  for _, id in ipairs(list[1] or {}) do addAll(pts, spawnsOf("npc", id, Game)) end
+  for _, id in ipairs(list[2] or {}) do addAll(pts, spawnsOf("obj", id, Game)) end
+  return pts
+end
+
+-- objectives: [1] creatures {{npcId, text}}, [2] objects {{objId, text}},
+-- [3] items {{itemId, text}}, [5] kill credit {{{npcIds}, baseNpc, text}}
+local function objectivePoints(obj, Game)
+  local pts = {}
+  if type(obj) ~= "table" then return pts end
+  for _, o in ipairs(obj[1] or {}) do addAll(pts, spawnsOf("npc", o[1], Game)) end
+  for _, o in ipairs(obj[2] or {}) do addAll(pts, spawnsOf("obj", o[1], Game)) end
+  for _, o in ipairs(obj[3] or {}) do
+    local item = o[1]
+    for _, npc in ipairs(Game.Item(item, "npcDrops") or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
+    for _, ob in ipairs(Game.Item(item, "objectDrops") or {}) do addAll(pts, spawnsOf("obj", ob, Game)) end
+  end
+  for _, o in ipairs(obj[5] or {}) do
+    for _, npc in ipairs(o[1] or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
+  end
+  return pts
+end
+
+local function nearest(pts, ref, Game)
+  local best, bestD
+  for _, p in ipairs(pts) do
+    local d = ref and Game.Distance(ref, p)
+    if d and (not bestD or d < bestD) then best, bestD = p, d end
+  end
+  return best or pts[1]
+end
+
+-- the group of spawns around the nearest one, as one point with a radius
+local function area(pts, ref, Game)
+  local seed = nearest(pts, ref, Game)
+  if not seed then return nil end
+  local sx, sy, n, members = 0, 0, 0, {}
+  for _, p in ipairs(pts) do
+    local d = Game.Distance(seed, p)
+    if d and d <= AREA then
+      sx, sy, n = sx + p.wx, sy + p.wy, n + 1
+      members[#members + 1] = p
+    end
+  end
+  local c = { wx = sx / n, wy = sy / n, inst = seed.inst, map = seed.map, x = seed.x, y = seed.y, radius = 0 }
+  for _, p in ipairs(members) do
+    local d = Game.Distance(c, p)
+    if d and d > c.radius then c.radius = d end
+  end
+  c.radius = math.min(c.radius, AREA)
+  if Game.ZoneCoords then
+    local zx, zy = Game.ZoneCoords(c.wx, c.wy, c.map)
+    if zx then c.x, c.y = zx, zy end
+  end
+  return c
+end
+
+local function fromTug(loc, Game)
+  local map = Game.MapIdByName(loc.zone)
+  if not map then return nil end
+  local wx, wy, inst = Game.World(map, loc.x, loc.y)
+  if not wx then return nil end
+  return { map = map, x = loc.x, y = loc.y, wx = wx, wy = wy, inst = inst, radius = 0 }
+end
+
+-- Point for one step. `ref` is where you will be coming from (for picking the
+-- closest of several spawns).
+function L.Point(step, ref, Game)
+  if step.loc then
+    step._tugPoint = step._tugPoint or fromTug(step.loc, Game) or false
+    if step._tugPoint then return step._tugPoint end
+  end
+  local qs = (step.todoQuests and #step.todoQuests > 0) and step.todoQuests or step.quests
+  if not qs or #qs == 0 or not Game.HasQuestie() then return nil end
+
+  local pts = {}
+  for _, q in ipairs(qs) do
+    if q.kind == "QA" then addAll(pts, giverPoints(Game.Questie(q.id, "startedBy"), Game))
+    elseif q.kind == "QT" then addAll(pts, giverPoints(Game.Questie(q.id, "finishedBy"), Game))
+    else
+      local o = objectivePoints(Game.Questie(q.id, "objectives"), Game)
+      if #o > 0 then
+        local a = area(o, ref, Game)
+        if a then pts[#pts + 1] = a end
+      end
+    end
+  end
+  if #pts == 0 then return nil end
+  if step.kind == "do" then return nearest(pts, ref, Game) end
+  local p = nearest(pts, ref, Game)
+  return { map = p.map, x = p.x, y = p.y, wx = p.wx, wy = p.wy, inst = p.inst, radius = 0 }
+end
+
+-- All spawn points of one NPC (used by Grind).
+function L.Spawns(npcId, Game) return spawnsOf("npc", npcId, Game) end
+
+function L.Clear() wipe(spawnCache) end
+
+return L
