@@ -15,6 +15,7 @@ Core.lua
 Capture.lua
 Parser.lua
 Game.lua
+Partners.lua
 XP.lua
 Locate.lua
 Router.lua
@@ -28,6 +29,9 @@ UI.lua
 Map.lua
 Buttons.lua
 Auto.lua
+Chores.lua
+Insights.lua
 Options.lua
+Addons.lua
 MinimapIcon.lua
 Main.lua

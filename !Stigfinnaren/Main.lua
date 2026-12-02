@@ -6,8 +6,15 @@ local GP = SF.Group
 
 local DB_DEFAULTS = { compact = false, hidden = false, hideGuidelime = true, arrow = true, pins = true,
                       auto = true, fly = true, vendor = true, buttons = true, sound = true, questTimes = {},
-                      minimapIcon = {} }
-local CHAR_DEFAULTS = { later = {}, sticky = {}, dismissedClass = {}, pace = {}, clock = {} }
+                      minimapIcon = {}, abandon = true, flightpaths = true, hearth = true, trainer = true,
+                      supplies = true, questItems = true, tracker = true, session = true,
+                      dungeons = true, talents = true, rested = true, groupWait = true }
+local CHAR_DEFAULTS = { later = {}, sticky = {}, dismissedClass = {}, pace = {}, clock = {},
+                        keepQuests = {}, keepItems = {}, fpIgnore = {}, taxi = {}, bind = {},
+                        dungeonIgnore = {} }
+local HEARTH_SNOOZE = 600 -- seconds a dismissed "wrong hearthstone" card stays away
+local WAIT_SNOOZE = 120   -- seconds a dismissed "wait for X" card stays away
+local waitSnoozed, restDismissed = 0, false
 local MEET_SNOOZE = 300  -- seconds a dismissed "meet up" card stays away
 
 local SHOWN = 6          -- steps shown under "Next"
@@ -25,13 +32,19 @@ end
 -- XP per hour, measured over the last 20 minutes of play ------------------
 local xpSamples, lastXP, lastMax, sessionStart = {}, nil, nil, nil
 
+-- this play session, for /sf session and the summary at the next login
+local session = { xp = 0, quests = 0, steps = 0 }
+
 local function trackXP()
   local xp, max = UnitXP("player"), UnitXPMax("player")
   local now = GetTime()
   sessionStart = sessionStart or now
   if lastXP then
     local gained = (xp >= lastXP) and (xp - lastXP) or (lastMax - lastXP + xp)
-    if gained > 0 then xpSamples[#xpSamples + 1] = { t = now, xp = gained } end
+    if gained > 0 then
+      xpSamples[#xpSamples + 1] = { t = now, xp = gained }
+      session.xp = session.xp + gained
+    end
   end
   lastXP, lastMax = xp, max
 end
@@ -52,6 +65,7 @@ local lastCurrentKey, announced, lastPlanPos, lastAhead = nil, false, nil, nil
 local zoneCache, detourCache = {}, {}
 local decided, decidedFor = {}, nil     -- Speed decisions, kept per level + solo/group
 local stepById, inGuide = {}, {}
+SF.inGuide = inGuide
 local grindCache = nil
 local grindDismissedLevel = nil
 local progressSnap, lastProgressAt = {}, nil
@@ -60,6 +74,8 @@ local lastBehind = nil
 local lastJoin = {}       -- steps of friends' quests you could join (sent with your todo list)
 local meetSnoozed = 0     -- GetTime() until which the "meet up" card stays hidden
 local lastActiveAt, lastActivePos = nil, nil   -- for the quest clock: moving or making progress
+local chores = {}         -- what the chore cards are about (for Yes / Later)
+local hearthSnoozed = 0
 
 local function zoneName()
   local zone = G.Position()
@@ -145,6 +161,8 @@ local function syncWithSpeed()
 
   local store = { later = StigfinnarenChar.later, sticky = StigfinnarenChar.sticky,
                   group = size > 1, avoid = SF.Speed.Avoid(decided) }
+  for id in pairs(SF.Insights.Gear()) do decided[id] = false end
+  store.avoid = SF.Speed.Avoid(decided)
   local sync = SF.Sync.Run(SF.guides, G, store)
   local rate = xpRate()
   for _ = 1, 3 do
@@ -177,6 +195,7 @@ local function syncWithSpeed()
       groupSize = size, decided = decided, measuredPerMin = rate and rate / 60,
       measured = function(id) return SF.Clock.Measured(StigfinnarenDB.questTimes, id) end,
     })
+    for id in pairs(SF.Insights.Gear()) do decided[id] = false end
     local avoid = SF.Speed.Avoid(decided)
     local after = 0
     for _ in pairs(avoid) do after = after + 1 end
@@ -257,6 +276,67 @@ local function suggestions(player, routed)
                             or ("Should the route help " .. target .. " catch up? " .. target .. "'s best quests go first, the others get XP from your kills."),
     }
   end
+  local IN, db, ch = SF.Insights, StigfinnarenDB, StigfinnarenChar
+  local extra = {}
+  if db.groupWait and GetTime() >= waitSnoozed and player.groupSize > 1 then extra.waits = IN.Waits(IN.Party()) end
+  for _, card in ipairs(IN.Cards(extra)) do out[#out + 1] = card end
+  -- chores: gray quests, flight paths, hearthstone, trainer, supplies, old quest items
+  local CH = SF.Chores
+  chores = {}
+  local o = { level = player.level, zone = zoneName(), buys = db.supplies }
+  if db.abandon then
+    chores.abandon = CH.AbandonList(G.LogQuests(), player.level, G, ch.keepQuests, SF.sync and SF.sync.rescue)
+    o.abandon = chores.abandon
+  end
+  if db.hearth and GetTime() >= hearthSnoozed then
+    local steps = { routed.current }
+    for _, s in ipairs(routed.upcoming or {}) do steps[#steps + 1] = s end
+    o.hearth = CH.HearthWarning(steps, ch.bind)
+  end
+  if db.flightpaths then
+    local list = CH.FlightMasterList()
+    chores.fp = list and CH.NewFlightMaster(start, list, CH.Known(), G.Distance, ch.fpIgnore)
+    o.fp = chores.fp
+  end
+  if db.trainer and not SF.Partners.By("trainer")
+     and CH.TrainerDue(player.level, ch.trainedLevel) and ch.trainerDismissed ~= player.level then
+    o.trainer = true
+  end
+  local snap = CH.Snapshot()
+  if db.supplies and not CH.lowSnoozed then o.low = snap.low end
+  if db.questItems then
+    chores.items = {}
+    for _, it in ipairs(snap.leftovers) do
+      local price = select(11, GetItemInfo(it.id)) or 0
+      if it.noValue or price == 0 then chores.items[#chores.items + 1] = it end
+    end
+    o.leftovers = chores.items
+  end
+  -- from the other addons (OneForAll dungeons, talent plan) and rested XP
+  extra = {}
+  if db.dungeons then
+    local ignore = ch.dungeonIgnore[player.level] or {}
+    extra.dungeon = IN.DungeonNow(player.level, player.groupSize or 1, ignore)
+    chores.dungeon = extra.dungeon
+  end
+  if db.talents and ch.talentsDismissed ~= player.level then extra.talents = IN.Talents() end
+  if db.rested and not restDismissed and IsResting and IsResting()
+     and GetTime() - (session.start or GetTime()) >= IN.REST_AFTER then
+    extra.rest = { rested = GetXPExhaustion and GetXPExhaustion() or 0, xpMax = player.xpMax }
+  end
+  -- order: gray quests, hearth, flight path, dungeon, talents, trainer, supplies, items, rest
+  local tips, later = IN.Cards(extra), { trainer = true, supplies = true, items = true }
+  local rest = tips[#tips] and tips[#tips].id == "rest" and table.remove(tips) or nil
+  for _, card in ipairs(CH.Cards(o)) do
+    if later[card.id] then
+      for _, t in ipairs(tips) do out[#out + 1] = t end
+      tips = {}
+    end
+    out[#out + 1] = card
+  end
+  for _, t in ipairs(tips) do out[#out + 1] = t end
+  if rest then out[#out + 1] = rest end
+
   -- behind TUG: grind a little here instead of arriving under-levelled
   if lastAhead and lastAhead < -1 and grindDismissedLevel ~= player.level then
     local need = math.floor(-lastAhead * player.xpMax)
@@ -368,6 +448,7 @@ local function plan(sync)
 
   -- XP per shown step, distances, time, grind spots, group notes
   local speed = G.Speed()
+  local gear = SF.Insights.Gear()
   local projected, secs = 0, 0
   local shown = { current }
   for _, s in ipairs(upcoming) do shown[#shown + 1] = s end
@@ -399,6 +480,10 @@ local function plan(sync)
       end
     end
     if xp and xp > 0 then inf.xp, inf.xpExact = xp, exact end
+    for _, q in ipairs(s.quests or {}) do
+      local item = gear[q.id]
+      if item then inf.gear = item; break end
+    end
     if not inf.point and start then inf.point = locate(s, start) end
     if inf.point and start and not inf.dist then
       local d = G.Distance(start, inf.point)
@@ -513,6 +598,7 @@ local function draw()
     for _, g in ipairs(sync.guides) do
       for _, step in ipairs(g.steps) do
         if step.key == lastCurrentKey and step.status == "done" then
+          session.steps = session.steps + 1
           UIErrorsFrame:AddMessage("Done: " .. SF.Sync.Label(step, G), SF.color.gold[1], SF.color.gold[2], SF.color.gold[3])
           if StigfinnarenDB.sound then
             PlaySound(SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE or 878, "Master")
@@ -528,6 +614,7 @@ local function draw()
   -- what the auto-accept may take, and the quest item / target buttons
   SF.Auto.SetPlan(sync, lastJoin, inGuide)
   SF.Buttons.Update(routed.current, routed.upcoming)
+  SF.Chores.Track(routed.current, routed.upcoming)
 end
 
 local function refresh()
@@ -570,6 +657,25 @@ end
 UI.onDismiss = function(id)
   if id == "meet" then
     meetSnoozed = GetTime() + MEET_SNOOZE
+  elseif id == "fp" then
+    if chores.fp then StigfinnarenChar.fpIgnore[chores.fp.id] = true end
+  elseif id == "hearth" then
+    hearthSnoozed = GetTime() + HEARTH_SNOOZE
+  elseif id == "trainer" then
+    StigfinnarenChar.trainerDismissed = UnitLevel("player")
+  elseif id == "supplies" then
+    SF.Chores.lowSnoozed = true
+  elseif id == "wait" then
+    waitSnoozed = GetTime() + WAIT_SNOOZE
+  elseif id == "dungeon" then
+    local lvl = UnitLevel("player")
+    local ign = StigfinnarenChar.dungeonIgnore
+    ign[lvl] = ign[lvl] or {}
+    if chores.dungeon then ign[lvl][chores.dungeon.name] = true end
+  elseif id == "talents" then
+    StigfinnarenChar.talentsDismissed = UnitLevel("player")
+  elseif id == "rest" then
+    restDismissed = true
   elseif id == "grind" then
     grindDismissedLevel = UnitLevel("player")
   else
@@ -578,6 +684,16 @@ UI.onDismiss = function(id)
   SF.Replan()
 end
 UI.onAnswer = function(id, yes)
+  if id == "abandon" then
+    if yes then SF.Chores.AbandonQuests(chores.abandon or {})
+    else for _, q in ipairs(chores.abandon or {}) do StigfinnarenChar.keepQuests[q.id] = true end end
+    return SF.Refresh()
+  elseif id == "items" then
+    if yes then SF.Chores.DeleteItems(chores.items or {})
+    else for _, it in ipairs(chores.items or {}) do StigfinnarenChar.keepItems[it.id] = true end end
+    SF.Chores.dirty = true
+    return SF.Replan()
+  end
   if id ~= "catchup" or not lastBehind then return end
   GP.Choose(lastBehind, yes, G.MyName())
   GP.Send("C", GP.EncodeChoice(), true)
@@ -657,6 +773,20 @@ local function tick()
     end
   end
 
+  -- "Set hearth" when your hearthstone is already there, "Get the flight path" when you know it
+  if step and (step.kind == "sethearth" or step.kind == "fp") then
+    local done = SF.Chores.HearthSet(step, StigfinnarenChar.bind)
+    if step.kind == "fp" then
+      local inf = UI.extra and UI.extra.info and UI.extra.info[step]
+      done = inf and inf.point and SF.Chores.KnownNear(inf.point, SF.Chores.Known(), G.Distance)
+    end
+    if done then
+      StigfinnarenChar.sticky[step.key] = true
+      SF.Refresh()
+      return
+    end
+  end
+
   -- position to the group every 3 s (only sent when it changed)
   if ticks % 3 == 0 and SF.sync and inParty() then
     GP.Send("S", GP.EncodeState(SF.sync.player, playerPoint(), zoneName()))
@@ -705,6 +835,7 @@ SF.On("PLAYER_LOGIN", function()
   SF.Map.CreateArrow()
   SF.Buttons.Create()
   SF.Options.Create()
+  SF.Addons.Create()
   SF.MinimapIcon.Create()
   if not SF.captureReady or #SF.guides == 0 then
     UI.emptyTitle = "No TUG guide found"
@@ -720,6 +851,12 @@ SF.On("PLAYER_LOGIN", function()
 
   G.LoadCompleted()
   trackXP()
+  session.start, session.level = GetTime(), UnitLevel("player")
+  StigfinnarenChar.trainedLevel = StigfinnarenChar.trainedLevel or UnitLevel("player")
+  local last = StigfinnarenChar.lastSession
+  if last and StigfinnarenDB.session and (last.secs or 0) >= 60 then
+    SF.Print("Last session: " .. SF.Chores.SessionText(last) .. ".")
+  end
   SF.ready = true
 
   -- Questie fills its database a few seconds after login; sync again then.
@@ -737,12 +874,25 @@ SF.On("PLAYER_LOGIN", function()
         after = function(fn) C_Timer.After(0.02, function() SF.Try("Grind", fn) end) end,
         done = SF.Replan,
       })
+      SF.Chores.ScanFlightMasters({
+        ids = ids, get = G.NpcRaw, faction = UnitFactionGroup("player"), perTick = 500,
+        after = function(fn) C_Timer.After(0.02, function() SF.Try("FlightMasters", fn) end) end,
+        done = SF.Replan,
+      })
     end
+    SF.Chores.ResetItemMap()
   end) end
   C_Timer.After(1, SF.Refresh)
   C_Timer.After(8, questieReady)
   C_Timer.After(30, questieReady)
   C_Timer.After(3, hideGuidelime)
+  -- other addons that already do some of our jobs (Leatrix Plus, AllClassPlan)
+  C_Timer.After(4, function() SF.Try("partners", function()
+    local P = SF.Partners
+    local line = P.Summary(P.Handled(), P.Status(P.Env(), P.Ours))
+    if line then SF.Print(line) end
+  end) end)
+  C_Timer.After(2, function() SF.Try("bind", SF.Chores.ReadBind) end)
   C_Timer.After(2, rosterChanged)
   C_Timer.NewTicker(1, function() SF.Try("tick", tick) end)
 end)
@@ -754,6 +904,8 @@ end
 SF.On("UNIT_QUEST_LOG_CHANGED", function(unit) if unit == "player" then queueRefresh() end end)
 SF.On("QUEST_TURNED_IN", function(id)
   G.MarkCompleted(id)
+  session.quests = session.quests + 1
+  SF.Chores.dirty = true
   SF.Clock.Finish(StigfinnarenChar.clock, StigfinnarenDB.questTimes, id)
   queueRefresh()
 end)
@@ -762,6 +914,15 @@ SF.On("PLAYER_XP_UPDATE", function() lastActiveAt = GetTime() end)
 SF.On("PLAYER_XP_UPDATE", function() trackXP(); queueRefresh() end)
 SF.On("PLAYER_LEVEL_UP", function() G.ClearLogXP(); grindCache = nil; queueRefresh() end)
 SF.On("GROUP_ROSTER_UPDATE", rosterChanged)
+
+function SF.Session()
+  local p = G.Player()
+  return { secs = GetTime() - (session.start or GetTime()), xp = session.xp, levelFrom = session.level,
+           levelTo = p.level, quests = session.quests, steps = session.steps }
+end
+SF.On("PLAYER_LOGOUT", function()
+  if StigfinnarenChar and session.start then StigfinnarenChar.lastSession = SF.Session() end
+end)
 SF.On("CHAT_MSG_ADDON", function(prefix, text, _, sender)
   if prefix ~= GP.PREFIX or not SF.ready then return end
   local kind = GP.OnMessage(sender, text, G.MyName())
@@ -778,6 +939,9 @@ local function onOff(v) return v and "on" or "off" end
 local TOGGLES = {
   compact = "compact", arrow = "arrow", map = "pins", guidelime = "hideGuidelime", minimap = "minimap",
   auto = "auto", fly = "fly", vendor = "vendor", buttons = "buttons", sound = "sound",
+  abandon = "abandon", flightpaths = "flightpaths", hearth = "hearth", trainer = "trainer",
+  supplies = "supplies", questitems = "questItems", tracker = "tracker",
+  dungeons = "dungeons", talents = "talents", rested = "rested", wait = "groupWait",
 }
 
 SLASH_STIGFINNAREN1 = "/sf"
@@ -823,6 +987,12 @@ SlashCmdList.STIGFINNAREN = function(msg)
           (GP.plan and GP.plan.from == name) and ", leads the route" or ""))
       end
     end
+  elseif msg == "addons" then
+    SF.Print("Who does what:")
+    for _, line in ipairs(SF.Addons.Lines()) do SF.Print("  " .. line) end
+    SF.Addons.Open()
+  elseif msg == "session" then
+    SF.Print("This session: " .. SF.Chores.SessionText(SF.Session()) .. ".")
   elseif msg == "debug" then
     SF.debug = not SF.debug
     SF.Print("Debug: " .. onOff(SF.debug))
@@ -830,6 +1000,8 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Print("/sf - show/hide   |   /sf options - all settings   |   /sf compact - one line   |   /sf arrow   |   /sf map   |   /sf minimap")
     SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf guidelime")
     SF.Print("/sf auto   |   /sf fly   |   /sf vendor   |   /sf buttons   |   /sf sound   (each turns that part on/off)")
+    SF.Print("/sf abandon | flightpaths | hearth | trainer | supplies | questitems | tracker (on/off)   |   /sf session")
+    SF.Print("/sf dungeons | talents | rested | wait (on/off)   |   /sf addons - who does what (your other addons)")
     SF.Print("Key bindings: Esc > Key Bindings > AddOns > Stigfinnaren.")
   end
 end

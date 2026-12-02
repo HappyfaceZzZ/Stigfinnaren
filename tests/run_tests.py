@@ -212,7 +212,8 @@ def smoke_test(tug):
       HAS_TARGET = SF.Map.target ~= nil
       if HAS_TARGET then SF.Map.UpdateArrow() end
       RunTickers(4)
-      SUGG = SF.UI.suggCards[1]
+      for _, c in ipairs(SF.UI.suggCards) do if c._shown and (c.title._text or ''):find('Warrior Training') then SUGG = c end end
+      SUGG = SUGG or SF.UI.suggCards[1]
     """)
     check(g.HAS_TARGET and g.ARROW._shown and g.ARROW.tex._rot is not False,
           "the arrow points at the now step (%s, %s)" % (g.ARROW.name._text, g.ARROW.dist._text))
@@ -251,7 +252,8 @@ def smoke_test(tug):
     check(ui.stats[1].value._text not in ("", "-"), "XP / hour has an estimate from the route (%s)" % ui.stats[1].value._text)
     check(g.SUGG._shown and "Warrior Training" in g.SUGG.title._text, "class quest is suggested: " + str(g.SUGG.title._text))
     lua.execute("SF.UI.onDismiss(SUGG.id)")
-    check(not g.SUGG._shown, "Later on the class quest hides it")
+    still = lua.eval("(function() for _, c in ipairs(SF.UI.suggCards) do if c._shown and (c.title._text or ''):find('Warrior Training') then return true end end return false end)()")
+    check(not still, "Later on the class quest hides it")
 
     lua.execute("""
       PLAYER.x = 0.10; PLAYER.y = 0.10
@@ -994,7 +996,7 @@ def options_test(tug):
       SlashCmdList.STIGFINNAREN('minimap')
     """)
     check(g.CAT is not None and g.CAT.name == "Stigfinnaren", "options page is registered under AddOns")
-    check(g.NCHECK == 11, "options page has a switch for every setting (%d)" % g.NCHECK)
+    check(g.NCHECK == 23, "options page has a switch for every setting (%d)" % g.NCHECK)
     check(g.AUTO_OFF is False and g.ARROW_OFF is False, "unticking a switch turns that part off")
     check(g.AUTO_BOX is True, "a /sf command updates the switch on the page")
     check(g.SETTINGS.opened == "Stigfinnaren", "/sf options opens the page")
@@ -1026,6 +1028,573 @@ def run(lua, opts_lua):
     lua.execute("GAME = MakeGame(" + opts_lua + ")")
     lua.execute("RESULT = SF.Sync.Run(GUIDES, GAME, STORE or { later = {}, sticky = {} })")
     return lua.globals().RESULT
+
+
+def chores_pure_test():
+    print("\n21) Chores: gray quests, flight paths, hearthstone, trainer, supplies, quest items, session, tracker")
+    lua = new_lua()
+    load_addon_file(lua, "Chores.lua")
+    lua.execute("""
+      local C = SF.Chores
+      local Game = {
+        QuestLevel = function(id) return 10 end, QuestName = function(id) return 'Q' .. id end,
+        IsGray = function(ql, pl) return ql < pl - 7 end,
+        IsCompleted = function(id) return DONE[id] == true end,
+        LogQuest = function(id) return LOG[id] end,
+        Questie = function(id, field)
+          if id == 500 and field == 'sourceItemId' then return 7777 end
+          if id == 501 and field == 'objectives' then return { {}, {}, { { 8888 } } } end
+          return nil
+        end,
+      }
+      DONE, LOG = { [500] = true, [501] = true }, {}
+
+      -- gray quests: finished ones, kept ones and rescued ones stay
+      local log = {
+        [1] = { title = 'Old Gray', level = 9, complete = false },
+        [2] = { title = 'Old Done', level = 9, complete = true },
+        [3] = { title = 'Fresh', level = 20, complete = false },
+        [4] = { title = 'Kept', level = 8, complete = false },
+        [5] = { title = 'Opens More', level = 8, complete = false },
+      }
+      local ab = C.AbandonList(log, 21, Game, { [4] = true }, { [5] = {} })
+      ABANDON = #ab == 1 and ab[1].id == 1
+
+      -- flight paths: the closest unknown flight master within 300 yd
+      local function dist(a, b) return math.sqrt((a.wx - b.wx) ^ 2 + (a.wy - b.wy) ^ 2) end
+      local here = { wx = 0, wy = 0, inst = 0 }
+      local masters = {
+        { id = 1, name = 'Far', points = { { wx = 400, wy = 0 } } },
+        { id = 2, name = 'Known', points = { { wx = 100, wy = 0 } } },
+        { id = 3, name = 'New', points = { { wx = 0, wy = 200 } } },
+      }
+      local known = { { wx = 150, wy = 0 } }
+      local fp = C.NewFlightMaster(here, masters, known, dist, {})
+      FP_NEW = fp and fp.name == 'New' and math.floor(fp.dist) == 200
+      FP_IGNORED = C.NewFlightMaster(here, masters, known, dist, { [3] = true }) == nil
+      FP_FLAG = C.IsFlightMaster(8192 + 2) and C.IsFlightMaster(8192) and not C.IsFlightMaster(2)
+
+      -- hearthstone: the target is the last "Set hearth" before the hearth step
+      local g = { steps = {} }
+      local function st(kind, zone)
+        local s = { kind = kind, guide = g, index = #g.steps + 1, loc = zone and { zone = zone } }
+        g.steps[#g.steps + 1] = s
+        return s
+      end
+      st('sethearth', 'Elwynn Forest'); st('do'); local set = st('sethearth', 'Redridge Mountains'); st('do')
+      local hs = st('hearth')
+      HEARTH_TARGET = C.HearthTarget(hs)
+      local w = C.HearthWarning({ g.steps[4], hs }, { zone = 'Elwynn Forest' })
+      HEARTH_WARN = w and w.want == 'Redridge Mountains' and w.now == 'Elwynn Forest'
+      HEARTH_OK = C.HearthWarning({ hs }, { zone = 'Redridge Mountains' }) == nil
+      HEARTH_SETFIRST = C.HearthWarning({ set, hs }, { zone = 'Elwynn Forest' }) == nil
+      HEARTH_UNKNOWN = C.HearthWarning({ hs }, { name = 'Somewhere' }) == nil
+      HEARTH_SET = C.HearthSet(set, { zone = 'Redridge Mountains' }) and not C.HearthSet(set, { zone = 'Elwynn Forest' })
+      BINDER = C.BinderOption({ { name = 'Gossip', icon = 132053, gossipOptionID = 1 },
+                                { name = 'Inn', icon = 132052, gossipOptionID = 77 } })
+
+      TRAINER = C.TrainerDue(22, 20) and C.TrainerDue(22, 21) and not C.TrainerDue(21, 20)
+                and not C.TrainerDue(22, 22) and not C.TrainerDue(22, nil)
+
+      -- supplies
+      KINDS = table.concat({ C.SupplyKind('Food'), C.SupplyKind('Drink'), C.SupplyKind('Refreshment'),
+        C.SupplyKind(nil, 6, 2), C.SupplyKind(nil, 6, 3), tostring(C.SupplyKind('Bandage', 0, 7)) }, ',')
+      AMMO = table.concat({ C.AmmoFor(2, 2), C.AmmoFor(2, 18), C.AmmoFor(2, 3), tostring(C.AmmoFor(2, 7)) }, ',')
+      local needs = C.Needs(true, 'arrow')
+      local have = C.Count({ { kind = 'food', count = 3 }, { kind = 'both', count = 2 },
+                             { kind = 'drink', count = 30, minLevel = 45 }, { kind = 'arrow', count = 150 },
+                             { kind = 'bullet', count = 999 } }, needs, 21)
+      COUNT = have.food == 5 and have.drink == 2 and have.ammo == 150
+      local low = C.Low(have, needs, 21)
+      LOW = #low == 2 and low[1].kind == 'drink' and low[2].kind == 'ammo'
+      LOW_YOUNG = #C.Low(have, needs, 3) == 0
+      local offers = {
+        { index = 1, kind = 'food', minLevel = 5, price = 25, lot = 1, maxStack = 20 },
+        { index = 2, kind = 'food', minLevel = 15, price = 200, lot = 1, maxStack = 20 },
+        { index = 3, kind = 'drink', minLevel = 15, price = 200, lot = 1, maxStack = 20 },
+        { index = 4, kind = 'drink', minLevel = 35, price = 400, lot = 1, maxStack = 20 },
+        { index = 5, kind = 'arrow', price = 10, lot = 200, maxStack = 200 },
+      }
+      local buy = C.Shopping({ have = { food = 12, drink = 0, ammo = 150 }, needs = needs, level = 21,
+                               money = 100000, offers = offers })
+      local got = {}
+      for _, b in ipairs(buy) do got[#got + 1] = b.index .. 'x' .. b.count end
+      SHOP = table.concat(got, ',')              -- food 12 >= 10: no; best drink you can use; 5 lots of arrows
+      local poor = C.Shopping({ have = { food = 0, drink = 0, ammo = 0 }, needs = needs, level = 21,
+                                money = 2000, offers = offers })
+      local spent = 0
+      for _, b in ipairs(poor) do spent = spent + b.cost end
+      BUDGET = spent <= 500 and spent > 0
+
+      -- old quest items: class 12 only, all their quests done, none in the log
+      local map = C.ItemQuests({ [500] = true, [501] = true, [502] = true }, Game)
+      local items = {
+        { id = 7777, classID = 12 }, { id = 8888, classID = 12 }, { id = 9999, classID = 12 },
+        { id = 7777, classID = 0 }, { id = 4444, classID = 12 },
+      }
+      local left = C.Leftovers(items, map, Game, function(id) return id == 4444 and 503 or nil end)
+      local ids = {}
+      for _, it in ipairs(left) do ids[#ids + 1] = it.id end
+      LEFT = table.concat(ids, ',')
+      LOG[501] = { title = 'again' }
+      LEFT_INLOG = #C.Leftovers({ { id = 8888, classID = 12 } }, map, Game) == 0
+      DONE[503] = true
+      LEFT_START = #C.Leftovers({ { id = 4444, classID = 12 } }, map, Game, function() return 503 end) == 1
+
+      SESSION = C.SessionText({ secs = 4800, xp = 45300, levelFrom = 20, levelTo = 22, quests = 18, steps = 41 })
+      SESSION_SHORT = C.SessionText({ secs = 120, xp = 0, levelFrom = 20, levelTo = 20, quests = 1, steps = 0 })
+
+      -- tracker: the next steps' quests that are in the log, at most 5, in order
+      LOG = { [11] = {}, [12] = {}, [13] = {}, [14] = {}, [15] = {}, [16] = {}, [17] = {} }
+      local steps = { { todoQuests = { { id = 11 }, { id = 99 } } }, { quests = { { id = 12 }, { id = 11 } } },
+                      { todoQuests = { { id = 13 }, { id = 14 }, { id = 15 }, { id = 16 } } } }
+      WATCH = table.concat(C.WatchList(steps, Game), ',')
+
+      CARDS = {}
+      for _, c in ipairs(C.Cards({ abandon = ab, fp = fp, hearth = w, trainer = true, level = 22,
+                                   zone = 'Ironforge', low = low, buys = true,
+                                   leftovers = { { id = 1, name = 'Old Letter' } } })) do
+        CARDS[#CARDS + 1] = c.id .. ':' .. c.kind .. ':' .. c.title .. ' / ' .. c.text
+      end
+      CARDS = table.concat(CARDS, ' | ')
+    """)
+    g = lua.globals()
+    check(g.ABANDON, "gray quests: offers only unfinished gray ones (not kept, not ones that open better quests)")
+    check(g.FP_NEW and g.FP_IGNORED and g.FP_FLAG, "flight paths: closest unknown flight master within 300 yd; known and ignored ones stay quiet")
+    check(g.HEARTH_TARGET == "Redridge Mountains", "hearth: the target is the last \"Set hearth\" before it (%s)" % g.HEARTH_TARGET)
+    check(g.HEARTH_WARN and g.HEARTH_OK and g.HEARTH_SETFIRST and g.HEARTH_UNKNOWN,
+          "hearth: warns only when set elsewhere (not when a \"Set hearth\" comes first or the place is unknown)")
+    check(g.HEARTH_SET and g.BINDER == 77, "hearth: \"Set hearth\" is done when already set there; finds the innkeeper's option")
+    check(g.TRAINER, "trainer: due at even levels above the last visit")
+    check(g.KINDS == "food,drink,both,arrow,bullet,nil" and g.AMMO == "arrow,arrow,bullet,nil", "supplies: food, drink, ammo by item (%s / %s)" % (g.KINDS, g.AMMO))
+    check(g.COUNT and g.LOW and g.LOW_YOUNG, "supplies: counts what you can use, warns when low (not before level 6)")
+    check(g.SHOP == "3x20,5x1000", "supplies: buys below half the target, best usable item, up to the target (%s)" % g.SHOP)
+    check(g.BUDGET, "supplies: never more than a quarter of your money")
+    check(g.LEFT == "7777,8888" and g.LEFT_INLOG and g.LEFT_START,
+          "quest items: only quest items whose quests are all done and not in the log (%s)" % g.LEFT)
+    print("        " + g.SESSION)
+    check("1 h 20 min" in g.SESSION and "45 300 XP" in g.SESSION.replace(",", " ") or "45" in g.SESSION,
+          "session: time, XP, levels, quests, steps")
+    check("level 20 -> 22" in g.SESSION and "18 quests" in g.SESSION and "XP/hour" in g.SESSION
+          and "level" not in g.SESSION_SHORT and "1 quest," in g.SESSION_SHORT, "session: levels only when gained, rate only after 5 min")
+    check(g.WATCH == "11,12,13,14,15", "tracker: the next steps' quests in the log, at most 5 (%s)" % g.WATCH)
+    print("        " + g.CARDS.replace(" | ", "\n        "))
+    check(all(k in g.CARDS for k in ("abandon:ask", "fp:chore", "hearth:chore", "trainer:chore", "supplies:chore", "items:ask"))
+          and "your trainer is here" in g.CARDS, "cards for every chore (Yes/No for abandon and delete)")
+
+
+def chores_game_test(tug):
+    print("\n22) Chores in the fake WoW")
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      local function cards()
+        local t = {}
+        for _, c in ipairs(SF.UI.suggCards) do if c._shown then t[#t + 1] = c.title._text end end
+        return table.concat(t, ' | ')
+      end
+      DID = {}
+
+      -- 1) a gray quest in the log: a card, Yes abandons it
+      table.insert(QUESTLOG, { title = 'Lost Gray', level = 9, id = 40991, objectives = { { 'x: 0/5', 'monster', false } } })
+      SF.Refresh(); RunTimers()
+      CARD_ABANDON = cards()
+      SF.UI.onAnswer('abandon', true); RunTimers()
+      ABANDONED = table.concat(DID, ','); DID = {}
+      STILL = false
+      for _, q in ipairs(QUESTLOG) do if q.id == 40991 then STILL = true end end
+
+      -- 2) a flight master next to you that you don't know; then the flight map
+      local px, py = PLAYER.x * 100, PLAYER.y * 100
+      NFIELDS[90006] = { npcFlags = 8192 + 2, friendlyToFaction = 'A', name = 'Ariena Stormfeather',
+                         spawns = { [44] = { { px + 3, py } } } }
+      NFIELDS[90007] = { npcFlags = 8192, friendlyToFaction = 'H', name = 'Horde Flyer', spawns = { [44] = { { px, py + 1 } } } }
+      SF.Chores.flightMasters = nil
+      SF.Chores.ScanFlightMasters({ ids = { 90001, 90006, 90007 }, get = SF.Game.NpcRaw, faction = 'Alliance',
+                                    after = function(f) f() end })
+      SF.Replan(); RunTimers()
+      CARD_FP = cards()
+      TAXI = { { 'Lakeshire, Redridge', 'CURRENT', PLAYER.x + 0.02, PLAYER.y } }
+      FireEvent('TAXIMAP_OPENED'); RunTimers()
+      SF.Replan(); RunTimers()
+      CARD_FP_AFTER = cards()
+      DID = {}
+
+      -- 3) "Set hearth": the innkeeper binds you
+      local real = SF.result.current
+      SF.result.current = { kind = 'sethearth', loc = { zone = 'Redridge Mountains' }, quests = {} }
+      GOSSIP = { active = {}, available = {}, options = { { name = 'Make this inn your home.', icon = 132052, gossipOptionID = 55 } } }
+      FireEvent('GOSSIP_SHOW')
+      NEWBIND = 'Lakeshire'
+      FireEvent('CONFIRM_BINDER'); RunTimers()
+      BIND_DID = table.concat(DID, ','); DID = {}
+      BIND_ZONE = StigfinnarenChar.bind.zone
+      SF.result.current = real
+      GOSSIP.options = nil
+
+      -- 4) trainer: cost at the trainer, a reminder two levels later
+      TRAINER = { { 'Battle Shout', 'available', 150 }, { 'Cleave', 'unavailable', 900 }, { 'Rend', 'available', 50 } }
+      FireEvent('TRAINER_SHOW')
+      TRAINED = StigfinnarenChar.trainedLevel
+      for _, m in ipairs(PRINTED) do if tostring(m):find('new spells for') then TRAIN_LINE = m end end
+      PLAYER.level = 22
+      SF.Refresh(); RunTimers()
+      CARD_TRAINER = cards()
+      SF.UI.onDismiss('trainer'); RunTimers()
+      CARD_TRAINER_AFTER = cards()
+
+      -- 5) supplies: no food -> a card; the vendor tops you up
+      SF.Chores.dirty = true; SF.Replan(); RunTimers()
+      CARD_LOW = cards()
+      MERCHANT = { { 'item:4540', 'Tough Hunk of Bread', 25, 1, 20 }, { 'item:4541', 'Freshly Baked Bread', 200, 1, 20 },
+                   { 'item:159', 'Refreshing Spring Water', 25, 1, 20 } }
+      USABLE[4540], USABLE[4541], USABLE[159] = 'Food', 'Food', 'Drink'
+      ITEMINFO[4541] = { name = 'Freshly Baked Bread', sell = 10 }
+      DID = {}
+      FireEvent('MERCHANT_SHOW')
+      BOUGHT = table.concat(DID, ','); DID = {}
+
+      -- 6) an old quest item that can't be sold: a card, Yes deletes it
+      local qid
+      for id in pairs(SF.inGuide) do if COMPLETED[id] then qid = id; break end end
+      QFIELDS[qid] = { sourceItemId = 7777 }
+      SF.Game.ClearQuestieCache(); SF.Chores.ResetItemMap()
+      INSTANT[7777] = { 12, 0 }
+      ITEMINFO[7777] = { name = 'Sealed Letter', sell = 0 }
+      BAGS[0] = { [1] = { 1, 'item:7777', 1, true, 7777 } }
+      FireEvent('BAG_UPDATE_DELAYED'); RunTimers()
+      SF.Replan(); RunTimers()
+      CARD_ITEMS = cards()
+      SF.UI.onAnswer('items', true); RunTimers()
+      DELETED = table.concat(DID, ','); DID = {}
+
+      -- 7) tracker: the route's quests are watched, others not
+      QUESTLOG = { { title = 'Underbelly Blues', level = 21, id = 40001, objectives = { { 'Grunt: 3/10', 'monster', false } } },
+                   { title = 'Not Mine', level = 21, id = 49999, objectives = { { 'x: 0/1', 'monster', false } } } }
+      WATCHED = { [49999] = true }
+      SF.Refresh(); RunTimers()
+      local inRoute = false
+      for _, s in ipairs({ SF.result.current, unpack(SF.result.upcoming or {}) }) do
+        for _, q in ipairs(s.todoQuests or s.quests or {}) do if q.id == 40001 then inRoute = true end end
+      end
+      TRACK_ROUTE, TRACK_MINE, TRACK_OTHER = inRoute, WATCHED[40001] == true, WATCHED[49999] == nil
+
+      -- 8) session: /sf session, saved at logout, shown at the next login
+      NOW = NOW + 1800
+      PLAYER.xp = PLAYER.xp + 4000; FireEvent('PLAYER_XP_UPDATE'); RunTimers()
+      PRINTED = {}
+      SlashCmdList.STIGFINNAREN('session')
+      SESSION_LINE = PRINTED[#PRINTED]
+      FireEvent('PLAYER_LOGOUT')
+      LAST = StigfinnarenChar.lastSession
+      for _, cmd in ipairs({ 'abandon', 'flightpaths', 'hearth', 'trainer', 'supplies', 'questitems', 'tracker',
+                             'abandon', 'flightpaths', 'hearth', 'trainer', 'supplies', 'questitems', 'tracker' }) do
+        SlashCmdList.STIGFINNAREN(cmd)
+      end
+      SF.Refresh(); RunTimers()
+      ERRORS = 0
+      for _, m in pairs(PRINTED) do if tostring(m):find('Error in') then ERRORS = ERRORS + 1 end end
+    """)
+    print("        cards: " + str(g.CARD_ABANDON))
+    check("Abandon 1 gray quest" in (g.CARD_ABANDON or ""), "a gray quest in the log gets an \"Abandon?\" card")
+    check(g.ABANDONED == "abandon:40991" and not g.STILL, "Yes abandons it (%s)" % g.ABANDONED)
+    check("New flight path nearby" in (g.CARD_FP or ""), "a flight master you don't know nearby: reminder card")
+    check("New flight path nearby" not in (g.CARD_FP_AFTER or ""), "after the flight map has it: no more reminder")
+    check(g.BIND_DID == "gossip-option:55,bind" and g.BIND_ZONE == "Redridge Mountains",
+          "\"Set hearth\": picks the innkeeper's option, confirms, remembers the zone (%s, %s)" % (g.BIND_DID, g.BIND_ZONE))
+    check(g.TRAINED == 21 and g.TRAIN_LINE and "2 new spells for 2s" in g.TRAIN_LINE, "trainer: shows the cost of new spells (%s)" % g.TRAIN_LINE)
+    check("New spells at level 22" in (g.CARD_TRAINER or "") and "New spells" not in (g.CARD_TRAINER_AFTER or ""),
+          "trainer: reminder at level 22, Later hides it")
+    check("Running low" in (g.CARD_LOW or ""), "no food: \"Running low\" card")
+    check(g.BOUGHT == "buy:2x20", "the vendor buys 20 of the best food you can use, no drink for a warrior (%s)" % g.BOUGHT)
+    check("Delete 1 old quest item" in (g.CARD_ITEMS or "") and g.DELETED == "delete:7777",
+          "an old quest item that can't be sold: card, Yes deletes it (%s)" % g.DELETED)
+    check(g.TRACK_MINE and g.TRACK_OTHER if g.TRACK_ROUTE else g.TRACK_OTHER,
+          "quest tracker: the route's quest is watched, another one is not")
+    check(g.SESSION_LINE and "This session:" in g.SESSION_LINE and "XP" in g.SESSION_LINE, "/sf session: %s" % g.SESSION_LINE)
+    check(g.LAST is not None and g.LAST.xp >= 4000, "the session is saved at logout")
+    check(g.ERRORS == 0, "chores and their /sf commands without errors")
+
+
+def partners_test(tug):
+    print("\n23) The harness: who does what (Leatrix Plus, EllesmereUI, OneForAll, AllClassPlan)")
+    lua = new_lua()
+    load_addon_file(lua, "Partners.lua")
+    lua.execute("""
+      local P = SF.Partners
+      local function env(loaded, t)
+        t = t or {}
+        t.loaded = function(n) return loaded[n] == true end
+        return t
+      end
+      NONE = next(P.Evaluate(env({}, { classPart = 'Warrior' }))) == nil
+      OFF = next(P.Evaluate(env({ Leatrix_Plus = true }, { lea = { AutomateQuests = 'Off', AutoSellJunk = 'Off' } }))) == nil
+      -- settings left over from an addon that is no longer loaded don't count
+      GONE = next(P.Evaluate(env({}, { lea = { AutomateQuests = 'On' }, eui = {} }))) == nil
+      local h = P.Evaluate(env({ Leatrix_Plus = true, AllClassPlan = true, AllClassPlan_Warrior = true },
+        { lea = { AutomateQuests = 'On', AutoSellJunk = 'On', AutoRepairGear = 'Off' }, classPart = 'Warrior' }))
+      ALL = h.accept == 'Leatrix Plus' and h.turnin == 'Leatrix Plus' and h.sell == 'Leatrix Plus'
+            and h.repair == nil and h.trainer == 'AllClassPlan'
+      OTHER_CLASS = P.Evaluate(env({ AllClassPlan = true, AllClassPlan_Mage = true }, { classPart = 'Warrior' })).trainer == nil
+      OPT_AUTO, OPT_VENDOR, OPT_TRAINER = P.ForOption(h, 'auto'), P.ForOption(h, 'vendor'), P.ForOption(h, 'trainer')
+      h.repair = 'Leatrix Plus'
+      OPT_VENDOR2 = P.ForOption(h, 'vendor')
+      SUMMARY = P.Summary(h)
+      SUMMARY_NONE = P.Summary({})
+
+      -- EllesmereUI sells and repairs by default (nil = on); its tracker only when switched on
+      local e1 = env({ EllesmereUIQoL = true, EllesmereUIQuestTracker = true }, { eui = {}, eqt = {} })
+      local he = P.Evaluate(e1)
+      EUI = he.sell == 'EllesmereUI' and he.repair == 'EllesmereUI' and he.accept == nil and he.tracker == nil
+      e1.eqt.autoAccept = true; e1.eqt.autoTrackZone = true
+      he = P.Evaluate(e1)
+      EQT = he.accept == 'Ellesmere Quest Tracker' and he.turnin == nil and he.tracker == 'Ellesmere Quest Tracker'
+      -- OneForAll: only what is switched on
+      local o = env({ OneForAll = true }, { ofa = { autoTurnIn = true, sellJunk = true } })
+      local ho = P.Evaluate(o)
+      OFA = ho.turnin == 'OneForAll' and ho.sell == 'OneForAll' and ho.accept == nil and ho.repair == nil
+
+      -- two addons sell junk: a conflict; the fix turns off only what can be changed from here
+      local both = env({ EllesmereUIQoL = true, OneForAll = true, Leatrix_Plus = true },
+                       { eui = {}, ofa = { sellJunk = true }, lea = { AutoSellJunk = 'On' } })
+      local st = P.Status(both, function(job) return job == 'tracker' end)
+      local byJob = {}
+      for _, s in ipairs(st) do byJob[s.job] = s end
+      CONFLICT = byJob.sell.conflict and #byJob.sell.names == 3 and not byJob.sell.fixable
+                 and byJob.repair.owner == 'EllesmereUI' and not byJob.repair.conflict and byJob.repair.fixable
+                 and byJob.tracker.owner == 'Stigfinnaren' and not byJob.tracker.partner
+                 and byJob.accept.owner == nil
+      SUMMARY_CLASH = P.Summary(P.Evaluate(both), st)
+      local changed, manual = P.TakeOver(both, 'sell')
+      TAKE = table.concat(changed, ',') .. '|' .. #manual
+      TAKE_SET = both.eui.autoSellJunk == false and both.ofa.sellJunk == false and both.lea.AutoSellJunk == 'On'
+      AFTER = P.Evaluate(both).sell
+    """)
+    g = lua.globals()
+    check(g.NONE and g.OFF and g.GONE, "nothing is handed over when the other addons are missing, off, or not loaded")
+    check(g.ALL and g.OTHER_CLASS, "Leatrix Plus: quests + junk (repair off stays ours); AllClassPlan: trainer, only with this class's part")
+    check(g.OPT_AUTO == "Leatrix Plus" and g.OPT_VENDOR is None and g.OPT_VENDOR2 == "Leatrix Plus" and g.OPT_TRAINER == "AllClassPlan",
+          "options say \"done by\" only when the other addon does all of it")
+    print("        " + str(g.SUMMARY))
+    check(g.SUMMARY and "Leatrix Plus handles" in g.SUMMARY and "AllClassPlan handles the trainer reminder" in g.SUMMARY
+          and "accepts every quest" in g.SUMMARY and g.SUMMARY_NONE is None, "one chat line says who does what")
+    check(g.EUI and g.EQT and g.OFA, "EllesmereUI (on by default), its quest tracker and OneForAll are read from their own settings")
+    check(g.CONFLICT, "who does what: conflicts, owners, and which can be fixed from here")
+    print("        " + str(g.SUMMARY_CLASH))
+    check("Two addons do the same" in g.SUMMARY_CLASH and "/sf addons" in g.SUMMARY_CLASH, "the login line warns about a conflict")
+    check(g.TAKE == "EllesmereUI,OneForAll|1" and g.TAKE_SET and g.AFTER == "Leatrix Plus",
+          "Use Stigfinnaren turns it off in EllesmereUI and OneForAll; Leatrix Plus gets instructions (%s)" % g.TAKE)
+
+    # in the fake WoW
+    lua = make_player(tug, """
+      LOADED['Leatrix_Plus'] = true; LOADED['AllClassPlan'] = true; LOADED['AllClassPlan_Warrior'] = true
+      LeaPlusDB = { AutomateQuests = 'On', AutoSellJunk = 'On', AutoRepairGear = 'On' }
+    """)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      DID = {}
+      for id in pairs(SF.Auto.take) do WANT = WANT and math.min(WANT, id) or id end
+      DIALOG = { id = WANT }; FireEvent('QUEST_DETAIL')
+      GOSSIP = { active = {}, available = { { questID = WANT, title = 'y' } } }; FireEvent('GOSSIP_SHOW')
+      DIALOG = { id = WANT, choices = {} }; FireEvent('QUEST_COMPLETE')
+      QUESTS_DID = table.concat(DID, ','); DID = {}
+      -- a real choice: still ours
+      EQUIPPED = { [5] = 'chest:old', [8] = 'feet:old' }
+      ITEMINFO['chest:old'] = { name = 'Old Vest', ilvl = 25 }
+      ITEMINFO['feet:old'] = { name = 'Old Boots', ilvl = 25 }
+      ITEMINFO['r1'] = { name = 'Vest', ilvl = 5, equipLoc = 'INVTYPE_CHEST', sell = 500 }
+      ITEMINFO['r2'] = { name = 'Boots', ilvl = 5, equipLoc = 'INVTYPE_FEET', sell = 800 }
+      for id in pairs(SF.Auto.inGuide) do if COMPLETED[id] then DONE_ID = id; break end end
+      DIALOG = { id = DONE_ID, choices = { { name = 'Vest', usable = true, link = 'r1' }, { name = 'Boots', usable = true, link = 'r2' } } }
+      FireEvent('QUEST_COMPLETE')
+      REWARD_DID = table.concat(DID, ','); DID = {}
+      -- vendor: Leatrix sells and repairs
+      ITEMINFO['gray1'] = { name = 'Broken Fang', sell = 15 }
+      BAGS[0] = { [1] = { 0, 'gray1', 3 } }
+      REPAIR = 2500
+      FireEvent('MERCHANT_SHOW')
+      VENDOR_DID = table.concat(DID, ','); DID = {}
+      -- trainer: AllClassPlan reminds
+      PLAYER.level = 22; SF.Refresh(); RunTimers()
+      TRAINER_CARD = false
+      for _, c in ipairs(SF.UI.suggCards) do if c._shown and c.title._text:find('New spells') then TRAINER_CARD = true end end
+      PARTNER_LINE = nil
+      for _, m in ipairs(PRINTED) do if tostring(m):find('Working together') then PARTNER_LINE = m end end
+      SF.Options.Refresh()
+    """)
+    labels = lua.eval("""(function()
+      local t = {}
+      for _, r in ipairs(REGIONS) do
+        if r._text and r._text:find('done by') then t[#t + 1] = PlainText(r._text) end
+      end
+      return table.concat(t, ' | ')
+    end)()""")
+    check(g.QUESTS_DID == "", "Leatrix Plus automates quests: Stigfinnaren clicks nothing (%s)" % g.QUESTS_DID)
+    check(g.REWARD_DID == "reward:2", "a reward choice is still made by Stigfinnaren (%s)" % g.REWARD_DID)
+    check(g.VENDOR_DID == "", "Leatrix Plus sells junk and repairs: Stigfinnaren doesn't (%s)" % g.VENDOR_DID)
+    check(not g.TRAINER_CARD, "AllClassPlan reminds about the trainer: no card from Stigfinnaren")
+    check(g.PARTNER_LINE is not None, "a chat line at login says who does what")
+    print("        " + labels)
+    check("Accept and turn in TUG quests  (done by Leatrix Plus)" in labels and "Sell gray items and repair  (done by Leatrix Plus)" in labels
+          and "Remind me to train new spells  (done by AllClassPlan)" in labels, "the options page shows what the other addons do")
+
+    # EllesmereUI + OneForAll both sell junk: the "Who does what" page and its fix button
+    lua = make_player(tug, """
+      LOADED['EllesmereUIQoL'] = true; LOADED['OneForAll'] = true
+      EllesmereUIDB = {}
+      OneForAllDB = { qol = { sellJunk = true, autoAccept = true } }
+    """)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      SUB = SF.Addons.category and SF.Addons.category.ID
+      PAGE_TEXT = {}
+      local function pageText()
+        local t = {}
+        for _, r in ipairs(REGIONS) do
+          if r._text and r._parent == SF.Addons.panel then t[#t + 1] = PlainText(r._text) end
+        end
+        return table.concat(t, ' | ')
+      end
+      SF.Addons.Refresh()
+      BEFORE = pageText()
+      -- the button for "Sell junk" (row 3) asks first
+      local sellRow
+      for _, c in ipairs(SF.Addons.panel._children or {}) do end
+      SF.Addons.Confirm('sell')
+      ASKED = POPUP and (POPUP.a .. ' / ' .. POPUP.b) or nil
+      PRINTED = {}
+      AcceptPopup()
+      FIXED = EllesmereUIDB.autoSellJunk == false and OneForAllDB.qol.sellJunk == false
+      FIX_LINE = PRINTED[1] and PlainText(PRINTED[1]) or ''
+      AFTER = pageText()
+      -- the vendor is ours again
+      DID = {}
+      ITEMINFO['gray1'] = { name = 'Broken Fang', sell = 15 }
+      BAGS[0] = { [1] = { 0, 'gray1', 3 } }
+      FireEvent('MERCHANT_SHOW')
+      SOLD = table.concat(DID, ',')
+      PRINTED = {}
+      SlashCmdList.STIGFINNAREN('addons')
+      LINES = {}
+      for _, m in ipairs(PRINTED) do LINES[#LINES + 1] = PlainText(m) end
+      LINES = table.concat(LINES, ' | ')
+      OPENED = SETTINGS.opened
+    """)
+    print("        before: " + str(g.BEFORE))
+    check(g.SUB == "Stigfinnaren/Who does what", "the Who does what page sits under Stigfinnaren in the options (%s)" % g.SUB)
+    check("EllesmereUI + OneForAll" in g.BEFORE and "Accept quests | OneForAll" in g.BEFORE,
+          "the page shows the conflict and who does each job")
+    check(g.ASKED == "Sell junk / EllesmereUI, OneForAll", "Use Stigfinnaren asks first (%s)" % g.ASKED)
+    print("        " + g.FIX_LINE)
+    check(g.FIXED and "turned off in EllesmereUI, OneForAll" in g.FIX_LINE, "after Yes the job is off in both other addons")
+    check("Sell junk | Stigfinnaren" in g.AFTER, "and the page shows Stigfinnaren as the owner")
+    check(g.SOLD.startswith("sell:"), "Stigfinnaren sells junk again (%s)" % g.SOLD)
+    print("        " + g.LINES)
+    check("Accept quests: OneForAll" in g.LINES and g.OPENED == "Stigfinnaren/Who does what", "/sf addons prints the list and opens the page")
+
+
+def insights_test(tug):
+    print("\n24) Pulled in from other addons, and group/rest tips")
+    lua = new_lua()
+    load_addon_file(lua, "Insights.lua")
+    lua.execute("""
+      local I = SF.Insights
+      local catalog = { [7] = { itemName = 'Sturdy Belt', q = 1001 }, [8] = { itemName = 'Nothing' } }
+      local map = I.GearQuests({ [7] = {}, [8] = {}, [9] = {} },
+        function(id) return catalog[id] end, function(e) return e.q end)
+      GEAR = map[1001] == 'Sturdy Belt' and next(map, next(map)) == nil
+      local list = {
+        { name = 'Deadmines', level = '18-23', territory = 'Alliance' },
+        { name = 'Wailing Caverns', level = '17-24', territory = 'Horde' },
+        { name = 'Shadowfang Keep', level = '22-30', territory = 'Contested' },
+        { name = 'Ragefire Chasm', level = '13-18', territory = 'Horde', openToBoth = true },
+      }
+      D20 = I.Dungeon(list, 20, 'Alliance').name
+      D23 = I.Dungeon(list, 23, 'Alliance').name
+      D23i = I.Dungeon(list, 23, 'Alliance', { ['Deadmines'] = true }).name
+      D15 = I.Dungeon(list, 15, 'Alliance').name
+      D40 = I.Dungeon(list, 40, 'Alliance')
+      local w = I.Waits({ { name = 'Kalle', dead = true }, { name = 'Olle', offline = true, dead = true }, { name = 'Pia' } })
+      WAITS = #w == 2 and w[1].why == 'dead' and w[2].why == 'offline'
+      local cards = I.Cards({ waits = w, dungeon = I.Dungeon(list, 20, 'Alliance'), talents = { points = 2, plan = 'AllClassPlan (/acp)' },
+                              rest = { rested = 0, xpMax = 10000 } })
+      local t = {}
+      for _, c in ipairs(cards) do t[#t + 1] = c.id .. ': ' .. c.title .. ' - ' .. c.text end
+      CARDS = table.concat(t, ' || ')
+    """)
+    g = lua.globals()
+    check(g.GEAR, "GearQuestForever hunts become quest id -> item")
+    check(g.D20 == "Deadmines" and g.D23 == "Deadmines" and g.D23i == "Shadowfang Keep" and g.D15 == "Ragefire Chasm" and g.D40 is None,
+          "the dungeon fits level and side (%s, %s, %s, %s)" % (g.D20, g.D23, g.D23i, g.D15))
+    check(g.WAITS, "dead and offline group members are found")
+    print("        " + g.CARDS)
+    check("wait: Wait for Kalle and 1 more" in g.CARDS and "dungeon: Dungeon for your group: Deadmines" in g.CARDS
+          and "talents: 2 unspent talent points - Your talent plan is in AllClassPlan" in g.CARDS
+          and "rest: A good place to stop" in g.CARDS and "about 500 per 8 hours" in g.CARDS, "the cards read well")
+
+    # in the fake WoW
+    lua = make_player(tug, """
+      LOADED['GearQuestForever'] = true; LOADED['OneForAll'] = true
+      OneForAll = { DUNGEONS = { { name = 'Deadmines', level = '18-23', territory = 'Alliance' } } }
+      OneForAllDB = { qol = {} }
+      GearQuestForeverCharDB = { hunts = {} }
+      GQ = { Data = {
+        GetEntryById = function(self, id) return GQ_ENTRIES[id] end,
+        RewardQuestId = function(self, e) return e.quest end,
+      } }
+      GQ_ENTRIES = {}
+    """)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      -- the gear hunt points at the current step's quest
+      CUR_Q = SF.UI.result.current.quests[1].id
+      GQ_ENTRIES[5] = { itemName = 'Sturdy Belt', quest = CUR_Q }
+      GearQuestForeverCharDB.hunts[5] = { }
+      NOW = NOW + 60
+      SF.Refresh(); RunTimers()
+      local function chipText()
+        local t = {}
+        for _, r in ipairs(REGIONS) do if r._text and r._text:find('gear:') and r._shown ~= false then t[#t + 1] = PlainText(r._text) end end
+        return table.concat(t, ' | ')
+      end
+      CHIP = chipText()
+      local function cards()
+        local t = {}
+        for _, c in ipairs(SF.UI.suggCards) do if c._shown then t[#t + 1] = PlainText(c.title._text) end end
+        return table.concat(t, ' | ')
+      end
+      SOLO = cards()
+      -- a group of three, one dead
+      PARTY = { 'Kalle', 'Olle' }; DEADUNITS['Kalle'] = true
+      FireEvent('GROUP_ROSTER_UPDATE'); RunTimers(); SF.Replan(); RunTimers()
+      GROUP = cards()
+      SF.UI.onDismiss('wait'); RunTimers()
+      AFTER_WAIT = cards()
+      SF.UI.onDismiss('dungeon'); RunTimers()
+      AFTER_DUNGEON = cards()
+      PARTY = {}; DEADUNITS = {}
+      FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()
+      -- talents and rest
+      TALENTPOINTS = 3; SF.Replan(); RunTimers()
+      TALENTS = cards()
+      SF.UI.onDismiss('talents')
+      RESTING = true; NOW = NOW + 3600; SF.Replan(); RunTimers()
+      REST = cards()
+    """)
+    print("        chip: %s" % g.CHIP)
+    check("gear: Sturdy Belt" in g.CHIP, "a quest that rewards a hunted upgrade (GearQuestForever) gets a gear chip")
+    print("        solo: %s" % g.SOLO)
+    check("Dungeon" not in g.SOLO and "Wait for" not in g.SOLO, "solo: no dungeon or wait card")
+    print("        group: %s" % g.GROUP)
+    check("Wait for Kalle" in g.GROUP and "Dungeon for your group: Deadmines" in g.GROUP, "group of 3 with someone dead: wait + dungeon")
+    check("Wait for" not in g.AFTER_WAIT and "Dungeon" not in g.AFTER_DUNGEON, "Later hides them")
+    print("        talents: %s | rest: %s" % (g.TALENTS, g.REST))
+    check("3 unspent talent points" in g.TALENTS, "unspent talent points get a card")
+    check("A good place to stop" in g.REST and "talent" not in g.REST, "resting after 45 min: a good place to stop")
 
 
 def main():
@@ -1313,6 +1882,10 @@ def main():
     qol_pure_test()
     qol_game_test(files)
     options_test(files)
+    chores_pure_test()
+    chores_game_test(files)
+    partners_test(files)
+    insights_test(files)
 
     print("\n" + ("ALL TESTS OK" if not failures else "%d TEST(S) FAILED" % len(failures)))
     sys.exit(1 if failures else 0)

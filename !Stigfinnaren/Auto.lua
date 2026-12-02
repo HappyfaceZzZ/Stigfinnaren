@@ -133,40 +133,48 @@ if not CreateFrame then return A end   -- loaded outside the game (tests)
 
 local function db() return StigfinnarenDB or {} end
 local function paused(key) return not db()[key] or (IsShiftKeyDown and IsShiftKeyDown()) end
+-- another addon (Leatrix Plus, Ellesmere, OneForAll) already does this job: leave it to them
+local function partner(job) return SF.Partners and SF.Partners.By(job) end
+local function takePaused() return paused("auto") or partner("accept") end
+local function handInPaused() return paused("auto") or partner("turnin") end
 local G = SF.Game
 
 local function questId() return GetQuestID and GetQuestID() or 0 end
 
 SF.On("GOSSIP_SHOW", function()
-  if paused("auto") then return end
   local GI = C_GossipInfo
   if not (GI and GI.GetActiveQuests) then return end
-  for _, q in ipairs(GI.GetActiveQuests() or {}) do
-    if q.isComplete and A.WantHandIn(q.questID, q.title, G) then return GI.SelectActiveQuest(q.questID) end
+  if not handInPaused() then
+    for _, q in ipairs(GI.GetActiveQuests() or {}) do
+      if q.isComplete and A.WantHandIn(q.questID, q.title, G) then return GI.SelectActiveQuest(q.questID) end
+    end
   end
+  if takePaused() then return end
   for _, q in ipairs(GI.GetAvailableQuests() or {}) do
     if A.WantTake(q.questID, q.title, G) then return GI.SelectAvailableQuest(q.questID) end
   end
 end)
 
 SF.On("QUEST_GREETING", function()
-  if paused("auto") then return end
-  for i = 1, (GetNumActiveQuests and GetNumActiveQuests() or 0) do
-    local title, complete = GetActiveTitle(i)
-    if complete and A.WantHandIn(nil, title, G) then return SelectActiveQuest(i) end
+  if not handInPaused() then
+    for i = 1, (GetNumActiveQuests and GetNumActiveQuests() or 0) do
+      local title, complete = GetActiveTitle(i)
+      if complete and A.WantHandIn(nil, title, G) then return SelectActiveQuest(i) end
+    end
   end
+  if takePaused() then return end
   for i = 1, (GetNumAvailableQuests and GetNumAvailableQuests() or 0) do
     if A.WantTake(nil, GetAvailableTitle(i), G) then return SelectAvailableQuest(i) end
   end
 end)
 
 SF.On("QUEST_DETAIL", function()
-  if paused("auto") then return end
+  if takePaused() then return end
   if A.WantTake(questId(), GetTitleText and GetTitleText(), G) then AcceptQuest() end
 end)
 
 SF.On("QUEST_PROGRESS", function()
-  if paused("auto") then return end
+  if handInPaused() then return end
   if IsQuestCompletable() and A.WantHandIn(questId(), GetTitleText and GetTitleText(), G) then CompleteQuest() end
 end)
 
@@ -193,7 +201,11 @@ SF.On("QUEST_COMPLETE", function()
   if paused("auto") then return end
   if not A.WantHandIn(questId(), GetTitleText and GetTitleText(), G) then return end
   local n = GetNumQuestChoices() or 0
-  if n <= 1 then return GetQuestReward(n) end
+  -- another addon hands in quests without a choice itself; choosing a reward is still ours
+  if n <= 1 then
+    if partner("turnin") then return end
+    return GetQuestReward(n)
+  end
   local choices = {}
   for i = 1, n do
     local _, _, _, _, usable = GetQuestItemInfo("choice", i)
@@ -233,7 +245,7 @@ end)
 SF.On("MERCHANT_SHOW", function()
   if paused("vendor") then return end
   local sold, value = 0, 0
-  for bag = 0, 4 do
+  for bag = 0, partner("sell") and -1 or 4 do
     for slot = 1, numSlots(bag) do
       local quality, link, count, noValue = itemAt(bag, slot)
       if quality == 0 and link and not noValue then
@@ -246,7 +258,7 @@ SF.On("MERCHANT_SHOW", function()
     end
   end
   local repaired = 0
-  if CanMerchantRepair and CanMerchantRepair() then
+  if not partner("repair") and CanMerchantRepair and CanMerchantRepair() then
     local cost, can = GetRepairAllCost()
     if can and cost and cost > 0 and GetMoney() >= cost then
       RepairAllItems()

@@ -321,6 +321,9 @@ def with_names(lua):
       local G = ADDON_NS.Game
       local orig = G.QuestName
       G.QuestName = function(id, fb) return QUEST_NAMES[id] or orig(id, fb) end
+      -- a normal bag: some bread, so no "Running low" card takes the space in the pictures
+      USABLE[4541] = 'Food'
+      BAGS[0][16] = { 1, 'item:4541', 20, false, 4541 }
     """)
     return lua
 

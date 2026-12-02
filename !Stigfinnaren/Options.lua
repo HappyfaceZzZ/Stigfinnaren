@@ -21,6 +21,22 @@ O.SECTIONS = {
     { "buttons", "Quest item and target buttons", "Under the arrow. Shift-drag to move them (/sf buttons)." },
     { "sound", "Sound when a step is done", "Plus a short flash on the window (/sf sound)." },
   } },
+  { "Tips", {
+    { "groupWait", "Wait for the group", "A card when someone in the group is dead or offline (/sf wait)." },
+    { "dungeons", "Dungeon for your group", "With 3+ in the group, a dungeon that fits your level, from OneForAll (/sf dungeons)." },
+    { "talents", "Unspent talent points", "Says where your talent plan is: AllClassPlan or OneForAll (/sf talents)." },
+    { "rested", "A good place to stop", "After 45 min, when you are in an inn or a city: logging out earns rested XP (/sf rested)." },
+  } },
+  { "Chores", {
+    { "abandon", "Offer to abandon gray quests", "A card asks first; No keeps them (/sf abandon)." },
+    { "flightpaths", "Remind me of new flight paths", "When a flight master you don't know is close (/sf flightpaths)." },
+    { "hearth", "Set the hearthstone for the route", "The innkeeper binds you on a \"Set hearth\" step, and a warning when it is in the wrong place (/sf hearth)." },
+    { "trainer", "Remind me to train new spells", "At even levels; the trainer shows the cost (/sf trainer)." },
+    { "supplies", "Buy food, drink and ammo", "Warns when low and tops up at vendors, with at most a quarter of your money (/sf supplies)." },
+    { "questItems", "Clean up old quest items", "Sold at vendors; the ones that can't be sold are deleted when you say Yes (/sf questitems)." },
+    { "tracker", "Quest tracker follows the route", "The game's tracker shows the quests of the next steps (/sf tracker)." },
+    { "session", "Session summary at login", "XP, levels and quests of your last session (/sf session shows this one)." },
+  }, column = 2 },
 }
 
 -- current value of an option (true = on)
@@ -41,14 +57,14 @@ end
 -- WoW side ----------------------------------------------------------------------
 local panel, checks = nil, {}
 
-local function check(parent, item, y)
+local function check(parent, item, y, x)
   local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
   cb:SetSize(24, 24)
-  cb:SetPoint("TOPLEFT", 16, y)
+  cb:SetPoint("TOPLEFT", x or 16, y)
   cb.label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
   cb.label:SetPoint("LEFT", cb, "RIGHT", 4, 1)
   cb.label:SetText(item[2])
-  cb.key = item[1]
+  cb.key, cb.text = item[1], item[2]
   cb:SetScript("OnClick", function(self) SF.SetOption(self.key, self:GetChecked() and true or false) end)
   cb:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -70,7 +86,13 @@ local function button(parent, label, width, fn)
 end
 
 function O.Refresh()
-  for _, cb in ipairs(checks) do cb:SetChecked(O.Get(cb.key)) end
+  local handled = SF.Partners and SF.Partners.Handled() or {}
+  for _, cb in ipairs(checks) do
+    cb:SetChecked(O.Get(cb.key))
+    -- another addon does this job: say so (the switch still works when that one is turned off)
+    local who = SF.Partners and SF.Partners.ForOption(handled, cb.key)
+    cb.label:SetText(who and (cb.text .. SF.Colorize("  (done by " .. who .. ")", SF.color.muted)) or cb.text)
+  end
   if panel and panel.info then
     local pace = StigfinnarenChar and StigfinnarenChar.pace or {}
     panel.info:SetText(string.format(
@@ -91,18 +113,23 @@ function O.Create()
   sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
   sub:SetText("Smart leveling route built on TUG. Every switch is also a /sf command.")
 
-  local y = -64
+  -- two columns: window + speed helpers on the left, chores on the right
+  local y, bottom = -64, -64
   for _, sec in ipairs(O.SECTIONS) do
+    local x = (sec.column == 2) and 330 or 16
+    if sec.column == 2 then y = -64 end
     local h = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    h:SetPoint("TOPLEFT", 16, y)
+    h:SetPoint("TOPLEFT", x, y)
     h:SetText(sec[1])
     y = y - 22
     for _, item in ipairs(sec[2]) do
-      check(panel, item, y)
+      check(panel, item, y, x)
       y = y - 26
     end
     y = y - 10
+    bottom = math.min(bottom, y)
   end
+  y = bottom
 
   local reset = button(panel, "Reset positions", 150, function() SlashCmdList.STIGFINNAREN("reset") end)
   reset:SetPoint("TOPLEFT", 20, y)

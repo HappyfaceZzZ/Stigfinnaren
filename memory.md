@@ -76,3 +76,6 @@ EgnaWowAddons: the user's own WoW addons. Current project: "Stigfinnaren"
   can collect it; own button if missing). All switches go through Main's SF.SetOption.
 
 - README pictures in docs/images/ are generated from the real addon code: `python tools/make_readme_images.py` (needs Chrome/Edge). Regenerate them after UI changes instead of editing PNGs.
+- Chores.lua: gray-quest abandon, flight-path reminders, hearth bind, trainer, supplies, old quest items, quest tracker, session summary. Destructive actions (abandon, delete) only after a Yes click on a card. The window shows at most 2 suggestion cards: more runs off screen.
+- Partner addons (Partners.lua): when Leatrix Plus or AllClassPlan already does a job, Stigfinnaren steps aside instead of duplicating it. Do not copy their code (AllClassPlan is GPL-3.0).
+- Stigfinnaren is the harness (user: "Kör allt", 2026-12-03): one addon per job; Partners.lua reads the other addons' own settings (keys verified in their installed code). Changing another addon's setting only via "Use Stigfinnaren" after a confirm popup, and only where the setting is read live (Ellesmere, OneForAll). Never write LeaPlusDB: Leatrix overwrites it at logout, so only show where to turn it off. Insights.lua pulls data in read-only (GearQuestForever, OneForAll dungeons) and always guards with type checks/pcall.

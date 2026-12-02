@@ -591,3 +591,93 @@ function LibStub(name, silent)
   if not NO_DBI and name == "LibDBIcon-1.0" then return DBI end
   return baseLibStub(name, silent)
 end
+
+-- Chores.lua: gray quests, flight paths, hearthstone, trainer, supplies, quest items, tracker
+NFIELDS, IFIELDS = {}, {}   -- tests override Questie NPC / item fields
+do
+  local npcGet, itemGet = LibQuestieDB.Npc.Get, LibQuestieDB.Item.Get
+  LibQuestieDB.Npc.Get = function(id, field)
+    if NFIELDS[id] and NFIELDS[id][field] ~= nil then return NFIELDS[id][field] end
+    return npcGet(id, field)
+  end
+  LibQuestieDB.Item.Get = function(id, field)
+    if IFIELDS[id] and IFIELDS[id][field] ~= nil then return IFIELDS[id][field] end
+    return itemGet(id, field)
+  end
+end
+function SetAbandonQuest() end
+function AbandonQuest()
+  local id = selectedQuestLog()
+  for i, q in ipairs(QUESTLOG) do if q.id == id then table.remove(QUESTLOG, i) break end end
+  DID[#DID + 1] = 'abandon:' .. tostring(id)
+end
+BIND, NEWBIND = "Goldshire", nil
+function GetBindLocation() return BIND end
+function ConfirmBinder() DID[#DID + 1] = 'bind'; if NEWBIND then BIND = NEWBIND end end
+C_GossipInfo.GetOptions = function() return GOSSIP.options or {} end
+C_GossipInfo.SelectOption = function(id) DID[#DID + 1] = 'gossip-option:' .. id end
+function GetTaxiMapID() return 1433 end
+function TaxiNodePosition(i) return TAXI[i][3], TAXI[i][4] end
+TRAINER = {}          -- { {name, category, cost} }
+function IsTradeskillTrainer() return false end
+function GetNumTrainerServices() return #TRAINER end
+function GetTrainerServiceInfo(i) return TRAINER[i][1], "", TRAINER[i][2] end
+function GetTrainerServiceCost(i) return TRAINER[i][3] end
+MERCHANT = {}         -- { {link, name, price, lot, maxStack} }
+function GetMerchantNumItems() return #MERCHANT end
+function GetMerchantItemInfo(i) local m = MERCHANT[i]; return m[2], 134400, m[3], m[4], -1, true, true end
+function GetMerchantItemLink(i) return MERCHANT[i][1] end
+function GetMerchantItemMaxStack(i) return MERCHANT[i][5] end
+function BuyMerchantItem(i, n) DID[#DID + 1] = 'buy:' .. i .. 'x' .. n; MONEY = MONEY - MERCHANT[i][3] * n / MERCHANT[i][4] end
+INSTANT = {}          -- item id -> { classID, subClassID }
+function GetItemInfoInstant(id)
+  local t = INSTANT[id]
+  if not t then return id, "Misc", "Junk", "", 134400, 15, 0 end
+  return id, "x", "y", "", 134400, t[1], t[2]
+end
+POWER = 1             -- 0 = mana
+function UnitPowerType() return POWER end
+local itemInfo = C_Container.GetContainerItemInfo
+C_Container.GetContainerItemInfo = function(bag, slot)
+  local i = itemInfo(bag, slot)
+  if i then
+    local raw = BAGS[bag][slot]
+    i.itemID = raw[5] or tonumber(tostring(raw[2]):match("item:(%d+)"))
+  end
+  return i
+end
+CURSOR = nil
+C_Container.PickupContainerItem = function(bag, slot) CURSOR = { bag, slot } end
+function ClearCursor() CURSOR = nil end
+function DeleteCursorItem()
+  local raw = CURSOR and BAGS[CURSOR[1]][CURSOR[2]]
+  if raw then DID[#DID + 1] = 'delete:' .. tostring(raw[5]); BAGS[CURSOR[1]][CURSOR[2]] = nil end
+  CURSOR = nil
+end
+WATCHED = {}          -- quest id -> true
+function IsQuestWatched(i) return QUESTLOG[i] and WATCHED[QUESTLOG[i].id] or false end
+function AddQuestWatch(i) WATCHED[QUESTLOG[i].id] = true end
+function RemoveQuestWatch(i) WATCHED[QUESTLOG[i].id] = nil end
+
+-- Partners.lua: which other addons are loaded
+LOADED = {}
+function IsAddOnLoaded(name) return LOADED[name] or false end
+
+-- Insights.lua / Addons.lua: party state, resting, talents, popups
+DEADUNITS, OFFLINE = {}, {}   -- unit name -> true
+function UnitIsDeadOrGhost(unit) return DEADUNITS[UnitName(unit) or ""] or false end
+function UnitIsConnected(unit) return not OFFLINE[UnitName(unit) or ""] end
+RESTING = false
+function IsResting() return RESTING end
+TALENTPOINTS = 0
+function UnitCharacterPoints() return TALENTPOINTS end
+YES, NO = "Yes", "No"
+StaticPopupDialogs = {}
+POPUP = nil
+function StaticPopup_Show(name, a, b, data) POPUP = { name = name, a = a, b = b, data = data } end
+function AcceptPopup() local d = StaticPopupDialogs[POPUP.name]; d.OnAccept(nil, POPUP.data); POPUP = nil end
+Settings.RegisterCanvasLayoutSubcategory = function(parent, frame, name)
+  local c = { frame = frame, name = name, ID = parent.ID .. "/" .. name, parent = parent }
+  function c:GetID() return self.ID end
+  return c
+end

@@ -134,6 +134,63 @@ All of these are on by default, and each can be turned off on the options page.
 | ⏱️ | **Quest clock** | The real time you spend on each quest is stored and used instead of the estimate next time a quest is judged. |
 | 🔔 | **Done** | A sound and a short gold flash when a step is done. |
 
+## Chores
+
+The small jobs that cost time when you forget them. They show up as cards under
+**Suggestions** (at most two at a time, most important first), and each can be turned off.
+
+| | Chore | What happens |
+|---|---|---|
+| 🗑️ | **Gray quests** | Unfinished gray quests in your log get an "Abandon?" card. **Yes** abandons them, **No** keeps them for good. Finished ones and old quests that open a better one are left alone. |
+| 🗺️ | **Flight paths** | A flight master you haven't talked to within 300 yards gets a reminder card. TUG's "Get the flight path" steps check themselves off once you know the flight point. |
+| 🏠 | **Hearthstone** | On a "Set hearth" step the innkeeper binds you. If the next hearthstone step would take you somewhere else than where your hearthstone is set, a card says so. |
+| 📖 | **Trainer** | A reminder at every even level, with "your trainer is here" in a capital. The trainer prints what the new spells cost. |
+| 🍞 | **Supplies** | A warning when food, drink (if you use mana) or ammo (hunters) runs low. Vendors top you up with the best item you can use, never spending more than a quarter of your money. |
+| 📜 | **Old quest items** | Quest items from finished quests are sold at vendors. The ones that can't be sold get a "Delete?" card. |
+| 📌 | **Quest tracker** | The game's tracker shows the quests of the next steps, and nothing else. |
+| 📊 | **Session** | `/sf session` shows time, XP, levels, quests and XP/hour for this session; the last one is shown when you log in. |
+
+## Tips
+
+Cards too, for things only Stigfinnaren can see. Each can be turned off.
+
+| | Tip | When |
+|---|---|---|
+| ⏳ | **Wait for the group** | Someone in the group is dead or offline: don't pull the next mobs yet. |
+| 🏰 | **Dungeon for your group** | 3+ in the group and a dungeon fits your level and side (from OneForAll's dungeon list). |
+| ⭐ | **Talent points** | You have unspent points; the card says where your talent plan is (AllClassPlan or OneForAll). |
+| 🛏️ | **A good place to stop** | After 45 minutes, when you are resting in an inn or a city: logging out here earns rested XP. |
+
+## Works with your other addons
+
+Stigfinnaren is the harness for your leveling addons. Every job should be done by **one**
+addon, so it reads the other addons' own settings and steps aside where they already do it:
+
+| Addon | When this is on there… | …Stigfinnaren leaves it to them | Fix from Stigfinnaren |
+|---|---|---|---|
+| **Leatrix Plus** | *Automate quests* | accepting and turning in quests | no (Leatrix saves its settings at logout) |
+| **Leatrix Plus** | *Sell junk* / *Repair automatically* | selling gray items / repairing | no |
+| **EllesmereUI** | *Auto sell junk* / *Auto repair* (on by default) | selling gray items / repairing | yes |
+| **Ellesmere Quest Tracker** | *Auto accept* / *Auto turn in* / *Auto track zone* | accepting / turning in / the quest tracker | yes |
+| **OneForAll** | *Auto accept* / *Auto turn in* / *Sell junk* / *Auto repair* | the same jobs | yes |
+| **AllClassPlan** | always (it knows your spell ranks) | the trainer reminder | no (no switch) |
+| **Leatrix Maps** | – | nothing overlaps; use both | – |
+
+Choosing between quest rewards always stays with Stigfinnaren.
+
+**Who does what** (`/sf addons`, or Options > Stigfinnaren > Who does what) lists every job,
+who does it now, and marks it red when two addons do the same thing. **Use Stigfinnaren**
+asks first, then turns the job off in the other addons and on in Stigfinnaren. Where that
+can't be done from outside, it says where to turn it off. At login one chat line says who
+does what and warns about conflicts.
+
+**Pulled in from other addons:**
+
+- **GearQuestForever:** a quest that rewards an upgrade you are hunting gets a gold
+  "gear: …" chip, and the speed check never skips it.
+- **OneForAll:** its dungeon list feeds the dungeon card.
+- **AllClassPlan / OneForAll:** named on the talent card as where your talent plan is.
+
 ## How it works
 
 ```mermaid
@@ -149,6 +206,11 @@ flowchart LR
     Router --> Map[Arrow & map]
     Router --> Buttons[Item & target buttons]
     Router --> Auto[Auto quests, flights, vendor]
+    Router --> Chores[Chores: hearth, flight paths,<br/>supplies, tracker]
+    Partners[Partners<br/><sub>who does what</sub>] --> Auto
+    Others[(Your other addons:<br/>Leatrix, Ellesmere, OneForAll,<br/>GearQuestForever)] --> Partners
+    Others --> Insights[Insights: gear, dungeons,<br/>talents, rest, wait]
+    Insights --> UI
 ```
 
 Each module in [`!Stigfinnaren/`](!Stigfinnaren) is plain Lua 5.1. The decision code
@@ -193,6 +255,10 @@ the minimap icon.
 | `/sf group` | who in the group has Stigfinnaren, and who leads the route |
 | `/sf catchup` | change the group's answer to "help the one behind catch up?" |
 | `/sf auto` · `fly` · `vendor` · `buttons` · `sound` | turn each speed helper on/off |
+| `/sf abandon` · `flightpaths` · `hearth` · `trainer` · `supplies` · `questitems` · `tracker` | turn each chore on/off |
+| `/sf session` | what this session gave: time, XP, levels, quests |
+| `/sf wait` · `dungeons` · `talents` · `rested` | turn each tip on/off |
+| `/sf addons` | who does what among your addons, and the page to fix conflicts |
 | `/sf debug` | show all errors in chat |
 
 **Key bindings** (Esc > Key Bindings > AddOns > Stigfinnaren): show/hide the window,
