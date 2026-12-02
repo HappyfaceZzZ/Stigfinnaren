@@ -1,0 +1,6 @@
+# Local Claude/editor settings
+.claude/settings.local.json
+.vscode/
+*.bak
+Thumbs.db
+desktop.ini

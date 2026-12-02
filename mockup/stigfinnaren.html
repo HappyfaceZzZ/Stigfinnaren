@@ -1,0 +1,466 @@
+<title>Stigfinnaren mockup</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus+SC&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: in-game scene — zone map on the left, the addon window floating on the right, demo controls and notes around it. Single dark look (game UI). */
+:root{
+  --bg:#12110f; --panel:#1b1916; --panel-2:#24211c; --line:#3a342b;
+  --fg:#ece4d3; --muted:#a49a86; --gold:#e3b54a; --gold-dim:#8a6d2a;
+  --xp:#9b6cf0; --good:#6fc56a; --warn:#e8913a; --info:#5aa8e6; --bad:#d9574a; --later:#c48be8;
+  --f-display:"Marcellus SC","Trajan Pro",Georgia,serif;
+  --f-body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --f-num:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.45;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 14px}
+header.top h1{font-family:var(--f-display);font-weight:400;font-size:28px;margin:0;color:var(--gold);letter-spacing:.02em}
+header.top p{margin:0;color:var(--muted);max-width:70ch;flex-basis:100%}
+.tag-mock{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);border:1px solid var(--line);padding:2px 8px;border-radius:3px}
+
+.demo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:var(--muted);border:1px dashed var(--line);border-radius:6px;padding:8px 12px}
+.demo b{color:var(--fg);font-weight:600}
+.demo select,.demo button{font:inherit;font-size:13px}
+
+.scene{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:16px;align-items:start}
+@media (max-width:920px){.scene{grid-template-columns:minmax(0,1fr)}}
+
+.map{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden;min-width:0}
+.map-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-family:var(--f-display);color:var(--gold);flex-wrap:wrap;gap:6px}
+.map-head span.sub{font-family:var(--f-body);color:var(--muted);font-size:13px}
+.map svg{display:block;width:100%;height:auto}
+.wp text{font-family:var(--f-num);font-size:12px;fill:#1a1408;pointer-events:none}
+.place{font-family:var(--f-display);font-size:14px;fill:#efe3c4;paint-order:stroke;stroke:#1b1812;stroke-width:3px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;padding:8px 12px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+
+.toasts{position:absolute;left:12px;bottom:52px;display:flex;flex-direction:column;gap:6px;max-width:calc(100% - 24px);pointer-events:none}
+.toast{background:rgba(18,15,10,.92);border:1px solid var(--gold-dim);border-radius:4px;padding:6px 10px;font-size:13px;animation:tin .25s ease-out}
+.toast.good{border-color:#3e6b39}.toast.re{border-color:var(--info)}.toast.lvl{border-color:var(--xp);font-weight:700;color:#d9c6ff}
+@keyframes tin{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+
+.addon{background:linear-gradient(180deg,#201d18,#17150f);border:1px solid var(--gold-dim);border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.5);overflow:hidden;min-width:0}
+.titlebar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#120f0a;border-bottom:1px solid var(--gold-dim)}
+.titlebar b{font-family:var(--f-display);font-weight:400;color:var(--gold);font-size:17px}
+.titlebar span{font-size:12px;color:var(--good)}
+.section{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.section:last-child{border-bottom:0}
+.lvlrow{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);gap:8px}
+.lvlrow strong{color:var(--fg)}
+.xpbar{position:relative;height:12px;background:#0c0b09;border:1px solid #000;border-radius:2px;overflow:hidden}
+.xpbar .fill{position:absolute;inset:0 auto 0 0;background:var(--xp);transition:width .5s}
+.xpbar .gain{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,rgba(155,108,240,.55) 0 4px,rgba(155,108,240,.2) 4px 8px);transition:all .5s}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.stat{background:var(--panel-2);border:1px solid var(--line);border-radius:3px;padding:5px 7px;min-width:0}
+.stat small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.stat span{font-family:var(--f-num);font-size:14px;font-variant-numeric:tabular-nums}
+
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);display:flex;justify-content:space-between}
+.now{background:var(--panel-2);border:1px solid var(--gold-dim);border-radius:4px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.now .what{font-size:17px;font-weight:700;display:flex;gap:8px;align-items:center}
+.now .where{color:var(--muted);font-size:13px}
+.prog{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.prog .bar{flex:1;height:6px;background:#0c0b09;border-radius:3px;overflow:hidden}
+.prog .bar i{display:block;height:100%;background:var(--good);width:0}
+.prog span{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+.why{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);background:#15130f;color:var(--fg);font-variant-numeric:tabular-nums}
+.chip.xp{border-color:#5b3fa0;color:#cdb6ff}.chip.t{color:var(--info);border-color:#2f5b7d}
+.chip.g{color:var(--good);border-color:#36632f}.chip.w{color:var(--warn);border-color:#7a4e20}
+.autoline{font-size:12px;color:var(--good)}
+.nowfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+
+button{font:inherit;font-size:13px;cursor:pointer;background:#3a2c12;color:var(--gold);border:1px solid var(--gold-dim);border-radius:3px;padding:3px 10px}
+button:hover{background:#4a3916}
+button.later{background:#2a1f33;color:var(--later);border-color:#5d3f86}
+button.later:hover{background:#372845}
+button.sm{font-size:12px;padding:1px 7px}
+button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+
+.ico{width:22px;height:22px;flex:none;border-radius:3px;display:grid;place-items:center;font-family:var(--f-num);font-size:12px;font-weight:700;color:#1a1408}
+.ico.accept{background:var(--gold)}.ico.turnin{background:var(--good)}.ico.do{background:var(--bad);color:#fff}
+.ico.fly{background:var(--info)}.ico.hs{background:#c8b6f0}.ico.cls{background:var(--warn)}.ico.dng{background:var(--later)}
+
+ol.next{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+ol.next li{display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:4px 6px;border-radius:3px}
+ol.next li:hover{background:#2a261f}
+ol.next li .n{font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ol.next li .m{font-family:var(--f-num);font-size:12px;color:var(--muted);text-align:right;white-space:nowrap}
+ol.next li.grp{box-shadow:inset 2px 0 0 var(--good)}
+.empty{font-size:13px;color:var(--muted)}
+.card{border-radius:4px;padding:8px 10px;font-size:13px;display:flex;flex-direction:column;gap:5px}
+.card.dng{background:#221a2e;border:1px solid #5d3f86}.card.dng b{color:#cfb3ff}
+.card.cls{background:#2a2114;border:1px solid #7a4e20}.card.cls b{color:var(--warn)}
+.card .row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+ul.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
+ul.plain li{display:flex;justify-content:space-between;gap:8px;align-items:center}
+ul.plain li span{min-width:0}
+ul.plain li small{color:var(--muted)}
+details summary{cursor:pointer;color:var(--muted);font-size:13px}
+details ul{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--muted)}
+
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;min-width:0}
+.note h3{font-family:var(--f-display);font-weight:400;color:var(--gold);margin:0 0 6px;font-size:17px}
+.note p{margin:0;color:var(--muted);font-size:14px}
+@keyframes pulse{0%{r:8;opacity:.8}100%{r:26;opacity:0}}
+.pulse{animation:pulse 1.6s infinite}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>Stigfinnaren</h1>
+    <span class="tag-mock">Mockup · exempeldata</span>
+    <p>Alliance lvl 22 som körde Deadmines före guiden. Demon spelar upp sig själv: din gubbe springer, steg bockas av automatiskt och rutten räknas om när du springer en annan väg. Den enda knappen i addonen är <b style="color:var(--later)">Senare</b>.</p>
+  </header>
+
+  <div class="demo" aria-label="Demokontroller">
+    <b>Demo</b> (finns inte i addonen):
+    <button id="play">Pausa</button>
+    <button id="speed">Fart 1×</button>
+    <button id="restart">Börja om</button>
+    <label>Klass <select id="cls">
+      <option value="warlock" selected>Warlock</option><option value="druid">Druid</option><option value="warrior">Warrior</option>
+      <option value="hunter">Hunter</option><option value="paladin">Paladin</option><option value="mage">Mage</option>
+      <option value="priest">Priest</option><option value="rogue">Rogue</option></select></label>
+  </div>
+
+  <div class="scene">
+    <section class="map" aria-label="Karta över rutten">
+      <div class="map-head">Redridge Mountains <span class="sub" id="mapsub"></span></div>
+      <svg viewBox="0 0 800 560" role="img" aria-label="Zonkarta med rutten">
+        <defs>
+          <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+            <rect width="8" height="8" fill="#4a5836"/><line x1="0" y1="0" x2="0" y2="8" stroke="#435030" stroke-width="3"/>
+          </pattern>
+        </defs>
+        <rect width="800" height="560" fill="url(#hatch)"/>
+        <path d="M0 0 H800 V70 Q700 110 600 80 T400 60 T200 90 T0 60 Z" fill="#5b5446"/>
+        <path d="M0 470 Q120 440 260 480 T520 470 T800 490 V560 H0 Z" fill="#5b5446"/>
+        <path d="M720 60 Q770 200 760 330 T800 470 V60 Z" fill="#5b5446"/>
+        <path d="M260 230 Q330 180 450 200 Q560 205 640 240 Q700 270 650 300 Q560 330 430 310 Q330 300 280 280 Q230 260 260 230 Z" fill="#2a4f63" stroke="#3d6c84" stroke-width="2"/>
+        <path d="M0 330 Q90 320 150 280 Q190 250 210 210 Q240 160 330 150 Q470 140 560 150 Q660 160 700 200 M150 280 Q140 360 120 420 M560 150 Q620 110 640 70" fill="none" stroke="#b9a27a" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+        <polyline id="trail" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="2"/>
+        <path id="route" fill="none" stroke="#e3b54a" stroke-width="3" stroke-dasharray="8 6"/>
+        <g id="ghosts"></g>
+        <g id="wps"></g>
+        <text class="place" x="150" y="196">Lakeshire</text>
+        <text class="place" x="70" y="410">Three Corners</text>
+        <text class="place" x="470" y="120">Render's Camp</text>
+        <text class="place" x="620" y="392">Stonewatch</text>
+        <text class="place" x="590" y="205">Alther's Mill</text>
+        <text class="place" x="400" y="262" style="font-size:13px;fill:#9cc4d6">Lake Everstill</text>
+        <g id="player"><circle r="8" fill="#fff" class="pulse"/><path id="parrow" d="M0 -11 L7 8 L0 4 L-7 8 Z" fill="#fff" stroke="#000" stroke-width="1"/></g>
+      </svg>
+      <div class="toasts" id="toasts" aria-live="polite"></div>
+      <div class="legend">
+        <span><i style="background:var(--gold)"></i>Ta quest</span>
+        <span><i style="background:var(--bad)"></i>Gör mål</span>
+        <span><i style="background:var(--good)"></i>Lämna in</span>
+        <span><i style="background:var(--info)"></i>Flyg/hearth</span>
+        <span><i style="background:#6b6457"></i>Hoppas över</span>
+        <span><i style="background:var(--later)"></i>Senare</span>
+      </div>
+    </section>
+
+    <aside class="addon" aria-label="Stigfinnaren addon-fönster">
+      <div class="titlebar"><b>Stigfinnaren</b><span id="status">● följer dig</span></div>
+
+      <div class="section">
+        <div class="lvlrow"><span>Level <strong id="lvl">22</strong></span><span id="xptxt"></span></div>
+        <div class="xpbar" title="Lila = nuvarande XP, randigt = XP från rutten"><div class="fill" id="xpfill"></div><div class="gain" id="xpgain"></div></div>
+        <div class="stats">
+          <div class="stat"><small>XP / timme</small><span id="xph"></span></div>
+          <div class="stat"><small>Nästa level</small><span id="eta"></span></div>
+          <div class="stat"><small>Stopp kvar</small><span id="left"></span></div>
+        </div>
+      </div>
+
+      <div class="section">
+        <span class="label">Nu</span>
+        <div class="now" id="now"></div>
+      </div>
+
+      <div class="section">
+        <span class="label">Sen</span>
+        <ol class="next" id="next"></ol>
+        <details><summary id="skipsum"></summary><ul id="skiplist"></ul></details>
+      </div>
+
+      <div class="section">
+        <span class="label">Förslag</span>
+        <div id="sugg" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+
+      <div class="section">
+        <span class="label"><span>Senare · med kompisar</span><span id="latercount"></span></span>
+        <ul class="plain" id="laterlist"></ul>
+      </div>
+    </aside>
+  </div>
+
+  <div class="notes">
+    <div class="note"><h3>Inga klick</h3><p>Allt bockas av när spelet säger att det är klart: quest tagen, mål klart, inlämnad, landat. Hoppar du över något själv märker den det och går vidare.</p></div>
+    <div class="note"><h3>Räknar om hela tiden</h3><p>Springer du en annan väg räknas ordningen om från där du står. Den väljer så få quests som behövs för nästa level, med mest XP per minut.</p></div>
+    <div class="note"><h3>Senare</h3><p>Sparar du en quest eller dungeon till senare fyller rutten ut med annat istället. När du går in i en dungeon märker Stigfinnaren det och visar den delen.</p></div>
+    <div class="note"><h3>Klassquests</h3><p>Rutten är densamma för alla klasser. En viktig klassquest läggs in automatiskt när rutten ändå går förbi rätt stad.</p></div>
+  </div>
+</div>
+
+<script>
+const XP_NEED = 21300, SPEED = 90; // map px per game-minute
+const INN = {x:190,y:228}, HALL = {x:218,y:252}, FM = {x:148,y:288};
+const QUESTS = [
+  {id:"gnolls",  n:"Encroaching Gnolls", obj:"Redridge Gnolls", cnt:10, w:"Norra stranden",   x:330,y:172,xp:1650,min:4.5},
+  {id:"scales",  n:"Underbelly Scales",  obj:"Underbelly Scales", cnt:6, w:"Norra stranden",   x:405,y:168,xp:1350,min:3.0},
+  {id:"shadow",  n:"Shadow Magic",       obj:"Dark Runes", cnt:4,      w:"Render's Camp",     x:510,y:96, xp:1100,min:6.5},
+  {id:"rock",    n:"Blackrock Menace",   obj:"Blackrock Champions", cnt:8, w:"Alther's Mill", x:648,y:228,xp:2100,min:5.0},
+  {id:"fish",    n:"Selling Fish",       obj:"Spotted Sunfish", cnt:10, w:"Östra sjöstranden", x:612,y:318,xp:1250,min:3.5},
+  {id:"poach",   n:"Murloc Poachers",    obj:"Murloc Fins", cnt:8,     w:"Stonewatch Falls",  x:690,y:372,xp:850, min:4.0}
+];
+const CLASS = {
+  warlock:{n:"Summon Succubus",lvl:20,where:"Stormwind, Mage Quarter",min:12,when:"Läggs in automatiskt när rutten går via Stormwind (Duskwood-delen, ~lvl 24)."},
+  druid:{n:"Aquatic Form",lvl:16,where:"Darnassus → Moonglade",min:20,when:"Läggs in när rutten ändå tar båten från Menethil (~lvl 30)."},
+  warrior:{none:"Inga klassquests nu. Nästa: Whirlwind Axe vid lvl 30."},
+  hunter:{none:"Inga klassquests nu."},paladin:{none:"Inga klassquests nu."},mage:{none:"Inga klassquests nu."},
+  priest:{none:"Inga klassquests nu."},rogue:{none:"Inga klassquests nu."}
+};
+const SKIP_FIXED = [
+  ["Westfall: The Defias Brotherhood 1–4","redan klar via Deadmines"],
+  ["Westfall: Red Silk Bandanas","redan klar"],
+  ["TUG: “Look for a group for deadmines”","dungeon redan klar"]
+];
+const dist = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const fmt = n => Math.round(n).toLocaleString("sv-SE");
+const dec = n => n.toFixed(1).replace(".",",");
+const $ = id => document.getElementById(id);
+
+let S;
+function reset(){
+  S = {xp:13800, lvl:22, pos:{x:178,y:212}, done:new Set(), later:new Set(), sugLater:new Set(),
+       accepted:new Set(), goulash:false, turned:new Set(), flown:false, hsReady:true,
+       route:[], skipped:[], phase:"move", dwell:0, prog:0, trail:[{x:178,y:212}],
+       detour:null, detourDone:false, finished:false};
+  replan();
+}
+
+/* ---------- Planner ---------- */
+function replan(){
+  const r = [];
+  let at = {...S.pos};
+  if (!S.goulash) { r.push({k:"goulash",t:"turnin",ic:"✓",n:"Lämna in: Redridge Goulash",w:"Chef Breanna, Lakeshire Inn",x:INN.x,y:INN.y,xp:1450,min:.8}); at = INN; }
+  const pendingXp = (S.goulash?0:1450) + QUESTS.filter(q=>S.done.has(q.id)&&!S.turned.has(q.id)).reduce((a,q)=>a+q.xp,0);
+  let need = XP_NEED - S.xp - pendingXp;
+  const open = QUESTS.filter(q=>!S.done.has(q.id) && !S.later.has(q.id));
+  // value = xp per minute incl. rough detour from Lakeshire
+  open.forEach(q=>q.rate = q.xp / (q.min + 2*dist(q,HALL)/SPEED*0.5));
+  const sorted = [...open].sort((a,b)=>b.rate-a.rate);
+  const chosen = []; S.skipped = [];
+  for (const q of sorted) { if (need > 0) { chosen.push(q); need -= q.xp; } else S.skipped.push(q); }
+  const toAccept = chosen.filter(q=>!S.accepted.has(q.id));
+  if (toAccept.length) { r.push({k:"accept",t:"accept",ic:"!",n:`Ta ${toAccept.length} quests`,w:"Lakeshire Town Hall",x:HALL.x,y:HALL.y,xp:0,min:.6,qs:toAccept.map(q=>q.id)}); at = HALL; }
+  // nearest neighbour from where we stand
+  const left = [...chosen];
+  while (left.length) {
+    left.sort((a,b)=>dist(at,a)-dist(at,b));
+    const q = left.shift();
+    r.push({k:"q:"+q.id,t:"do",ic:"⚔",q,n:q.n,w:q.w,x:q.x,y:q.y,xp:q.xp,min:q.min});
+    at = q;
+  }
+  const toTurn = QUESTS.filter(q=>(S.done.has(q.id)||chosen.includes(q)) && !S.turned.has(q.id) && !S.later.has(q.id));
+  if (toTurn.length) {
+    const run = dist(at,HALL)/SPEED;
+    if (S.hsReady && run > 2.5) { r.push({k:"hs",t:"hs",ic:"H",n:"Hearth till Lakeshire",w:"Hearthstone redo",x:at.x,y:at.y,xp:0,min:.3,save:run-.3}); at = INN; }
+    r.push({k:"turn",t:"turnin",ic:"✓",n:`Lämna in: ${toTurn.length} quests`,w:"Lakeshire Town Hall",x:HALL.x,y:HALL.y,xp:toTurn.reduce((a,q)=>a+q.xp,0),min:1.2,qs:toTurn.map(q=>q.id)});
+    at = HALL;
+  }
+  if (!S.flown) r.push({k:"fly",t:"fly",ic:"✈",n:"Flyg till Darkshire",w:"Nästa del: Duskwood 24–25",x:FM.x,y:FM.y,xp:0,min:.5});
+  // travel time per step
+  let p = {...S.pos};
+  r.forEach(s=>{ s.travel = s.t==="hs"&&false ? 0 : dist(p,s)/SPEED; p = s.t==="hs" ? INN : s; });
+  S.route = r;
+}
+
+/* ---------- Simulation (stands in for game events) ---------- */
+let speedMult = 1, playing = true, last = performance.now();
+function tick(now){
+  const dt = Math.min(.1,(now-last)/1000)*speedMult; last = now;
+  if (playing && !S.finished) step(dt);
+  requestAnimationFrame(tick);
+}
+function step(dt){
+  const tgt = S.detour || S.route[0];
+  if (!tgt) return;
+  if (S.phase==="move") {
+    const d = dist(S.pos,tgt), mv = 70*dt;
+    setHeading(tgt);
+    if (d <= mv) {
+      S.pos = {x:tgt.x,y:tgt.y}; S.trail.push({...S.pos});
+      if (S.detour) { S.detour = null; replan(); toast("Du sprang en annan väg. Rutten är omräknad från där du står.","re"); render(); return; }
+      S.phase = "dwell"; S.dwell = 0;
+    } else {
+      S.pos.x += (tgt.x-S.pos.x)/d*mv; S.pos.y += (tgt.y-S.pos.y)/d*mv;
+      if (Math.random()<.15) S.trail.push({...S.pos});
+    }
+  } else {
+    const need = Math.max(.6, tgt.min*.55);
+    S.dwell += dt; S.prog = Math.min(1,S.dwell/need);
+    if (S.dwell >= need) { complete(tgt); S.phase = "move"; S.prog = 0; }
+  }
+  renderLive();
+}
+function complete(s){
+  if (s.k==="goulash"){ S.goulash = true; gain(1450); toast("Upptäckt: Redridge Goulash inlämnad","good"); }
+  else if (s.k==="accept"){ s.qs.forEach(id=>S.accepted.add(id)); toast(`Upptäckt: ${s.qs.length} quests i loggen`,"good"); }
+  else if (s.t==="do"){ S.done.add(s.q.id); toast(`Upptäckt: ${s.q.obj} ${s.q.cnt}/${s.q.cnt}, ${s.q.n} klar`,"good");
+    if (!S.detourDone && s.q.id==="gnolls") { S.detourDone = true; S.detour = {x:585,y:150}; } }
+  else if (s.k==="hs"){ S.hsReady = false; S.pos = {...INN}; S.trail.push({...INN}); toast("Upptäckt: hearth använd","good"); }
+  else if (s.k==="turn"){ s.qs.forEach(id=>S.turned.add(id)); gain(s.xp); toast(`Upptäckt: ${s.qs.length} quests inlämnade, +${fmt(s.xp)} XP`,"good"); }
+  else if (s.k==="fly"){ S.flown = true; S.finished = true; toast("Flyger till Darkshire. Nästa del laddas automatiskt: Duskwood 24–25","re"); $("status").textContent="● klar med Redridge"; }
+  replan(); render();
+}
+function gain(x){
+  S.xp += x;
+  if (S.xp >= XP_NEED){ S.xp -= XP_NEED; S.lvl++; toast(`Level ${S.lvl}!`,"lvl"); }
+}
+function setHeading(t){
+  const a = Math.atan2(t.y-S.pos.y,t.x-S.pos.x)*180/Math.PI+90;
+  $("parrow").setAttribute("transform",`rotate(${a})`);
+}
+function toast(msg,cls){
+  const el = document.createElement("div"); el.className = "toast "+(cls||""); el.textContent = msg;
+  $("toasts").appendChild(el);
+  while ($("toasts").children.length>3) $("toasts").firstChild.remove();
+  setTimeout(()=>el.remove(), 5200);
+}
+
+/* ---------- Actions: the only button ---------- */
+function saveLater(id){ S.later.add(id); const q = QUESTS.find(q=>q.id===id);
+  if (S.route[0] && S.route[0].q === q) { S.phase = "move"; S.prog = 0; }
+  replan(); render();
+  toast(`${q.n} sparad till senare. Rutten fyller ut med annat.`,"re"); }
+function bringBack(id){ S.later.delete(id); replan(); render(); }
+function sugLater(id){ S.sugLater.add(id); render(); }
+function sugBack(id){ S.sugLater.delete(id); render(); }
+
+/* ---------- Render ---------- */
+const COL = {accept:"#e3b54a",turnin:"#6fc56a",do:"#d9574a",fly:"#5aa8e6",hs:"#5aa8e6"};
+function routeTotals(){
+  let xp=0, min=0, untilLvl=null, acc=S.xp;
+  const pend = S.phase==="dwell" ? S.route[0] : null;
+  S.route.forEach((s,i)=>{ min += (i===0 ? dist(S.pos,s)/SPEED : s.travel) + s.min; if (s.t==="turnin"){ xp+=s.xp; acc+=s.xp; if (untilLvl===null && acc>=XP_NEED) untilLvl=min; } else if (s.t==="do") xp+=0; });
+  return {xp, min, untilLvl};
+}
+function renderLive(){
+  $("player").setAttribute("transform",`translate(${S.pos.x},${S.pos.y})`);
+  $("trail").setAttribute("points", S.trail.concat([S.pos]).map(p=>p.x+","+p.y).join(" "));
+  let d = `M${S.pos.x} ${S.pos.y}`; let p = S.pos;
+  if (S.detour) d += ` L${S.detour.x} ${S.detour.y}`;
+  else S.route.forEach(s=>{ d += (s.t==="hs" ? ` M${INN.x} ${INN.y}` : ` L${s.x} ${s.y}`); });
+  $("route").setAttribute("d", d);
+  const cur = S.route[0];
+  const bar = document.querySelector("#now .bar i"), cnt = $("cnt");
+  if (bar && cur) {
+    bar.style.width = (S.prog*100)+"%";
+    if (cnt && cur.q) cnt.textContent = `${Math.floor(S.prog*cur.q.cnt)}/${cur.q.cnt}`;
+    const tr = $("trv"); if (tr) tr.textContent = S.phase==="move" ? `${dec(dist(S.pos,cur)/SPEED)} min bort` : "på plats";
+  }
+}
+function render(){
+  const T = routeTotals();
+  // map points
+  const g = $("wps"); g.innerHTML = "";
+  S.route.forEach((s,i)=>{
+    if (s.t==="hs") return;
+    const el = document.createElementNS("http://www.w3.org/2000/svg","g");
+    el.setAttribute("class","wp"); el.setAttribute("transform",`translate(${s.x},${s.y})`);
+    el.innerHTML = `<circle r="11" fill="${COL[s.t]}" stroke="#14110c" stroke-width="2"/><text text-anchor="middle" dy="4">${i+1}</text>`;
+    g.appendChild(el);
+  });
+  const gh = $("ghosts"); gh.innerHTML = "";
+  QUESTS.forEach(q=>{
+    const inRoute = S.route.some(s=>s.q===q);
+    if (inRoute || S.done.has(q.id)) return;
+    const c = S.later.has(q.id) ? "#c48be8" : "#6b6457";
+    const el = document.createElementNS("http://www.w3.org/2000/svg","g");
+    el.setAttribute("transform",`translate(${q.x},${q.y})`);
+    el.innerHTML = `<circle r="7" fill="${c}" opacity=".85" stroke="#14110c" stroke-width="2"/>`;
+    gh.appendChild(el);
+  });
+  $("mapsub").textContent = S.finished ? "Redridge klar" : `${S.route.length} stopp · ~${Math.round(T.min)} min · ${fmt(T.xp)} XP`;
+  // xp
+  $("lvl").textContent = S.lvl;
+  $("xptxt").textContent = `${fmt(S.xp)} / ${fmt(XP_NEED)} XP`;
+  $("xpfill").style.width = (S.xp/XP_NEED*100)+"%";
+  $("xpgain").style.left = (S.xp/XP_NEED*100)+"%";
+  $("xpgain").style.width = (Math.min(T.xp, XP_NEED-S.xp)/XP_NEED*100)+"%";
+  $("xph").textContent = T.min ? fmt(T.xp/T.min*60) : "–";
+  $("eta").textContent = T.untilLvl!==null ? `~${Math.max(1,Math.round(T.untilLvl))} min` : (S.finished?"–":"efter rutten");
+  $("left").textContent = S.route.length;
+  // now
+  const cur = S.route[0];
+  if (!cur) { $("now").innerHTML = `<div class="what">Redridge klar</div><div class="where">Nästa del laddas när du landar i Darkshire.</div>`; }
+  else {
+    const nxt = S.route[1];
+    const why = [];
+    if (cur.t==="do" && S.route.filter(s=>s.t==="do").length>1) why.push("närmast just nu");
+    if (cur.t==="do" && nxt && nxt.t==="do" && dist(cur,nxt)<110) why.push("samma område som nästa");
+    if (cur.t==="hs") why.push(`sparar ${dec(cur.save)} min springtid`);
+    if (cur.t==="accept") why.push("alla på samma ställe");
+    if (cur.t==="turnin" && S.route.length<=2) why.push("ger nästa level");
+    $("now").innerHTML = `<div class="what"><span class="ico ${icoC(cur)}">${cur.ic}</span>${cur.n}</div>
+      <div class="where">${cur.w}</div>
+      <div class="why">${cur.xp?`<span class="chip xp">+${fmt(cur.xp)} XP${cur.t==="do"?" vid inlämning":""}</span>`:""}<span class="chip t" id="trv"></span>${why.map(w=>`<span class="chip g">${w}</span>`).join("")}</div>
+      <div class="prog">${cur.q?`<span>${cur.q.obj}</span>`:"<span>Pågår</span>"}<div class="bar"><i></i></div>${cur.q?'<span id="cnt"></span>':""}</div>
+      <div class="nowfoot"><span class="autoline">Bockas av automatiskt</span>${cur.t==="do"?`<button class="later sm" data-later="${cur.q.id}">Senare</button>`:""}</div>`;
+  }
+  // next list
+  const ol = $("next"); ol.innerHTML = "";
+  S.route.slice(1).forEach((s,i)=>{
+    const prev = S.route[i];
+    const li = document.createElement("li");
+    if (s.t==="do" && prev && prev.t==="do" && dist(prev,s)<110) li.classList.add("grp");
+    li.innerHTML = `<span class="ico ${icoC(s)}">${s.ic}</span><span class="n">${s.n}</span><span class="m">${s.xp?"+"+fmt(s.xp)+" · ":""}${dec(s.travel+s.min)}m</span>${s.t==="do"?`<button class="later sm" data-later="${s.q.id}" aria-label="Spara ${s.n} till senare">Senare</button>`:"<span></span>"}`;
+    ol.appendChild(li);
+  });
+  if (S.route.length<=1) ol.innerHTML = `<li><span></span><span class="n" style="color:var(--muted)">Inget mer i den här delen</span><span></span><span></span></li>`;
+  // skipped
+  const sk = SKIP_FIXED.map(([a,b])=>`<li><s>${a}</s> – ${b}</li>`);
+  S.skipped.forEach(q=>sk.push(`<li><s>${q.n}</s> – behövs inte för nästa level, ${fmt(q.rate)} XP/min</li>`));
+  $("skipsum").textContent = `Hoppas över (${sk.length})`;
+  $("skiplist").innerHTML = sk.join("");
+  // suggestions
+  const c = CLASS[$("cls").value];
+  const sug = [];
+  if (!S.sugLater.has("stocks")) sug.push(`<div class="card dng"><b>The Stockade (dungeon)</b><span>+6 800 XP på ~40 min med 3 quests från Stormwind. Leta grupp om du vill. Går du in märker Stigfinnaren det och visar dungeon-stegen.</span><div class="row"><span></span><button class="later sm" data-sug="stocks">Senare</button></div></div>`);
+  if (c.n && !S.sugLater.has("cls")) sug.push(`<div class="card cls"><b>Klassquest: ${c.n} (lvl ${c.lvl})</b><span>${c.where}, ~${c.min} min. ${c.when}</span><div class="row"><span></span><button class="later sm" data-sug="cls">Senare</button></div></div>`);
+  if (c.none) sug.push(`<span class="empty">${c.none}</span>`);
+  $("sugg").innerHTML = sug.join("") || `<span class="empty">Inga förslag just nu.</span>`;
+  // later list
+  const lat = [];
+  QUESTS.filter(q=>S.later.has(q.id)).forEach(q=>lat.push(`<li><span>${q.n} <small>+${fmt(q.xp)} XP · ${q.w}</small></span><button class="sm" data-back="${q.id}">Gör nu</button></li>`));
+  if (S.sugLater.has("stocks")) lat.push(`<li><span>The Stockade <small>dungeon · +6 800 XP</small></span><button class="sm" data-sugback="stocks">Visa igen</button></li>`);
+  if (S.sugLater.has("cls") && c.n) lat.push(`<li><span>${c.n} <small>klassquest · påminner i stad</small></span><button class="sm" data-sugback="cls">Visa igen</button></li>`);
+  $("laterlist").innerHTML = lat.join("") || `<li class="empty">Tryck Senare på en quest eller dungeon du vill göra med kompisar. Den ligger kvar här tills du vill.</li>`;
+  $("latercount").textContent = lat.length ? lat.length : "";
+  renderLive();
+}
+function icoC(s){ return {accept:"accept",turnin:"turnin",do:"do",fly:"fly",hs:"hs"}[s.t]; }
+
+document.addEventListener("click",e=>{
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.later) saveLater(b.dataset.later);
+  else if (b.dataset.back) bringBack(b.dataset.back);
+  else if (b.dataset.sug) sugLater(b.dataset.sug);
+  else if (b.dataset.sugback) sugBack(b.dataset.sugback);
+});
+$("play").onclick = ()=>{ playing=!playing; $("play").textContent = playing?"Pausa":"Spela"; };
+$("speed").onclick = ()=>{ speedMult = speedMult===1?3:1; $("speed").textContent = `Fart ${speedMult}×`; };
+$("restart").onclick = ()=>{ $("toasts").innerHTML=""; $("status").textContent="● följer dig"; reset(); render(); };
+$("cls").onchange = render;
+reset(); render(); requestAnimationFrame(tick);
+</script>
