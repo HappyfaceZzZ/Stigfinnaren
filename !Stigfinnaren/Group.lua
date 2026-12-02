@@ -79,16 +79,18 @@ function GP.DecodeLog(str)
   return out
 end
 
-function GP.EncodeState(p, pos)
+function GP.EncodeState(p, pos, zone)
   local wx, wy, inst = "", "", ""
   if pos then wx, wy, inst = string.format("%.0f", pos.wx), string.format("%.0f", pos.wy), tostring(pos.inst) end
-  return table.concat({ p.level, p.xp, p.xpMax, wx, wy, inst, SF.version or "?" }, ",")
+  zone = (zone or ""):gsub(",", " ")
+  return table.concat({ p.level, p.xp, p.xpMax, wx, wy, inst, SF.version or "?", zone }, ",")
 end
 
 function GP.DecodeState(str)
   local f = {}
   for v in ((str or "") .. ","):gmatch("([^,]*),") do f[#f + 1] = v end
-  local s = { level = tonumber(f[1]) or 1, xp = tonumber(f[2]) or 0, xpMax = tonumber(f[3]) or 1, version = f[7] }
+  local s = { level = tonumber(f[1]) or 1, xp = tonumber(f[2]) or 0, xpMax = tonumber(f[3]) or 1, version = f[7],
+              zone = (f[8] and f[8] ~= "") and f[8] or nil }
   if tonumber(f[4]) and tonumber(f[5]) then
     s.pos = { wx = tonumber(f[4]), wy = tonumber(f[5]), inst = tonumber(f[6]) or f[6], radius = 0 }
   end
@@ -146,7 +148,7 @@ function GP.OnMessage(sender, text, me)
   local m = member(sender)
   if kind == "S" then
     local s = GP.DecodeState(data)
-    m.level, m.xp, m.xpMax, m.pos, m.version = s.level, s.xp, s.xpMax, s.pos, s.version
+    m.level, m.xp, m.xpMax, m.pos, m.version, m.zone = s.level, s.xp, s.xpMax, s.pos, s.version, s.zone
   elseif kind == "T" then
     m.todo, m.todoList = {}, GP.DecodeSteps(data)
     for _, e in ipairs(m.todoList) do m.todo[e.id] = e.behind and "behind" or "todo" end
@@ -268,7 +270,7 @@ function GP.Annotate(step, view, me, Game)
   local names = view.needers[step] or {}
   local a = { wait = {}, progress = {} }
   if #names == 0 then return a end
-  if #names == #view.names then a.who = "alla"
+  if #names == #view.names then a.who = "all"
   else a.who = table.concat(names, ", ") end
 
   local function logOf(name, id)
@@ -288,7 +290,7 @@ function GP.Annotate(step, view, me, Game)
   if not iNeed then
     -- why not me? e.g. a prerequisite you never did (your own sync's reason)
     for _, q in ipairs(step.quests or {}) do
-      if q.state == "skip" and q.reason and q.reason:find("^kräver först") then a.blocked = q.reason end
+      if q.state == "skip" and q.reason and q.reason:find("^requires first") then a.blocked = q.reason end
     end
   end
   for _, q in ipairs(step.quests or {}) do
@@ -497,6 +499,35 @@ end
 
 function GP.PlanFresh()
   return GP.plan ~= nil and (GP.now() - GP.plan.at) <= GP.PLAN_FRESH
+end
+
+-- Meeting up ----------------------------------------------------------------------
+GP.MEET_SPREAD = 500   -- yards: the group counts as split up beyond this
+GP.MEET_NEAR = 200     -- yards: "already at the next step"
+
+-- Is the group split up, and should *I* head for the shared next step?
+-- me = { pos }, others = { { name, pos } }, target = the now step's point.
+-- Returns nil, or { there = { names at the step }, dist = my yards (nil = other zone) }.
+function GP.Meet(me, others, target, dist)
+  local all = { { name = "me", pos = me.pos } }
+  for _, o in ipairs(others or {}) do all[#all + 1] = o end
+  if #all < 2 then return nil end
+  local split = false
+  for a = 1, #all do
+    for b = a + 1, #all do
+      local d = all[a].pos and all[b].pos and dist(all[a].pos, all[b].pos)
+      if not d or d > GP.MEET_SPREAD then split = true end
+    end
+  end
+  if not split then return nil end
+  local myDist = (me.pos and target) and dist(me.pos, target) or nil
+  if myDist and myDist <= GP.MEET_NEAR then return nil end   -- I'm there: the others come to me
+  local there = {}
+  for _, o in ipairs(others or {}) do
+    local d = (o.pos and target) and dist(o.pos, target)
+    if d and d <= GP.MEET_NEAR then there[#there + 1] = o.name end
+  end
+  return { there = there, dist = myDist }
 end
 
 return GP

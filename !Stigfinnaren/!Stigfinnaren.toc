@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: |cffe3b54aStigfinnaren|r
-## Notes: Smart levelingguide byggd på TUG. Följer dig automatiskt - inga klick.
+## Notes: Smart leveling guide built on TUG. Follows you automatically - no clicks.
 ## Author: Rasmus
 ## Version: 0.1.0
 ## Dependencies: Guidelime
@@ -8,8 +8,8 @@
 ## SavedVariables: StigfinnarenDB
 ## SavedVariablesPerCharacter: StigfinnarenChar
 
-# Mappen heter "!Stigfinnaren" med flit: "!" gör att den laddas före TUG-guiden,
-# så att vi hinner läsa guidetexten när TUG registrerar den hos Guidelime.
+# The folder is named "!Stigfinnaren" on purpose: "!" makes it load before the TUG guide,
+# so we can read the guide text when TUG registers it with Guidelime.
 
 Core.lua
 Capture.lua
@@ -19,10 +19,15 @@ XP.lua
 Locate.lua
 Router.lua
 Speed.lua
+Clock.lua
 Grind.lua
 Sync.lua
 ClassQuests.lua
 Group.lua
 UI.lua
 Map.lua
+Buttons.lua
+Auto.lua
+Options.lua
+MinimapIcon.lua
 Main.lua

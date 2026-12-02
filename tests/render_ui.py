@@ -397,11 +397,11 @@ def page(scenes):
       <div class="cropbox" style="--cw:%(cw)d;--ch:%(ch)d">
         <div class="screen" style="transform:translate(-%(cx)dpx,-%(cy)dpx)">%(world)s%(mm)s%(ui)s</div>
       </div>
-      <figcaption>Fönstret och minikartan, 1:1 i 1280×720</figcaption>
+      <figcaption>The window and the minimap, 1:1 at 1280×720</figcaption>
     </figure>
     <figure class="full">
       <div class="fullbox"><div class="screen scaled">%(world)s%(mm)s%(ui)s</div></div>
-      <figcaption>Hela skärmen: pilen uppe i mitten, randig rutt-XP på spelets XP-bar längst ner</figcaption>
+      <figcaption>Full screen: the arrow at the top center, striped route XP on the game's XP bar at the bottom</figcaption>
     </figure>
   </div>
 </section>""" % {"key": key, "title": html.escape(title), "note": note, "cw": cw, "ch": ch, "cx": cx, "cy": cy,
@@ -409,7 +409,7 @@ def page(scenes):
     return TEMPLATE.replace("{{SCENES}}", "".join(blocks))
 
 
-TEMPLATE = r"""<title>Stigfinnaren i spelet</title>
+TEMPLATE = r"""<title>Stigfinnaren in game</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* Layout: a quiet dark workbench; the rendered game screens are the only loud thing on the page */
@@ -469,17 +469,17 @@ figcaption { color: var(--muted); font-size: 12px; }
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&family=Inter:wght@400;650&display=swap">
 <main>
   <div class="intro">
-    <h1>Så här ser <b>Stigfinnaren</b> ut när koden ritar den</h1>
-    <p>Inte en skiss: addonens egen Lua körs på ett låtsas-WoW och varje ram, text, färg och storlek ritas exakt där koden lägger den. Riktig TUG-guide, karaktär på level 21 i Redridge.</p>
-    <nav class="tabs"><a href="#solo">Solo</a><a href="#fraga">Grupp: frågan</a><a href="#ikapp">Grupp: ikapp, Rasmus</a><a href="#kalle">Grupp: ikapp, Kalle</a></nav>
+    <h1>This is how <b>Stigfinnaren</b> looks when the code draws it</h1>
+    <p>Not a sketch: the addon's own Lua runs on a fake WoW, and every frame, text, color and size is drawn exactly where the code puts it. Real TUG guide, character at level 21 in Redridge.</p>
+    <nav class="tabs"><a href="#solo">Solo</a><a href="#question">Group: the question</a><a href="#catchup">Group: catch-up, Rasmus</a><a href="#kalle">Group: catch-up, Kalle</a></nav>
   </div>
   {{SCENES}}
   <div class="honest">
-    <h2>Det som skiljer från spelet</h2>
+    <h2>What differs from the game</h2>
     <ul>
-      <li>Typsnittet är Arimo i stället för WoW:s Friz Quadrata, så texterna blir lite smalare här.</li>
-      <li>Spelets egna ikoner (frågetecken, utropstecken, svärd, klocka) är ersatta med enkla symboler.</li>
-      <li>Minikartans terräng och bakgrunden är påhittade. Prickarna, numren och den streckade vägen ligger där addonen lägger dem.</li>
+      <li>The font is Arimo instead of WoW's Friz Quadrata, so texts are a bit narrower here.</li>
+      <li>The game's own icons (question mark, exclamation mark, sword, clock) are replaced with simple symbols.</li>
+      <li>The minimap terrain and the background are made up. The dots, numbers and dashed path are where the addon puts them.</li>
     </ul>
   </div>
 </main>
@@ -505,22 +505,22 @@ def main():
     tug = tug_files(args.wow, "Alliance")
     load_names(args.wow)
     if not tug:
-        sys.exit("Hittar inte TUG-guiden under " + args.wow)
+        sys.exit("Cannot find the TUG guide under " + args.wow)
     s = solo(tug)
     solo_cap = capture(s)
     asked, ras_after, kal_after, _ = group(tug)
     scenes = [
         ("solo", "Solo, level 21",
-         "Nu-kortet med piller för avstånd och XP, nästa steg under, klassquesten som förslag. Pilen och den streckade vägen på minikartan pekar mot samma steg.",
+         "The now card with pills for distance and XP, the next steps below, the class quest as a suggestion. The arrow and the dashed path on the minimap point at the same step.",
          solo_cap),
-        ("fraga", "Grupp: Kalle har halkat efter",
-         "Rasmus leder. Kalle ligger nästan två level efter, så båda får frågan om ni ska hjälpa honom ikapp. Inget ändras förrän någon svarar.",
+        ("question", "Group: Kalle has fallen behind",
+         "Rasmus leads. Kalle is almost two levels behind, so both get asked whether to help Kalle catch up. Nothing changes until someone answers.",
          asked),
-        ("ikapp", "Grupp: Rasmus har svarat Ja",
-         "Rutten lägger Kalles steg först. Statusraden säger vem ni hjälper.",
+        ("catchup", "Group: Rasmus answered Yes",
+         "The route puts Kalle's steps first. The status line says who you are helping.",
          ras_after),
-        ("kalle", "Samma läge på Kalles skärm",
-         "Kalle följer gruppens rutt och ser samma nu-steg.",
+        ("kalle", "The same moment on Kalle's screen",
+         "Kalle follows the group route and sees the same now step.",
          kal_after),
     ]
     os.makedirs(os.path.dirname(args.out), exist_ok=True)

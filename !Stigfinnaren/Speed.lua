@@ -1,6 +1,7 @@
 -- Speed: which quests are worth your time.
 -- Every quest you haven't taken yet gets an XP-per-minute value for its whole
--- chain (time = detour + objectives at YOUR pace + talking). Quests far below the
+-- chain (time = detour + objectives at YOUR pace + talking, or the real time
+-- Clock measured for that quest before). Quests far below the
 -- route's normal XP/min are skipped, with the reason shown. Elite quests are
 -- skipped while you're solo. Pure Lua: positions come in through `o.detour`.
 local _, SF = ...
@@ -101,8 +102,14 @@ function SP.Value(id, o)
   for _, q in ipairs(ids) do
     local qxp = SF.XP.QuestXP(q, player.level, Game)
     if not qxp then known = false else xp = xp + qxp end
-    local detour = o.detour and o.detour(q)
-    secs = secs + SP.QuestSecs(q, Game, o.pace, detour, o.speed)
+    -- real minutes from an earlier run (Clock) beat the estimate; they include the running
+    local measured = o.measured and o.measured(q)
+    if measured then
+      secs = secs + measured
+    else
+      local detour = o.detour and o.detour(q)
+      secs = secs + SP.QuestSecs(q, Game, o.pace, detour, o.speed)
+    end
   end
   if not known or xp <= 0 then return nil end
   return xp, secs, ids
@@ -135,8 +142,8 @@ function SP.Evaluate(o)
   for _, id in ipairs(o.candidates or {}) do
     if decided[id] == nil and not Game.IsCompleted(id) and not Game.LogQuest(id) then
       if solo and SP.IsElite(id, Game) then
-        decided[id] = "elite: gör i grupp"
-        for _, c in ipairs(SP.Chain(id, Game, o.inGuide)) do decided[c] = decided[c] or "kedjan är elite" end
+        decided[id] = "elite: do in a group"
+        for _, c in ipairs(SP.Chain(id, Game, o.inGuide)) do decided[c] = decided[c] or "the chain is elite" end
       else
         local xp, secs, ids = SP.Value(id, o)
         if xp then
@@ -157,13 +164,13 @@ function SP.Evaluate(o)
         local mins, xpText = math.floor(v.secs / 60 + 0.5), SF.Num and SF.Num(v.xp) or v.xp
         local why
         if v.back then
-          why = string.format("inte värd att gå tillbaka: %d min för %s XP", mins, xpText)
+          why = string.format("not worth going back: %d min for %s XP", mins, xpText)
         else
-          why = string.format("långsam: %d min för %s XP", mins, xpText)
-          if #v.ids > 1 then why = why .. " (hela kedjan)" end
+          why = string.format("slow: %d min for %s XP", mins, xpText)
+          if #v.ids > 1 then why = why .. " (whole chain)" end
         end
         decided[v.id] = why
-        for k = 2, #v.ids do decided[v.ids[k]] = decided[v.ids[k]] or "kedjan hoppas över" end
+        for k = 2, #v.ids do decided[v.ids[k]] = decided[v.ids[k]] or "chain is skipped" end
       else
         decided[v.id] = false
       end

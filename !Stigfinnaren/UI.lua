@@ -1,6 +1,6 @@
 -- UI: the Stigfinnaren window. Same look as the mockup:
--- title bar, level + XP, "Nu" card, "Sen" list, class quest suggestions, and a
--- footer with Hoppas över / Kvar i loggen / Senare. Plus a one-line compact mode.
+-- title bar, level + XP, "Now" card, "Next" list, class quest suggestions, and a
+-- footer with Skipped / Still in log / Later. Plus a one-line compact mode.
 local _, SF = ...
 local UI = {}
 SF.UI = UI
@@ -71,7 +71,7 @@ local function laterButton(parent, label)
   local b = panel(parent, { 0.16, 0.12, 0.20 }, { 0.36, 0.25, 0.53 }, "Button")
   b.label = text(b, 10, C.later)
   b.label:SetPoint("CENTER")
-  b.label:SetText(label or "Senare")
+  b.label:SetText(label or "Later")
   b:SetSize(b.label:GetStringWidth() + 12, 16)
   b:SetScript("OnEnter", function(self) self:SetBackdropColor(0.22, 0.16, 0.27, 1) end)
   b:SetScript("OnLeave", function(self) self:SetBackdropColor(0.16, 0.12, 0.20, 1) end)
@@ -194,7 +194,7 @@ function UI.Create()
   min:SetScript("OnClick", function() UI.SetCompact(true) end)
   min:SetScript("OnEnter", function(self)
     self.t:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine("Visa som en rad"); GameTooltip:Show()
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine("Show as one line"); GameTooltip:Show()
   end)
   min:SetScript("OnLeave", function(self) self.t:SetTextColor(C.muted[1], C.muted[2], C.muted[3]); GameTooltip:Hide() end)
 
@@ -216,7 +216,7 @@ function UI.Create()
   UI.xpBar:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:AddLine("XP")
-    GameTooltip:AddLine("Lila: din XP. Randigt: XP från stegen som visas.", 1, 1, 1, true)
+    GameTooltip:AddLine("Purple: your XP. Striped: XP from the steps shown.", 1, 1, 1, true)
     GameTooltip:Show()
   end)
   UI.xpBar:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -227,7 +227,7 @@ function UI.Create()
   UI.projected:SetHeight(8)
   UI.stats = {}
   local sw = (W - 2 * PAD - 8) / 3
-  for i, label in ipairs({ "XP / timme", "Nästa level", "Steg kvar" }) do
+  for i, label in ipairs({ "XP / hour", "Next level", "Steps left" }) do
     local s = panel(lv, { 0.14, 0.13, 0.11 }, C.line)
     s:SetSize(sw, 26)
     s:SetPoint("TOPLEFT", PAD + (i - 1) * (sw + 4), -34)
@@ -240,7 +240,7 @@ function UI.Create()
   local gs = CreateFrame("Frame", nil, f)
   UI.secGroup = gs
   separator(gs)
-  local gl = sectionLabel(gs, "Grupp"); gl:SetPoint("TOPLEFT", PAD, -7)
+  local gl = sectionLabel(gs, "Group"); gl:SetPoint("TOPLEFT", PAD, -7)
   UI.memberRows = {}
   for i = 1, 4 do
     local r = CreateFrame("Frame", nil, gs)
@@ -253,11 +253,11 @@ function UI.Create()
   end
   gs:Hide()
 
-  -- "Nu" section
+  -- "Now" section
   local now = CreateFrame("Frame", nil, f)
   UI.secNow = now
   separator(now)
-  local nl = sectionLabel(now, "Nu"); nl:SetPoint("TOPLEFT", PAD, -7)
+  local nl = sectionLabel(now, "Now"); nl:SetPoint("TOPLEFT", PAD, -7)
   local card = panel(now, { 0.14, 0.13, 0.11 }, C.border)
   UI.card = card
   card:SetPoint("TOPLEFT", PAD, -20); card:SetPoint("TOPRIGHT", -PAD, -20)
@@ -278,15 +278,17 @@ function UI.Create()
   card.objLabel = text(card, 10, C.muted)
   card.objBar = statusBar(card, C.good, 5)
   card.objCount = text(card, 10, C.text, "NumberFontNormalSmall"); card.objCount:SetJustifyH("RIGHT")
-  card.auto = text(card, 10, C.good); card.auto:SetText("Bockas av automatiskt")
+  card.auto = text(card, 10, C.good); card.auto:SetText("Checked off automatically")
+  -- gold glow when a step is done (UI.Flash)
+  card.flash = solid(card, "OVERLAY", C.gold, 0.35); card.flash:SetAllPoints(); card.flash:Hide()
   card.later = laterButton(card)
   card.later:SetScript("OnClick", function() if UI.onLater and UI.nowStep then UI.onLater(UI.nowStep) end end)
 
-  -- "Sen" section
+  -- "Next" section
   local nx = CreateFrame("Frame", nil, f)
   UI.secNext = nx
   separator(nx)
-  local sl = sectionLabel(nx, "Sen"); sl:SetPoint("TOPLEFT", PAD, -7)
+  local sl = sectionLabel(nx, "Next"); sl:SetPoint("TOPLEFT", PAD, -7)
   UI.rows = {}
   for i = 1, 6 do
     local r = CreateFrame("Button", nil, nx)
@@ -316,7 +318,7 @@ function UI.Create()
   local sg = CreateFrame("Frame", nil, f)
   UI.secSugg = sg
   separator(sg)
-  local sgl = sectionLabel(sg, "Förslag"); sgl:SetPoint("TOPLEFT", PAD, -7)
+  local sgl = sectionLabel(sg, "Suggestions"); sgl:SetPoint("TOPLEFT", PAD, -7)
   UI.suggCards = {}
   for i = 1, 2 do
     local c = panel(sg, { 0.16, 0.13, 0.08 }, { 0.48, 0.31, 0.13 })
@@ -327,9 +329,9 @@ function UI.Create()
     c.body:SetWordWrap(true); c.body:SetJustifyV("TOP"); c.body:SetMaxLines(3)
     c.later = laterButton(c); c.later:SetPoint("BOTTOMRIGHT", -6, 5)
     c.later:SetScript("OnClick", function() if UI.onDismiss and c.id then UI.onDismiss(c.id) end end)
-    c.no = laterButton(c, "Nej"); c.no:SetPoint("BOTTOMRIGHT", -6, 5)
+    c.no = laterButton(c, "No"); c.no:SetPoint("BOTTOMRIGHT", -6, 5)
     c.no:SetScript("OnClick", function() if UI.onAnswer and c.id then UI.onAnswer(c.id, false) end end)
-    c.yes = laterButton(c, "Ja"); c.yes:SetPoint("RIGHT", c.no, "LEFT", -4, 0)
+    c.yes = laterButton(c, "Yes"); c.yes:SetPoint("RIGHT", c.no, "LEFT", -4, 0)
     c.yes:SetScript("OnClick", function() if UI.onAnswer and c.id then UI.onAnswer(c.id, true) end end)
     UI.suggCards[i] = c
   end
@@ -358,7 +360,7 @@ function UI.Create()
     r:SetHeight(18)
     r.right = text(r, 10, C.muted); r.right:SetPoint("RIGHT", -2, 0); r.right:SetJustifyH("RIGHT")
     r.left = text(r, 11, C.text); r.left:SetPoint("LEFT", 2, 0); r.left:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
-    r.btn = laterButton(r, "Gör nu"); r.btn:SetPoint("RIGHT", -2, 0)
+    r.btn = laterButton(r, "Do now"); r.btn:SetPoint("RIGHT", -2, 0)
     r.btn:SetScript("OnClick", function() if UI.onBringBack and r.questId then UI.onBringBack(r.questId) end end)
     UI.drawerRows[i] = r
   end
@@ -383,7 +385,7 @@ function UI.Create()
   cp:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:AddLine("Stigfinnaren")
-    GameTooltip:AddLine("Klicka för att visa hela fönstret.", 1, 1, 1)
+    GameTooltip:AddLine("Click to show the full window.", 1, 1, 1)
     GameTooltip:Show()
   end)
   cp:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -403,6 +405,21 @@ function UI.Toggle()
   StigfinnarenDB.hidden = not StigfinnarenDB.hidden
   UI.SetCompact(StigfinnarenDB.compact)
   if SF.Map then SF.Map.Refresh() end
+end
+
+-- A short gold glow over the now card when a step gets done.
+local flashTicker
+function UI.Flash()
+  local f = UI.card and UI.card.flash
+  if not f then return end
+  if flashTicker then flashTicker:Cancel() end
+  local n, steps = 0, 12
+  f:SetAlpha(1); f:Show()
+  flashTicker = C_Timer.NewTicker(0.05, function()
+    n = n + 1
+    f:SetAlpha(1 - n / steps)
+    if n >= steps then f:Hide(); flashTicker:Cancel(); flashTicker = nil end
+  end, steps)
 end
 
 function UI.Tooltip(owner, step)
@@ -459,14 +476,14 @@ function UI.Render()
   local p = r.player
   local info = x.info or {}
 
-  UI.status:SetText(UI.statusText or "följer dig")
+  UI.status:SetText(UI.statusText or "following you")
 
   -- level + xp
   local lvl = "Level " .. SF.Colorize(tostring(p.level), C.text)
   if x.ahead and math.abs(x.ahead) >= 0.2 then
     local s = string.format("%.1f", math.abs(x.ahead)):gsub("%.", ",")
-    lvl = lvl .. "   " .. (x.ahead > 0 and SF.Colorize(s .. " level före TUG", C.good)
-                                       or SF.Colorize(s .. " level efter TUG", C.warn))
+    lvl = lvl .. "   " .. (x.ahead > 0 and SF.Colorize(s .. " levels ahead of TUG", C.good)
+                                       or SF.Colorize(s .. " levels behind TUG", C.warn))
   end
   UI.lvl:SetText(lvl)
   UI.xpText:SetText(SF.Num(p.xp) .. " / " .. SF.Num(p.xpMax))
@@ -490,11 +507,11 @@ function UI.Render()
       local m = members[i]
       if m then
         local name = SF.Colorize(m.name, C.text) .. SF.Colorize("  lvl " .. (m.level or "?"), C.muted)
-        if m.planner then name = name .. SF.Colorize("  leder", C.gold) end
-        if m.catchup then name = name .. SF.Colorize("  ikapp", C.good) end
+        if m.planner then name = name .. SF.Colorize("  leads", C.gold) end
+        if m.catchup then name = name .. SF.Colorize("  catching up", C.good) end
         row.left:SetText(name)
         local far = m.dist and m.dist > 100
-        row.right:SetText(m.dist and (SF.Num(m.dist) .. " yd") or "annan zon")
+        row.right:SetText(m.dist and (SF.Num(m.dist) .. " yd") or m.zone or "other zone")
         local c = (m.dist == nil or far) and C.warn or C.muted
         row.right:SetTextColor(c[1], c[2], c[3])
         row.bar:SetValue(m.frac or 0)
@@ -522,8 +539,8 @@ function UI.Render()
     card.where:SetText(step.guide.name)
   else
     card.icon:SetTexture(ICONS.text)
-    card.title:SetText(UI.emptyTitle or "Allt klart!")
-    card.where:SetText(UI.emptyText or "Inga steg kvar i guiden.")
+    card.title:SetText(UI.emptyTitle or "All done!")
+    card.where:SetText(UI.emptyText or "No steps left in the guide.")
   end
   y = y - 15
 
@@ -541,42 +558,46 @@ function UI.Render()
   if step then
     local xp = inf and xpText(inf.value or inf.xp, inf.xpExact)
     if xp then
-      local tail = (step.kind == "turnin") and " XP" or " XP vid inlämning"
+      local tail = (step.kind == "turnin") and " XP" or " XP on turn-in"
       chips[#chips + 1] = { xp .. tail, { 0.80, 0.71, 1 } }
     elseif inf and inf.killXP then
-      chips[#chips + 1] = { "~" .. SF.Num(inf.killXP) .. " XP för kills", { 0.80, 0.71, 1 } }
+      chips[#chips + 1] = { "~" .. SF.Num(inf.killXP) .. " XP from kills", { 0.80, 0.71, 1 } }
     end
     if inf and inf.dist then
-      chips[#chips + 1] = { inf.dist < 15 and "på plats" or (SF.Num(inf.dist) .. " yd bort"), C.info }
+      chips[#chips + 1] = { inf.dist < 15 and "here" or (SF.Num(inf.dist) .. " yd away"), C.info }
     elseif inLog(step) and step.kind ~= "accept" then
-      chips[#chips + 1] = { "i loggen", C.info }
+      chips[#chips + 1] = { "in log", C.info }
     end
     local g = inf and inf.grind
     if g then
-      chips[#chips + 1] = { string.format("~%d kills, %d XP st, ca %d min", g.kills, g.perKill, math.ceil(g.secs / 60)), { 0.80, 0.71, 1 } }
+      chips[#chips + 1] = { string.format("~%d kills, %d XP each, about %d min", g.kills, g.perKill, math.ceil(g.secs / 60)), { 0.80, 0.71, 1 } }
     end
     local grp = inf and inf.group
     if grp then
-      if grp.who and grp.who ~= "alla" then chips[#chips + 1] = { "för " .. grp.who, C.later } end
-      if grp.catchup then chips[#chips + 1] = { "hjälper " .. grp.catchup .. " ikapp", C.good } end
+      if grp.who and grp.who ~= "all" then chips[#chips + 1] = { "for " .. grp.who, C.later } end
+      if grp.catchup then chips[#chips + 1] = { "helping " .. grp.catchup .. " catch up", C.good } end
       if grp.share then
-        chips[#chips + 1] = { "Dela med " .. table.concat(grp.share.names, ", ") .. " (klicka)", C.gold }
+        chips[#chips + 1] = { "Share with " .. table.concat(grp.share.names, ", ") .. " (click)", C.gold }
         UI.nowShare = grp.share.id
       end
-      if grp.getFrom then chips[#chips + 1] = { "be " .. grp.getFrom .. " dela den", C.gold } end
-      if grp.blocked then chips[#chips + 1] = { "du: " .. grp.blocked, C.muted } end
-      if #grp.wait > 0 then chips[#chips + 1] = { "Vänta på " .. table.concat(grp.wait, ", "), C.warn } end
+      if grp.getFrom then chips[#chips + 1] = { "ask " .. grp.getFrom .. " to share", C.gold } end
+      if grp.blocked then chips[#chips + 1] = { "you: " .. grp.blocked, C.muted } end
+      if #grp.wait > 0 then chips[#chips + 1] = { "Wait for " .. table.concat(grp.wait, ", "), C.warn } end
       if #grp.progress > 0 then chips[#chips + 1] = { table.concat(grp.progress, ", "), C.info } end
     end
     for _, reason in ipairs(inf and inf.reasons or {}) do chips[#chips + 1] = { reason, C.good } end
     for _, q in ipairs(step.todoQuests or {}) do
-      if q.unlocks then chips[#chips + 1] = { "låser upp " .. q.unlocks, C.good } end
+      if q.unlocks then chips[#chips + 1] = { "unlocks " .. q.unlocks, C.good } end
       if q.minLevel and q.minLevel > ((UI.result and UI.result.player and UI.result.player.level) or 0) then
-        chips[#chips + 1] = { "från level " .. q.minLevel, C.warn }
+        chips[#chips + 1] = { "from level " .. q.minLevel, C.warn }
       end
     end
-    if SF.Sync.PASSIVE[step.kind] then chips[#chips + 1] = { "klar när nästa quest är klar", C.muted } end
-    if step.behind then chips[#chips + 1] = { "kvar från tidigare del", C.warn } end
+    if SF.Sync.PASSIVE[step.kind] then chips[#chips + 1] = { "done when the next quest is done", C.muted } end
+    if step.behind then chips[#chips + 1] = { "left from an earlier part", C.warn } end
+    local A = SF.Auto
+    if A and A.free and A.free <= A.BAG_WARN then
+      chips[#chips + 1] = { string.format("bags: %d free", A.free), C.warn }
+    end
   end
   local used = layoutChips(card, card.chipPool, chips, 8, y, W - 2 * PAD - 16)
   if used > 0 then y = y - used - 1 end
@@ -620,7 +641,7 @@ function UI.Render()
       row.meta:SetText(rowMeta(s, si))
       local grouped = false
       for _, reason in ipairs((i == 1 and inf or info[r.upcoming[i - 1]] or {}).reasons or {}) do
-        if reason == "samma område som nästa" then grouped = true end
+        if reason == "same area as next" then grouped = true end
       end
       row.grp:SetShown(grouped)
       row:Show()
@@ -659,7 +680,7 @@ function UI.Render()
 
   -- footer
   local counts = { skipped = #r.skipped, behind = #r.behind, later = #(UI.laterList or {}) }
-  local labels = { skipped = "Hoppas över", behind = "Kvar i loggen", later = "Senare" }
+  local labels = { skipped = "Skipped", behind = "Still in log", later = "Later" }
   local xPos = PAD
   for _, b in ipairs(UI.footBtns) do
     b.t:SetText(labels[b.key] .. " (" .. counts[b.key] .. ")")
@@ -679,7 +700,7 @@ function UI.Render()
     for _, s in ipairs(r.behind) do items[#items + 1] = { G.QuestName(s.quest.id, s.quest.name), s.step.guide.name:match("^[%d%-]+%s*(.*)$") or "" } end
   elseif UI.drawer == "later" then
     for _, l in ipairs(UI.laterList or {}) do items[#items + 1] = { l.name, nil, l.id } end
-    if #items == 0 then items[1] = { SF.Colorize("Tryck Senare på en quest du vill göra med kompisar.", C.muted) } end
+    if #items == 0 then items[1] = { SF.Colorize("Press Later on a quest you want to do with friends.", C.muted) } end
   end
   local dy = -26
   for i, row in ipairs(UI.drawerRows) do
@@ -699,7 +720,7 @@ function UI.Render()
     end
   end
   if #items > #UI.drawerRows then
-    UI.drawerMore:SetText("+ " .. (#items - #UI.drawerRows) .. " till")
+    UI.drawerMore:SetText("+ " .. (#items - #UI.drawerRows) .. " more")
     UI.drawerMore:ClearAllPoints(); UI.drawerMore:SetPoint("TOPLEFT", PAD, dy)
     UI.drawerMore:Show()
     dy = dy - 16
@@ -723,7 +744,7 @@ function UI.Render()
   -- compact line
   local cp = UI.compact
   cp.icon:SetTexture(step and (ICONS[step.kind] or ICONS.text) or ICONS.text)
-  cp.name:SetText(step and SF.Sync.Label(step, G) or (UI.emptyTitle or "Allt klart!"))
+  cp.name:SetText(step and SF.Sync.Label(step, G) or (UI.emptyTitle or "All done!"))
   local meta = ""
   if o then meta = (o.have or 0) .. "/" .. (o.need or 1)
   elseif inf and inf.dist and inf.dist >= 15 then meta = SF.Num(inf.dist) .. " yd"

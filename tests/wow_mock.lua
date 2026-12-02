@@ -485,3 +485,105 @@ Guidelime = { registerGuide = function() end, toggleMainFrame = function() Guide
 SlashCmdList = {}
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 bit = nil
+
+-- Speed / QoL APIs (Auto.lua, Buttons.lua, Clock) ----------------------------------
+function Methods:SetAttribute(k, v) self._attr = self._attr or {}; self._attr[k] = v end
+function Methods:GetAttribute(k) return self._attr and self._attr[k] end
+ITEMS = {}            -- item id -> count in bags
+ITEMINFO = {}         -- link or id -> { name, ilvl, equipLoc, sell }
+USABLE = {}           -- item id -> spell name (has a "Use:" effect)
+function GetItemCount(id) return ITEMS[id] or 0 end
+function GetItemInfo(x)
+  local i = ITEMINFO[x]
+  if not i then return nil end
+  return i.name, x, 2, i.ilvl, 1, "Armor", "Mail", 1, i.equipLoc or "", 134400, i.sell or 0
+end
+function GetItemSpell(id) return USABLE[id] end
+function GetItemIcon() return 134400 end
+SHIFT = false
+function IsShiftKeyDown() return SHIFT end
+function GetBindingKey() return nil end
+function UnitIsAFK() return false end
+SOUNDS = {}
+function PlaySound(id) SOUNDS[#SOUNDS + 1] = id end
+SOUNDKIT = { IG_QUEST_LIST_COMPLETE = 878 }
+-- the quest frame: DIALOG = { id, title, completable, choices = { {name, usable, link} } }
+DIALOG = {}
+DID = {}              -- what the addon clicked: { 'accept', id } ...
+function GetQuestID() return DIALOG.id or 0 end
+function GetTitleText() return DIALOG.title or "" end
+function AcceptQuest() DID[#DID + 1] = 'accept:' .. tostring(DIALOG.id) end
+function IsQuestCompletable() return DIALOG.completable end
+function CompleteQuest() DID[#DID + 1] = 'complete:' .. tostring(DIALOG.id) end
+function GetNumQuestChoices() return #(DIALOG.choices or {}) end
+function GetQuestItemInfo(kind, i) local c = DIALOG.choices[i]; return c.name, 134400, 1, 2, c.usable end
+function GetQuestItemLink(kind, i) return DIALOG.choices[i].link end
+function GetQuestReward(i) DID[#DID + 1] = 'reward:' .. tostring(i) end
+function GetInventoryItemLink(unit, slot) return EQUIPPED and EQUIPPED[slot] end
+GOSSIP = { active = {}, available = {} }
+C_GossipInfo = {
+  GetActiveQuests = function() return GOSSIP.active end,
+  GetAvailableQuests = function() return GOSSIP.available end,
+  SelectActiveQuest = function(id) DID[#DID + 1] = 'gossip-active:' .. id end,
+  SelectAvailableQuest = function(id) DID[#DID + 1] = 'gossip-available:' .. id end,
+}
+TAXI = {}             -- { {name, type} }
+function NumTaxiNodes() return #TAXI end
+function TaxiNodeName(i) return TAXI[i][1] end
+function TaxiNodeGetType(i) return TAXI[i][2] end
+function TakeTaxiNode(i) DID[#DID + 1] = 'taxi:' .. TAXI[i][1] end
+BAGS = { [0] = {} }   -- bag -> slot -> { quality, link, count, noValue }
+BAGSIZE = 16
+C_Container = {
+  GetContainerNumSlots = function(bag) return BAGS[bag] and BAGSIZE or 0 end,
+  GetContainerNumFreeSlots = function(bag)
+    if not BAGS[bag] then return 0, 0 end
+    local used = 0
+    for _ in pairs(BAGS[bag]) do used = used + 1 end
+    return BAGSIZE - used, 0
+  end,
+  GetContainerItemInfo = function(bag, slot)
+    local i = BAGS[bag] and BAGS[bag][slot]
+    if not i then return nil end
+    return { quality = i[1], hyperlink = i[2], stackCount = i[3] or 1, hasNoValue = i[4] }
+  end,
+  UseContainerItem = function(bag, slot) DID[#DID + 1] = 'sell:' .. BAGS[bag][slot][2]; BAGS[bag][slot] = nil end,
+  GetItemCooldown = function(id) if id == 6948 and HEARTH_CD > 0 then return NOW - 10, HEARTH_CD + 10, 1 end return 0, 0, 1 end,
+}
+REPAIR = 0
+MONEY = 100000
+function CanMerchantRepair() return true end
+function GetRepairAllCost() return REPAIR, REPAIR > 0 end
+function RepairAllItems() DID[#DID + 1] = 'repair:' .. REPAIR; REPAIR = 0 end
+function GetMoney() return MONEY end
+
+-- Options page and minimap icon -------------------------------------------------------
+function Methods:SetChecked(v) self._checked = v and true or false end
+function Methods:GetChecked() return self._checked end
+function Methods:Click(button) local fn = self._scripts.OnClick; if fn then fn(self, button or "LeftButton") end end
+Minimap = CreateFrame("Frame", "Minimap", UIParent)
+function GetCursorPosition() return 0, 0 end
+SETTINGS = { categories = {}, opened = nil }
+Settings = {
+  RegisterCanvasLayoutCategory = function(frame, name)
+    local c = { frame = frame, name = name, ID = name }
+    function c:GetID() return self.ID end
+    return c
+  end,
+  RegisterAddOnCategory = function(c) table.insert(SETTINGS.categories, c) end,
+  OpenToCategory = function(id) SETTINGS.opened = id end,
+}
+-- LibDataBroker / LibDBIcon (set NO_DBI = true before loading to test the own button)
+DBICON = { registered = {}, shown = {} }
+local LDB = { NewDataObject = function(self, name, obj) obj.name = name; return obj end }
+local DBI = {
+  Register = function(self, name, obj, db) DBICON.registered[name] = obj; DBICON.db = db; DBICON.shown[name] = not db.hide end,
+  Show = function(self, name) DBICON.shown[name] = true end,
+  Hide = function(self, name) DBICON.shown[name] = false end,
+}
+local baseLibStub = LibStub
+function LibStub(name, silent)
+  if not NO_DBI and name == "LibDataBroker-1.1" then return LDB end
+  if not NO_DBI and name == "LibDBIcon-1.0" then return DBI end
+  return baseLibStub(name, silent)
+end

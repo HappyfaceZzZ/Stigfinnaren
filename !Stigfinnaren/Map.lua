@@ -92,7 +92,7 @@ function M.UpdateArrow()
   local left = math.max(0, dist - (t.point.radius or 0))
   if left <= 12 then
     f.tex:Hide(); f.here:Show()
-    f.dist:SetText((t.point.radius or 0) > 0 and "i området" or "framme")
+    f.dist:SetText((t.point.radius or 0) > 0 and "in the area" or "arrived")
   else
     f.here:Hide(); f.tex:Show()
     f.tex:SetRotation(angle)
@@ -118,7 +118,7 @@ local function makePin(size, list)
     if not self.label then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(self.label)
-    GameTooltip:AddLine("Stigfinnaren, steg " .. (self.n or ""), C.muted[1], C.muted[2], C.muted[3])
+    GameTooltip:AddLine("Stigfinnaren, step " .. (self.n or ""), C.muted[1], C.muted[2], C.muted[3])
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)

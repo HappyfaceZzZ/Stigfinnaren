@@ -105,13 +105,16 @@ local function parseLine(line, guide)
       end
     elseif code == "XP" then
       step.xp = tonumber(rest:match("^%s*([%d%.]+)"))
+    elseif code == "TAR" then
+      local id = tonumber(rest:match("^%s*(%d+)"))
+      if id then step.targets = step.targets or {}; step.targets[#step.targets + 1] = id end
     elseif code == "O" then
       step.optional = true
     elseif code == "OC" then
       step.optional = true
       step.withNext = true
     end
-    -- other tags (TAR, SK, SP, T, V, R, L, C) are ignored for now
+    -- other tags (SK, SP, T, V, R, L, C) are ignored for now
   end
 
   step.plain = cleanPlain(table.concat(plain, " "))

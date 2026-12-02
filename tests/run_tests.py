@@ -22,7 +22,7 @@ failures = []
 
 
 def check(cond, msg):
-    print(("  ok    " if cond else "  FEL   ") + msg)
+    print(("  ok    " if cond else "  FAIL  ") + msg)
     if not cond:
         failures.append(msg)
 
@@ -179,12 +179,12 @@ LEVEL21 = """
 
 def smoke_test(tug):
     """Load the whole addon (toc order) on a fake WoW API, log in, and use it."""
-    print("\n12) Hela addonen på ett låtsas-WoW (inloggning, fönster, rutt, pil, /sf)")
+    print("\n12) Whole addon on a fake WoW (login, window, route, arrow, /sf)")
     files = toc_files()
-    check(all(os.path.exists(os.path.join(ADDON, f)) for f in files), "alla %d filer i .toc finns" % len(files))
+    check(all(os.path.exists(os.path.join(ADDON, f)) for f in files), "all %d files in the .toc exist" % len(files))
     lua = make_player(tug)
     g = lua.globals()
-    check(len(g.ADDON_NS.raw) > 30, "TUG-texterna fångas när TUG registrerar dem (%d)" % len(g.ADDON_NS.raw))
+    check(len(g.ADDON_NS.raw) > 30, "TUG texts are captured when TUG registers them (%d)" % len(g.ADDON_NS.raw))
 
     lua.execute(LEVEL21 + """
       -- a quest in the log with a kill objective
@@ -193,18 +193,18 @@ def smoke_test(tug):
       SF.Refresh()
       RunTimers()
     """)
-    errors = [m for m in g.PRINTED.values() if "Fel i" in m]
-    check(not errors, "inga fel i chatten" + ("" if not errors else ": " + errors[0]))
+    errors = [m for m in g.PRINTED.values() if "Error in" in m]
+    check(not errors, "no errors in chat" + ("" if not errors else ": " + errors[0]))
     ui = g.ADDON_NS.UI
-    check(len(g.ADDON_NS.guides) > 30, "guiderna tolkas vid inloggning (%d)" % len(g.ADDON_NS.guides))
-    check(ui.frame is not None and ui.frame._shown, "fönstret visas")
+    check(len(g.ADDON_NS.guides) > 30, "guides are parsed at login (%d)" % len(g.ADDON_NS.guides))
+    check(ui.frame is not None and ui.frame._shown, "the window is shown")
     title = ui.card.title._text
-    check(title not in ("", None, "Allt klart!"), "nu-kortet har ett steg: " + str(title))
+    check(title not in ("", None, "All done!"), "the now card has a step: " + str(title))
     rows = sum(1 for r in ui.rows.values() if r._shown)
-    check(rows > 0, "\"Sen\" visar %d steg" % rows)
-    check(ui.frame._h > 150, "fönstret får en höjd (%d px)" % ui.frame._h)
-    check(any("Synkat med din karaktär" in m for m in g.PRINTED.values()), "en sammanfattning i chatten vid inloggning")
-    check(g.GuidelimeDataChar.mainFrameShowing is False, "Guidelimes eget fönster döljs")
+    check(rows > 0, "\"Next\" shows %d steps" % rows)
+    check(ui.frame._h > 150, "the window gets a height (%d px)" % ui.frame._h)
+    check(any("Synced with your character" in m for m in g.PRINTED.values()), "a summary in chat at login")
+    check(g.GuidelimeDataChar.mainFrameShowing is False, "Guidelime's own window is hidden")
 
     lua.execute("""
       ARROW = SF.Map.arrow
@@ -214,20 +214,20 @@ def smoke_test(tug):
       SUGG = SF.UI.suggCards[1]
     """)
     check(g.HAS_TARGET and g.ARROW._shown and g.ARROW.tex._rot is not False,
-          "pilen pekar mot nu-steget (%s, %s)" % (g.ARROW.name._text, g.ARROW.dist._text))
-    check(g.PINS.mini > 0 and g.PINS.world > 0, "prickar på minikartan (%d) och världskartan (%d)" % (g.PINS.mini, g.PINS.world))
-    check(g.PINS.dots > 3, "streckad väg på minikartan (%d prickar)" % g.PINS.dots)
-    check(lua.eval("SF.UI.mainProj ~= nil and SF.UI.mainProj._shown"), "randig rutt-XP på spelets egen XP-bar")
+          "the arrow points at the now step (%s, %s)" % (g.ARROW.name._text, g.ARROW.dist._text))
+    check(g.PINS.mini > 0 and g.PINS.world > 0, "dots on the minimap (%d) and world map (%d)" % (g.PINS.mini, g.PINS.world))
+    check(g.PINS.dots > 3, "dashed path on the minimap (%d dots)" % g.PINS.dots)
+    check(lua.eval("SF.UI.mainProj ~= nil and SF.UI.mainProj._shown"), "striped route XP on the game's own XP bar")
     chip_n = lua.eval("(function() local n = 0 for _, c in ipairs(SF.UI.card.chipPool) do if c._shown then n = n + 1 end end return n end)()")
-    check(chip_n >= 2, "nu-kortet har %d chips som piller" % chip_n)
+    check(chip_n >= 2, "the now card has %d chips as pills" % chip_n)
     chips = "   ".join(c.text._text for c in ui.card.chipPool.values() if c._shown)
-    print("        nu-kortet: " + re.sub(r"\|c\w{8}|\|r", "", chips))
-    check(" yd bort" in chips or "på plats" in chips, "nu-kortet visar avståndet")
-    check("XP" in chips, "nu-kortet visar XP")
-    check(ui.stats[1].value._text not in ("", "-"), "XP / timme har en uppskattning från rutten (%s)" % ui.stats[1].value._text)
-    check(g.SUGG._shown and "Warrior Training" in g.SUGG.title._text, "klassquest föreslås: " + str(g.SUGG.title._text))
+    print("        now card: " + re.sub(r"\|c\w{8}|\|r", "", chips))
+    check(" yd away" in chips or "here" in chips, "the now card shows the distance")
+    check("XP" in chips, "the now card shows XP")
+    check(ui.stats[1].value._text not in ("", "-"), "XP / hour has an estimate from the route (%s)" % ui.stats[1].value._text)
+    check(g.SUGG._shown and "Warrior Training" in g.SUGG.title._text, "class quest is suggested: " + str(g.SUGG.title._text))
     lua.execute("SF.UI.onDismiss(SUGG.id)")
-    check(not g.SUGG._shown, "Senare på klassquesten döljer den")
+    check(not g.SUGG._shown, "Later on the class quest hides it")
 
     lua.execute("""
       PLAYER.x = 0.10; PLAYER.y = 0.10
@@ -239,7 +239,7 @@ def smoke_test(tug):
       SF.UI.SetCompact(false)
       for _, key in ipairs({'skipped', 'behind', 'later'}) do SF.UI.drawer = key; SF.UI.Render() end
       SF.UI.drawer = nil
-      -- Senare on the current step, then bring it back
+      -- Later on the current step, then bring it back
       local cur = SF.result.current
       LATER_KEY = cur and cur.key
       if cur then SF.UI.onLater(cur) end
@@ -247,16 +247,16 @@ def smoke_test(tug):
       AFTER_LATER = SF.result.current and SF.result.current.key
       for id in pairs(StigfinnarenChar.later) do SF.UI.onBringBack(id) end
       RunTimers()
-      for _, cmd in ipairs({'', '', 'rad', 'rad', 'pil', 'pil', 'karta', 'karta', 'reset', 'guidelime', 'guidelime', 'klass', 'hjälp'}) do
+      for _, cmd in ipairs({'', '', 'compact', 'compact', 'arrow', 'arrow', 'map', 'map', 'reset', 'guidelime', 'guidelime', 'class', 'pace', 'group', 'help'}) do
         SlashCmdList.STIGFINNAREN(cmd)
       end
       RunTimers()
     """)
-    errors = [m for m in g.PRINTED.values() if "Fel i" in m]
-    check(not errors, "flytta, få XP, levla, en-rad-läge, lådor, Senare och alla /sf-kommandon utan fel" + ("" if not errors else ": " + errors[0]))
-    check(g.COMPACT_TEXT not in ("", None), "en-rad-läget visar steget: " + str(g.COMPACT_TEXT))
-    check(g.LATER_KEY is None or g.AFTER_LATER != g.LATER_KEY, "Senare byter nu-steg direkt")
-    check(ui.frame._shown, "fönstret visas igen efter /sf två gånger")
+    errors = [m for m in g.PRINTED.values() if "Error in" in m]
+    check(not errors, "move, gain XP, level up, compact mode, drawers, Later and all /sf commands without errors" + ("" if not errors else ": " + errors[0]))
+    check(g.COMPACT_TEXT not in ("", None), "compact mode shows the step: " + str(g.COMPACT_TEXT))
+    check(g.LATER_KEY is None or g.AFTER_LATER != g.LATER_KEY, "Later changes the now step at once")
+    check(ui.frame._shown, "the window is shown again after /sf twice")
 
     lua.execute("""
       PLAYER.x = 0.42; PLAYER.y = 0.65
@@ -269,13 +269,13 @@ def smoke_test(tug):
       HLABEL = SF.Sync.Label({ kind = 'hearth', quests = {} }, SF.Game)
     """)
     best = g.GBEST
-    check(lua.eval("SF.Grind.byLevel ~= nil"), "mobs indexeras per level i bakgrunden")
+    check(lua.eval("SF.Grind.byLevel ~= nil"), "mobs are indexed by level in the background")
     check(best is not None and best.name == "Blackrock Grunt",
-          "bästa grindplatsen: %s (inte för låg, inte elite, inte vänlig)" % (best and best.name))
+          "best grind spot: %s (not too low, not elite, not friendly)" % (best and best.name))
     if best is not None:
-        print("        %s: ~%d kills, %d XP st, ca %d min" % (best.name, best.kills, best.perKill, -(-best.secs // 60)))
-    check(g.GLABEL.startswith("Grinda: Blackrock Grunt"), "grind-steget säger var: " + g.GLABEL)
-    check("redo om 10 min" in g.HLABEL, "hearth på cooldown visas: " + g.HLABEL)
+        print("        %s: ~%d kills, %d XP each, about %d min" % (best.name, best.kills, best.perKill, -(-best.secs // 60)))
+    check(g.GLABEL.startswith("Grind: Blackrock Grunt"), "the grind step says where: " + g.GLABEL)
+    check("ready in 10 min" in g.HLABEL, "hearth on cooldown is shown: " + g.HLABEL)
 
 
 def pump(players):
@@ -297,7 +297,7 @@ def pump(players):
 
 
 def group_test(tug):
-    print("\n15) Grupp: två spelare med Stigfinnaren (Rasmus leder, Kalle)")
+    print("\n15) Group: two players with Stigfinnaren (Rasmus leads, Kalle)")
     ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
     kal = make_player(tug, "PLAYER_NAME = 'Kalle'; PLAYER.x = 0.45; PLAYER.y = 0.62")
     for lua in (ras, kal):
@@ -329,18 +329,18 @@ def group_test(tug):
         lua.execute("SF.Replan(); RunTimers()")
 
     for name, lua in players.items():
-        errors = [m for m in lua.globals().PRINTED.values() if "Fel i" in m]
-        check(not errors, name + ": inga fel" + ("" if not errors else ": " + errors[0]))
+        errors = [m for m in lua.globals().PRINTED.values() if "Error in" in m]
+        check(not errors, name + ": no errors" + ("" if not errors else ": " + errors[0]))
     rk = ras.eval("SF.Group.members.Kalle")
-    check(rk is not None and rk.level == 21 and len(rk.todoList) > 0, "Rasmus ser Kalle (level, steg kvar: %d)" % (len(rk.todoList) if rk else 0))
+    check(rk is not None and rk.level == 21 and len(rk.todoList) > 0, "Rasmus sees Kalle (level, steps left: %d)" % (len(rk.todoList) if rk else 0))
     check(kal.eval("SF.Group.members.Rasmus") is not None, "Kalle ser Rasmus")
-    check(kal.eval("SF.Group.plan and SF.Group.plan.from") == "Rasmus", "Rasmus (ledaren) räknar ut rutten och skickar den")
+    check(kal.eval("SF.Group.plan and SF.Group.plan.from") == "Rasmus", "Rasmus (the leader) works out the route and sends it")
     rc, kc = ras.eval("SF.result.current.key"), kal.eval("SF.result.current.key")
-    check(rc == kc, "båda har samma nu-steg (%s)" % rc)
-    check(ras.eval("SF.UI.statusText") == "du leder rutten" and kal.eval("SF.UI.statusText") == "följer gruppen",
+    check(rc == kc, "both have the same now step (%s)" % rc)
+    check(ras.eval("SF.UI.statusText") == "you lead the route" and kal.eval("SF.UI.statusText") == "following the group",
           "statusraden: \"%s\" / \"%s\"" % (ras.eval("SF.UI.statusText"), kal.eval("SF.UI.statusText")))
     check(ras.eval("SF.UI.secGroup._shown") and "Kalle" in ras.eval("SF.UI.memberRows[1].left._text"),
-          "grupprad i fönstret: " + re.sub(r"\|c\w{8}|\|r", "", ras.eval("SF.UI.memberRows[1].left._text") or ""))
+          "group row in the window: " + re.sub(r"\|c\w{8}|\|r", "", ras.eval("SF.UI.memberRows[1].left._text") or ""))
 
     ras.execute("""
       local view = SF.Group.Build({ sync = SF.sync, me = 'Rasmus', stepById = SF.StepById })
@@ -355,9 +355,9 @@ def group_test(tug):
     """)
     sa, wa = ras.globals().SHARE_A, ras.globals().WAIT_A
     check(sa is not None and sa.share is not None and sa.share.names[1] == "Kalle" and sa.who == "Kalle",
-          "\"Dela med Kalle\" på en quest bara Rasmus har")
+          "\"Share with Kalle\" on a quest only Rasmus has")
     check(list(ras.globals().SHARED.values()) == [share_q], "klick delar questen i spelet")
-    check(wa is not None and list(wa.wait.values()) == ["Kalle 3/10"], "\"Vänta på Kalle 3/10\" vid inlämningen")
+    check(wa is not None and list(wa.wait.values()) == ["Kalle 3/10"], "\"Wait for Kalle 3/10\" at the turn-in")
 
     # Catch-up: Kalle drops to level 19; some steps only Rasmus needs, some only Kalle
     ras.execute("""
@@ -387,11 +387,11 @@ def group_test(tug):
     for lua in players.values():
         lua.execute("SF.Replan(); RunTimers()")
     rcard, kcard = "SF.UI.suggCards[1]", "SF.UI.suggCards[1]"
-    check(ras.eval(rcard + "._shown and " + rcard + ".yes._shown") and "Kalle ligger 2" in ras.eval(rcard + ".title._text"),
-          "Rasmus får frågan: \"%s\" [Ja] [Nej]" % ras.eval(rcard + ".title._text"))
-    check(kal.eval(kcard + "._shown") and kal.eval(kcard + ".title._text").startswith("Du ligger"),
-          "Kalle får frågan: \"%s\"" % kal.eval(kcard + ".title._text"))
-    check(ras.eval("SF.Group.CatchingUp('Kalle')") is False, "inget händer innan någon svarat")
+    check(ras.eval(rcard + "._shown and " + rcard + ".yes._shown") and "Kalle is 2" in ras.eval(rcard + ".title._text"),
+          "Rasmus gets the question: \"%s\" [Yes] [No]" % ras.eval(rcard + ".title._text"))
+    check(kal.eval(kcard + "._shown") and kal.eval(kcard + ".title._text").startswith("You are"),
+          "Kalle gets the question: \"%s\"" % kal.eval(kcard + ".title._text"))
+    check(ras.eval("SF.Group.CatchingUp('Kalle')") is False, "nothing happens before someone answers")
 
     ras.execute("SF.UI.onAnswer('catchup', true); RunTimers()")
     pump(players)
@@ -400,9 +400,9 @@ def group_test(tug):
     pump(players)
     for lua in players.values():
         lua.execute("SF.Replan(); RunTimers()")
-    check(kal.eval("SF.Group.CatchingUp('Kalle')") is True, "svaret når Kalle")
-    check(not ras.eval(rcard + "._shown or false") or not ras.eval(rcard + ".yes._shown"), "frågan försvinner när den är besvarad")
-    check(ras.eval("SF.UI.statusText") == "hjälper Kalle ikapp" and kal.eval("SF.UI.statusText") == "hjälper dig ikapp",
+    check(kal.eval("SF.Group.CatchingUp('Kalle')") is True, "the answer reaches Kalle")
+    check(not ras.eval(rcard + "._shown or false") or not ras.eval(rcard + ".yes._shown"), "the question goes away once answered")
+    check(ras.eval("SF.UI.statusText") == "helping Kalle catch up" and kal.eval("SF.UI.statusText") == "helping you catch up",
           "statusraden: \"%s\" / \"%s\"" % (ras.eval("SF.UI.statusText"), kal.eval("SF.UI.statusText")))
     first = ras.eval("""(function()
       local view = SF.Group.Build({ sync = SF.sync, me = 'Rasmus', stepById = SF.StepById })
@@ -419,12 +419,12 @@ def group_test(tug):
       end
       return table.concat(out)
     end)()""")
-    check("R" not in first, "de första stegen är sådana Kalle behöver (%s)" % first)
-    check(kal.eval("SF.result.current.key") == ras.eval("SF.result.current.key"), "fortfarande samma nu-steg för båda")
-    ras.execute("SlashCmdList.STIGFINNAREN('ikapp'); RunTimers()")
-    check(ras.eval("SF.Group.CatchingUp('Kalle')") is False, "/sf ikapp ändrar svaret")
+    check("R" not in first, "the first steps are ones Kalle needs (%s)" % first)
+    check(kal.eval("SF.result.current.key") == ras.eval("SF.result.current.key"), "still the same now step for both")
+    ras.execute("SlashCmdList.STIGFINNAREN('catchup'); RunTimers()")
+    check(ras.eval("SF.Group.CatchingUp('Kalle')") is False, "/sf catchup changes the answer")
 
-    # Senare comes back in a group
+    # Later comes back in a group
     ras.execute("""
       LATER_Q = nil
       for _, s in ipairs(SF.sync.queue) do
@@ -440,9 +440,9 @@ def group_test(tug):
       SOLO = false
       for _, s in ipairs(SF.sync.queue) do for _, q in ipairs(s.todoQuests or {}) do if q.id == LATER_Q then SOLO = true end end end
     """)
-    check(ras.globals().IN_GROUP and not ras.globals().SOLO, "Senare-quests kommer tillbaka i grupp, försvinner solo igen")
-    check(ras.eval("SF.Group.Active()") is False and ras.eval("SF.UI.statusText") in ("följer dig", "ny väg")
-          and not ras.eval("SF.UI.secGroup._shown"), "lämnar gruppen: tillbaka till egen rutt")
+    check(ras.globals().IN_GROUP and not ras.globals().SOLO, "Later quests come back in a group, go away solo again")
+    check(ras.eval("SF.Group.Active()") is False and ras.eval("SF.UI.statusText") in ("following you", "new path")
+          and not ras.eval("SF.UI.secGroup._shown"), "leaving the group: back to own route")
 
 
 PICK_ACCEPTS = """
@@ -472,19 +472,19 @@ FIND_Q = """
 
 
 def prereq_test(tug):
-    print("\n16) Förkrav (värda omvägen?), level-krav, bara TUG, start mitt i en zon")
+    print("\n16) Prerequisites (worth the detour?), level requirements, TUG only, start mid-zone")
     lua = make_player(tug)
     g = lua.globals()
     lua.execute(LEVEL21 + "SF.Refresh(); RunTimers()" + PICK_ACCEPTS + FIND_Q)
     acc = list(g.ACC.values())
-    check(len(acc) >= 6, "sex quests att leka med (%d)" % len(acc))
+    check(len(acc) >= 6, "six quests to play with (%d)" % len(acc))
     a, b, c, d, e, f = acc[:6]
 
     # B needs A: fine, A is on the way -> B is taken after A is handed in
     lua.execute("QFIELDS[%d] = { preQuestSingle = { %d } }; RESYNC()" % (b, a))
     qb = lua.eval("(FINDQ(%d, 'QA'))" % b)
     check(qb.state == "todo" and qb.after is not None and qb.after[1] == a,
-          "en uppföljare tas efter förquesten lämnats in (after = %s)" % (qb.after and list(qb.after.values())))
+          "a follow-up is taken after the pre-quest is turned in (after = %s)" % (qb.after and list(qb.after.values())))
     ok = lua.eval("""(function()
       local _, sb = FINDQ(%d, 'QA')
       local _, sa = FINDQ(%d, 'QT')
@@ -494,21 +494,21 @@ def prereq_test(tug):
         dist = function(p, q) return math.abs(p.wx - q.wx) end })
       return P.route[1] == sa
     end)()""" % (b, a))
-    check(ok, "rutten lämnar in förquesten först även om uppföljaren ligger närmare")
+    check(ok, "the route turns in the pre-quest first even if the follow-up is closer")
 
     # C needs a quest that is nowhere: can't be taken, and its later steps go too
     lua.execute("QFIELDS[%d] = { preQuestSingle = { 99999 } }; RESYNC()" % c)
     qc = lua.eval("(FINDQ(%d, 'QA'))" % c)
     qct = lua.eval("(FINDQ(%d, 'QT'))" % c)
-    check(qc.state == "skip" and qc.reason.startswith("kräver först"), "omöjlig quest hoppas över: \"%s\"" % qc.reason)
-    check(qct is None or qct.state == "skip", "...och inlämningen av den också")
+    check(qc.state == "skip" and qc.reason.startswith("requires first"), "impossible quest is skipped: \"%s\"" % qc.reason)
+    check(qct is None or qct.state == "skip", "...and its turn-in too")
 
     # E needs D, and D is gray: D is done anyway because it opens E
     lua.execute("QFIELDS[%d] = { questLevel = 5 }; QFIELDS[%d] = { preQuestSingle = { %d } }; RESYNC()" % (d, e, d))
     qd = lua.eval("(FINDQ(%d, 'QA'))" % d)
     qe = lua.eval("(FINDQ(%d, 'QA'))" % e)
-    check(qd.state == "todo" and qd.unlocks, "grå förquest görs ändå: \"låser upp %s\"" % qd.unlocks)
-    check(qe.state == "todo", "...så att uppföljaren går att ta")
+    check(qd.state == "todo" and qd.unlocks, "gray pre-quest is done anyway: \"unlocks %s\"" % qd.unlocks)
+    check(qe.state == "todo", "...so the follow-up can be taken")
     # worth running back for? Speed weighs the XP it opens against the time
     trade = lua.eval("""(function()
       local inGuide = {}
@@ -523,20 +523,20 @@ def prereq_test(tug):
       end
       return judge(60), judge(20000)
     end)()""" % (e, d, e, d, d))
-    check(trade[0] is False, "förquesten nära: värd att göra (den räknas med XP:n den låser upp)")
-    check(isinstance(trade[1], str) and trade[1].startswith("inte värd att gå tillbaka"), "förquesten långt bort: \"%s\"" % trade[1])
+    check(trade[0] is False, "pre-quest nearby: worth doing (it counts the XP it unlocks)")
+    check(isinstance(trade[1], str) and trade[1].startswith("not worth going back"), "pre-quest far away: \"%s\"" % trade[1])
     lua.execute("SF.Sync.Run(SF.guides, SF.Game, { later = {}, sticky = {}, avoid = { [%d] = 'x' } })" % d)
     qe = lua.eval("(FINDQ(%d, 'QA'))" % e)
-    check(qe.state == "skip" and "inte är värd omvägen" in qe.reason, "...då hoppas uppföljaren över: \"%s\"" % qe.reason)
+    check(qe.state == "skip" and "not worth the detour" in qe.reason, "...then the follow-up is skipped: \"%s\"" % qe.reason)
     lua.execute("QFIELDS[%d] = { questLevel = 5 }; QFIELDS[%d] = nil; RESYNC()" % (d, e))
-    check(lua.eval("(FINDQ(%d, 'QA'))" % d).state == "skip", "utan uppföljare hoppas den grå questen över som vanligt")
+    check(lua.eval("(FINDQ(%d, 'QA'))" % d).state == "skip", "without a follow-up the gray quest is skipped as usual")
 
     # F needs level 24
     lua.execute("QFIELDS[%d] = { requiredLevel = 24 }; RESYNC()" % f)
     qf = lua.eval("(FINDQ(%d, 'QA'))" % f)
-    check(qf.state == "todo" and qf.minLevel == 24, "quest som kräver level 24 väntar (minLevel %s)" % qf.minLevel)
+    check(qf.state == "todo" and qf.minLevel == 24, "quest that requires level 24 waits (minLevel %s)" % qf.minLevel)
     check(lua.eval("SF.result.current.todoQuests[1].id") != f or lua.eval("SF.result.current.kind") != "accept",
-          "...och blir inte nu-steget")
+          "...and does not become the now step")
 
     # a quest in the log that TUG doesn't have
     lua.execute("""
@@ -548,9 +548,9 @@ def prereq_test(tug):
         for _, s in ipairs(list) do for _, q in ipairs(s.todoQuests or {}) do if q.id == 40777 then OFF = OFF + 1 end end end
       end
     """)
-    check(g.OFF == 0, "quests utanför TUG blir inga steg (bara TUG räknas)")
-    errors = [m for m in g.PRINTED.values() if "Fel i" in m]
-    check(not errors, "inga fel" + ("" if not errors else ": " + errors[0]))
+    check(g.OFF == 0, "quests outside TUG become no steps (only TUG counts)")
+    errors = [m for m in g.PRINTED.values() if "Error in" in m]
+    check(not errors, "no errors" + ("" if not errors else ": " + errors[0]))
 
     # installed at level 30, in the middle of a zone
     lua = make_player(tug)
@@ -578,20 +578,20 @@ def prereq_test(tug):
           end end
         end
       end
-      QUESTLOG = { { title = 'Kvar sen förut', level = 27, id = 40778, objectives = {} , complete = true } }
+      QUESTLOG = { { title = 'Left from before', level = 27, id = 40778, objectives = {} , complete = true } }
       SF.Game.LoadCompleted(); SF.Refresh(); RunTimers()
       CUR = SF.result.current
     """)
-    errors = [m for m in g.PRINTED.values() if "Fel i" in m]
-    check(not errors, "level 30 mitt i en zon: inga fel" + ("" if not errors else ": " + errors[0]))
+    errors = [m for m in g.PRINTED.values() if "Error in" in m]
+    check(not errors, "level 30 mid-zone: no errors" + ("" if not errors else ": " + errors[0]))
     cur = g.CUR
     check(cur is not None and 27 <= (cur.guide.minLevel or 0) <= 30 and cur.kind != "xp",
-          "level 30: nu-steget är i rätt del (%s: %s)" % (cur.guide.name if cur else "-", lua.eval("SF.Sync.Label(CUR, SF.Game)") if cur else "-"))
-    check(g.ADDON_NS.UI.frame._shown, "fönstret visas")
+          "level 30: the now step is in the right part (%s: %s)" % (cur.guide.name if cur else "-", lua.eval("SF.Sync.Label(CUR, SF.Game)") if cur else "-"))
+    check(g.ADDON_NS.UI.frame._shown, "the window is shown")
 
 
 def group_prereq_test(tug):
-    print("\n17) Grupp: förquests, dela quests, ikapp i quests och XP för den som hjälper")
+    print("\n17) Group: pre-quests, sharing quests, catching up in quests and XP for the helper")
     # a TUG quest from an old part (Westfall) that neither has done
     pre = """
       function PRE_DONE()
@@ -637,10 +637,10 @@ def group_prereq_test(tug):
 
     settle()
     for name, lua in players.items():
-        errors = [m for m in lua.globals().PRINTED.values() if "Fel i" in m]
-        check(not errors, name + ": inga fel" + ("" if not errors else ": " + errors[0]))
+        errors = [m for m in lua.globals().PRINTED.values() if "Error in" in m]
+        check(not errors, name + ": no errors" + ("" if not errors else ": " + errors[0]))
     check(ras.eval("(FINDQ(%d, 'QA'))" % b).state == "skip" and kal.eval("(FINDQ(%d, 'QA'))" % b).state == "todo",
-          "Kalles förquest låser upp en quest för honom, inte för Rasmus")
+          "Kalle's pre-quest unlocks a quest for Kalle, not for Rasmus")
     view = """
       local V = SF.Group.Build({ sync = SF.sync, me = '%s', stepById = SF.StepById,
         canTake = function(id) return SF.Game.CanTake(id, SF.sync.player.level) end })
@@ -657,25 +657,25 @@ def group_prereq_test(tug):
       return table.concat(names, ','), a.blocked or '', table.concat(ln, ','), la.getFrom or '', hx
     end)()""" % (view % "Rasmus", b))
     who, blocked, lneed, getfrom, helper = res
-    check(who == "Kalle" and blocked.startswith("kräver först"), "Rasmus ser \"för Kalle\" och varför: \"du: %s\"" % blocked)
+    check(who == "Kalle" and blocked.startswith("requires first"), "Rasmus sees \"for Kalle\" and why: \"you: %s\"" % blocked)
     check(set(lneed.split(",")) == {"Rasmus", "Kalle"} and getfrom == "Kalle",
           "Kalle har en gammal TUG-quest Rasmus kan ta: \"be Kalle dela den\"")
-    check(helper > 0, "Rasmus får XP för kills på Kalles quest (~%d XP för 6 kills)" % helper)
+    check(helper > 0, "Rasmus gets XP for kills on Kalle's quest (~%d XP for 6 kills)" % helper)
     share = kal.eval("""(function()
       %s
       local _, st = FINDQ(WQ, 'QC')
       local a = SF.Group.Annotate(st, V, 'Kalle', SF.Game)
       return a.share and table.concat(a.share.names, ',') or ''
     end)()""" % (view % "Kalle"))
-    check(share == "Rasmus", "Kalle får \"Dela med Rasmus (klicka)\"")
+    check(share == "Rasmus", "Kalle gets \"Share with Rasmus (click)\"")
 
     # same level, but Rasmus did a bunch of quests Kalle still has
     ras.execute("for i = 2, #ACC do COMPLETED[ACC[i]] = true end; SF.Game.LoadCompleted(); RESYNC()")
     settle(2)
     rt = ras.eval("SF.UI.suggCards[1]._shown and SF.UI.suggCards[1].title._text or ''")
     kt = kal.eval("SF.UI.suggCards[1]._shown and SF.UI.suggCards[1].title._text or ''")
-    check("Kalle har" in rt and "quests" in rt, "samma level men efter i quests, Rasmus får frågan: \"%s\"" % rt)
-    check(kt.startswith("Du har"), "Kalle får frågan: \"%s\"" % kt)
+    check("Kalle has" in rt and "quests" in rt, "same level but behind in quests, Rasmus gets the question: \"%s\"" % rt)
+    check(kt.startswith("You have"), "Kalle gets the question: \"%s\"" % kt)
     ras.execute("SF.UI.onAnswer('catchup', true); RunTimers()")
     settle(2)
     first = ras.eval("""(function()
@@ -684,13 +684,316 @@ def group_prereq_test(tug):
       for _, n in ipairs(V.needers[s] or {}) do if n == 'Kalle' then return 'K' end end
       return 'R'
     end)()""" % (view % "Rasmus"))
-    check(first == "K" and ras.eval("SF.UI.statusText") == "hjälper Kalle ikapp", "efter Ja: Kalles quests först (%s)" % ras.eval("SF.UI.statusText"))
+    check(first == "K" and ras.eval("SF.UI.statusText") == "helping Kalle catch up", "after Yes: Kalle's quests first (%s)" % ras.eval("SF.UI.statusText"))
+
+
+def qol_pure_test():
+    print("\n18) Speed and QoL helpers (rewards, flights, quest clock, buttons, meeting up)")
+    lua = new_lua()
+    for f in ("Parser.lua", "XP.lua", "Speed.lua", "Clock.lua", "Auto.lua", "Buttons.lua", "Group.lua"):
+        load_addon_file(lua, f)
+    lua.execute("""
+      local A = SF.Auto
+      PICK_UP = A.PickReward({
+        { index = 1, usable = true, equipLoc = 'INVTYPE_CHEST', ilvl = 20, equippedIlvl = 22, sell = 900 },
+        { index = 2, usable = true, equipLoc = 'INVTYPE_FEET', ilvl = 24, equippedIlvl = 15, sell = 300 },
+        { index = 3, usable = false, equipLoc = 'INVTYPE_HEAD', ilvl = 30, equippedIlvl = 0, sell = 2000 } })
+      PICK_SELL = A.PickReward({
+        { index = 1, usable = true, equipLoc = 'INVTYPE_CHEST', ilvl = 20, equippedIlvl = 22, sell = 900 },
+        { index = 2, usable = false, equipLoc = 'INVTYPE_HEAD', ilvl = 30, equippedIlvl = 0, sell = 2000 },
+        { index = 3, usable = true, equipLoc = '', ilvl = 25, equippedIlvl = 0, sell = 50 } })
+      TAXI1 = A.MatchTaxi('Lakeshire', { 'Stormwind, Elwynn', 'Lakeshire, Redridge', 'Sentinel Hill, Westfall' })
+      TAXI2 = A.MatchTaxi('Sentinel Hill, Westfall', { 'Stormwind, Elwynn', 'Lakeshire, Redridge', 'Sentinel Hill, Westfall' })
+      TAXI3 = A.MatchTaxi('Booty Bay', { 'Stormwind, Elwynn' })
+      MONEY1, MONEY2 = A.Money(12345), A.Money(0)
+
+      -- quest clock: two quests on one step share the time; a short one is no measurement
+      local CK = SF.Clock
+      CLOCK, TIMES = {}, {}
+      local step = { todoQuests = { { id = 1 }, { id = 2 } } }
+      for _ = 1, 120 do CK.Tick(CLOCK, step, true, 1) end
+      CK.Tick(CLOCK, step, false, 1000)                 -- afk / flying: nothing
+      CK.Tick(CLOCK, { todoQuests = { { id = 3 } } }, true, 5)
+      SECS1 = CK.Finish(CLOCK, TIMES, 1)
+      CK.Finish(CLOCK, TIMES, 3)
+      CLOCK[1] = 300; CK.Finish(CLOCK, TIMES, 1)
+      MEAS1, MEAS3 = CK.Measured(TIMES, 1), CK.Measured(TIMES, 3)
+
+      -- Speed: a measured quest uses the real time instead of the estimate
+      local Game = { Questie = function() return nil end, LogQuest = function() return nil end,
+                     IsCompleted = function() return false end, QuestLevel = function() return 21 end }
+      local o = { Game = Game, player = { level = 21 }, speed = 7, detour = function() return 900 end }
+      SF.XP.QuestXP = SF.XP.QuestXP or function() return 1000 end
+      local _, est = SF.Speed.Value(500, o)
+      o.measured = function(id) return 60 end
+      local _, real = SF.Speed.Value(500, o)
+      EST, REAL = est, real
+
+      -- buttons
+      local G2 = {
+        Questie = function(id, f)
+          if id == 7 and f == 'sourceItemId' then return 5001 end
+          if id == 8 and f == 'requiredSourceItems' then return { 5002 } end
+          if f == 'objectives' then
+            if id == 9 then return { { { 100 }, { 101 } } } end
+            if id == 10 then return { nil, nil, { { 6001 } } } end
+          end
+        end,
+        ItemCount = function(id) return (id == 5001 or id == 5002) and 1 or 0 end,
+        ItemUsable = function(id) return id == 5002 end,
+        Npc = function(id, f) return ({ [100] = 'Murloc Raider', [101] = 'Murloc Hunter', [200] = 'Gnoll Brute', [300] = 'Tide Crab' })[id] end,
+        Item = function(id, f)
+          if f == 'name' then return 'Crab Claw' end
+          if f == 'npcDrops' then return { 300 } end
+        end,
+        LogQuest = function(id)
+          if id == 9 then return { objectives = { { text = 'Murloc Raider slain: 8/8', done = true },
+                                                   { text = 'Murloc Hunter slain: 2/6', done = false } } } end
+        end,
+      }
+      ITEM1 = B and nil
+      local B = SF.Buttons
+      ITEM_A = B.ItemFor({ { kind = 'do', quests = { { id = 7 } } }, { kind = 'do', quests = { { id = 8 } } } }, G2)
+      ITEM_B = B.ItemFor({ { kind = 'goto', quests = {} } }, G2)
+      TARGET_TAR = B.TargetFor({ kind = 'do', targets = { 200 }, quests = { { id = 9 } } }, G2)
+      TARGET_OBJ = B.TargetFor({ kind = 'do', quests = { { id = 9 } } }, G2)
+      TARGET_DROP = B.TargetFor({ kind = 'do', quests = { { id = 10 } } }, G2)
+      TARGET_NONE = B.TargetFor({ kind = 'turnin', quests = { { id = 9 } } }, G2)
+
+      -- TUG's [TAR] tag is read
+      local g = SF.Parser.ParseGuide('[N 20-22 Test]\\n[QC123] Kill murlocs [TAR4567]\\n', 1)
+      TAR = g.steps[1].targets and g.steps[1].targets[1]
+
+      -- meeting up
+      local GP = SF.Group
+      local function d(a, b) if a.inst ~= b.inst then return nil end return math.abs(a.wx - b.wx) end
+      local step = { wx = 0, inst = 0 }
+      MEET_AWAY = GP.Meet({ pos = { wx = 1500, inst = 0 } }, { { name = 'Kalle', pos = { wx = 50, inst = 0 } } }, step, d)
+      MEET_THERE = GP.Meet({ pos = { wx = 20, inst = 0 } }, { { name = 'Kalle', pos = { wx = 1500, inst = 0 } } }, step, d)
+      MEET_TOGETHER = GP.Meet({ pos = { wx = 900, inst = 0 } }, { { name = 'Kalle', pos = { wx = 1000, inst = 0 } } }, step, d)
+      MEET_ZONE = GP.Meet({ pos = { wx = 900, inst = 1 } }, { { name = 'Kalle', pos = { wx = 10, inst = 0 } } }, step, d)
+      local s = GP.EncodeState({ level = 21, xp = 5, xpMax = 10 }, { wx = 1, wy = 2, inst = 0 }, 'Redridge Mountains')
+      STATE_ZONE = GP.DecodeState(s).zone
+    """)
+    g = lua.globals()
+    check(g.PICK_UP.index == 2 and g.PICK_UP.upgrade is True,
+          "reward: a usable upgrade is found and left to you (not the unusable or lower one)")
+    check(g.PICK_SELL.index == 2 and g.PICK_SELL.upgrade is False,
+          "reward: no upgrade, so the one that sells for the most is taken")
+    check(g.TAXI1 == 2 and g.TAXI2 == 3 and g.TAXI3 is None, "flight: TUG's place name finds the right flight point")
+    check(g.MONEY1 == "1g 23s 45c" and g.MONEY2 == "0c", "money is shown as gold/silver/copper (%s)" % g.MONEY1)
+    check(abs(g.SECS1 - 60) < 0.01, "quest clock: a step with two quests splits the time (%.0f s each)" % g.SECS1)
+    check(g.MEAS3 is None, "quest clock: a few seconds is not a measurement, afk/flying is not counted")
+    check(abs(g.MEAS1 - (60 * 0.6 + 300 * 0.4)) < 0.01, "quest clock: new runs are blended in (%.0f s)" % g.MEAS1)
+    check(g.REAL < g.EST, "Speed uses the measured time instead of the estimate (%.0f s vs %.0f s)" % (g.REAL, g.EST))
+    check(g.ITEM_A == 5002 and g.ITEM_B is None, "quest item: only an item you carry that has a Use: effect")
+    check(g.TARGET_TAR == "Gnoll Brute", "target: TUG's [TAR] tag comes first")
+    check(g.TARGET_OBJ == "Murloc Hunter", "target: the mob of the first objective that isn't done")
+    check(g.TARGET_DROP == "Tide Crab" and g.TARGET_NONE is None, "target: a mob that drops the objective item; none for a turn-in")
+    check(g.TAR == 4567, "TUG [TAR] tags are read")
+    check(g.MEET_AWAY is not None and list(g.MEET_AWAY.there.values()) == ["Kalle"] and g.MEET_AWAY.dist == 1500,
+          "meet up: split group, Kalle is at the next step, you are 1500 yd away")
+    check(g.MEET_THERE is None and g.MEET_TOGETHER is None, "meet up: nothing when you are there, or the group is together")
+    check(g.MEET_ZONE is not None and g.MEET_ZONE.dist is None, "meet up: you are in another zone")
+    check(g.STATE_ZONE == "Redridge Mountains", "the zone name is sent to the group")
+
+
+def qol_game_test(tug):
+    print("\n19) Speed and QoL in the fake WoW (auto quests, rewards, flights, vendor, buttons, clock)")
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      QUESTLOG = { { title = 'Underbelly Blues', level = 21, id = 40001, xp = 1650,
+                     objectives = { { 'Blackrock Grunt slain: 3/10', 'monster', false } } } }
+      SF.Refresh()
+      RunTimers()
+      -- a quest the route wants, one it doesn't (TUG, but already done), one outside TUG
+      for id in pairs(SF.Auto.take) do WANT = WANT and math.min(WANT, id) or id end
+      for id in pairs(SF.Auto.inGuide) do if not SF.Auto.take[id] and COMPLETED[id] then DONE_ID = id; break end end
+      DIALOG = { id = WANT }; FireEvent('QUEST_DETAIL')
+      DIALOG = { id = DONE_ID }; FireEvent('QUEST_DETAIL')
+      DIALOG = { id = 99999 }; FireEvent('QUEST_DETAIL')
+      SHIFT = true; DIALOG = { id = WANT }; FireEvent('QUEST_DETAIL'); SHIFT = false
+      ACCEPTS = table.concat(DID, ','); DID = {}
+
+      DIALOG = { id = DONE_ID, completable = true }; FireEvent('QUEST_PROGRESS')
+      DIALOG = { id = 99999, completable = true }; FireEvent('QUEST_PROGRESS')
+      DIALOG = { id = DONE_ID, choices = {} }; FireEvent('QUEST_COMPLETE')
+      HANDIN = table.concat(DID, ','); DID = {}
+
+      -- rewards: nothing better than what you wear -> the one that sells best
+      EQUIPPED = { [5] = 'chest:old', [8] = 'feet:old' }
+      ITEMINFO['chest:old'] = { name = 'Old Vest', ilvl = 25 }
+      ITEMINFO['feet:old'] = { name = 'Old Boots', ilvl = 25 }
+      ITEMINFO['r1'] = { name = 'Vest', ilvl = 20, equipLoc = 'INVTYPE_CHEST', sell = 500 }
+      ITEMINFO['r2'] = { name = 'Boots', ilvl = 21, equipLoc = 'INVTYPE_FEET', sell = 800 }
+      DIALOG = { id = DONE_ID, choices = { { name = 'Vest', usable = true, link = 'r1' }, { name = 'Boots', usable = true, link = 'r2' } } }
+      FireEvent('QUEST_COMPLETE')
+      REWARD_SELL = table.concat(DID, ','); DID = {}
+      ITEMINFO['r2'].ilvl = 30
+      FireEvent('QUEST_COMPLETE')
+      REWARD_UPGRADE = table.concat(DID, ','); DID = {}
+
+      -- gossip: hand in first, then take
+      GOSSIP = { active = { { questID = DONE_ID, title = 'x', isComplete = true } }, available = { { questID = WANT, title = 'y' } } }
+      FireEvent('GOSSIP_SHOW')
+      GOSSIP.active = {}
+      FireEvent('GOSSIP_SHOW')
+      GOSSIPS = table.concat(DID, ','); DID = {}
+
+      -- flight master on a "Fly to" step
+      SF.result.current = { kind = 'fly', fly = 'Lakeshire', quests = {} }
+      TAXI = { { 'Stormwind, Elwynn', 'REACHABLE' }, { 'Lakeshire, Redridge', 'REACHABLE' } }
+      FireEvent('TAXIMAP_OPENED')
+      FLIGHT = table.concat(DID, ','); DID = {}
+
+      -- vendor: grays sold, repaired; bags almost full warns once and shows a chip
+      ITEMINFO['gray1'] = { name = 'Broken Fang', sell = 15 }
+      ITEMINFO['gray2'] = { name = 'Torn Cloth', sell = 0 }
+      BAGS[0] = { [1] = { 0, 'gray1', 3 }, [2] = { 0, 'gray2', 1 }, [3] = { 1, 'white', 1 } }
+      for k = 4, 14 do BAGS[0][k] = { 1, 'white', 1 } end
+      FireEvent('BAG_UPDATE_DELAYED'); FireEvent('BAG_UPDATE_DELAYED'); RunTimers()
+      SF.Refresh(); RunTimers()
+      BAG_CHIP = false
+      for _, c in ipairs(SF.UI.card.chipPool) do if c._shown and c.text._text:find('bags: 2 free') then BAG_CHIP = true end end
+      REPAIR = 2500
+      FireEvent('MERCHANT_SHOW')
+      VENDOR = table.concat(DID, ','); DID = {}
+    """)
+    check(g.WANT is not None and g.ACCEPTS == "accept:%d" % g.WANT,
+          "auto accept: only the quest the route wants; done, non-TUG and Shift are left alone (%s)" % g.ACCEPTS)
+    check(g.HANDIN == "complete:%d,reward:0" % g.DONE_ID, "auto turn-in: TUG quests are handed in, others are not (%s)" % g.HANDIN)
+    check(g.REWARD_SELL == "reward:2", "reward: nothing beats your gear, so the one that sells best is taken")
+    check(g.REWARD_UPGRADE == "", "reward: an upgrade is left for you to pick")
+    check(any("looks like an upgrade" in m for m in g.PRINTED.values()), "...and the chat says which one")
+    check(g.GOSSIPS == "gossip-active:%d,gossip-available:%d" % (g.DONE_ID, g.WANT), "gossip: hand in first, then take")
+    check(g.FLIGHT == "taxi:Lakeshire, Redridge", "flight master: flies to the step's place (%s)" % g.FLIGHT)
+    warns = [m for m in g.PRINTED.values() if "Bags almost full" in m]
+    check(len(warns) == 1, "bags almost full: one warning in chat (%d)" % len(warns))
+    check(g.BAG_CHIP, "bags almost full: a chip on the now card")
+    check(g.VENDOR == "sell:gray1,repair:2500", "vendor: grays with a value sold, then repaired (%s)" % g.VENDOR)
+    check(any("Sold 1 gray item for 45c, repaired for 25s" in m for m in g.PRINTED.values()), "vendor: one line in chat")
+
+    lua.execute("""
+      BAGS[0] = {}; FireEvent('BAG_UPDATE_DELAYED')
+      SF.Refresh(); RunTimers()
+      -- buttons: the current quest needs an item you carry, and has a kill objective
+      CUR = SF.result.current
+      local qid = CUR and CUR.quests[1] and CUR.quests[1].id
+      CURQ = qid
+      if qid then QFIELDS[qid] = { sourceItemId = 7001 } end
+      ITEMS[7001] = 1; USABLE[7001] = 'Use'
+      SF.Game.ClearQuestieCache()
+      SF.Replan(); RunTimers()
+      IB, TB = SF.Buttons.item, SF.Buttons.target
+      ITEM_ATTR = IB:GetAttribute('item')
+      ITEM_SHOWN = IB._shown
+      TARGET_ON_ACCEPT = TB._shown
+      -- a "do" step whose objective is to kill Blackrock Grunts
+      local doStep
+      for _, s in ipairs(SF.result.upcoming) do if s.kind == 'do' and not doStep then doStep = s end end
+      if doStep then
+        QFIELDS[doStep.quests[1].id] = { objectives = { { { 90002 } } } }
+        SF.Game.ClearQuestieCache()
+        SF.Buttons.Update(doStep, {})
+      end
+      TARGET_TEXT = TB:GetAttribute('macrotext')
+      TARGET_SHOWN = TB._shown
+      -- the clock runs while you play the step, and is stored at turn-in
+      PLAYER.x = PLAYER.x + 0.01; RunTickers(30)
+      CLOCKED = qid and StigfinnarenChar.clock[qid] or 0
+      if qid then
+        StigfinnarenChar.clock[qid] = 240
+        FireEvent('QUEST_TURNED_IN', qid); RunTimers()
+        MEASURED = StigfinnarenDB.questTimes[qid] and StigfinnarenDB.questTimes[qid].secs
+      end
+      -- a step gets done: sound + flash
+      SOUNDS = {}
+      local before = SF.result.current
+      if before then StigfinnarenChar.later[before.quests[1].id] = nil; for _, q in ipairs(before.quests) do COMPLETED[q.id] = true end end
+      SF.Game.LoadCompleted(); SF.Refresh(); RunTimers()
+      for _, cmd in ipairs({'auto', 'auto', 'fly', 'fly', 'vendor', 'vendor', 'buttons', 'buttons', 'sound', 'sound'}) do
+        SlashCmdList.STIGFINNAREN(cmd)
+      end
+      SF.ToggleWindow(); SF.ToggleWindow(); SF.LaterNow(); RunTimers()
+    """)
+    check(g.CURQ is not None and g.ITEM_SHOWN and g.ITEM_ATTR == "item:7001",
+          "quest item button: shows the item for the current quest (%s)" % g.ITEM_ATTR)
+    check(not g.TARGET_ON_ACCEPT and g.TARGET_SHOWN and (g.TARGET_TEXT or "").endswith("/target Blackrock Grunt"),
+          "target button: hidden on an accept step, the objective mob on a do step (%s)" % (g.TARGET_TEXT or "").replace("\n", " | "))
+    check(g.CLOCKED >= 25, "quest clock counts while you play (%.0f s)" % g.CLOCKED)
+    check(g.MEASURED == 240, "quest clock: stored per account at turn-in (%s s)" % g.MEASURED)
+    check(len(list(g.SOUNDS.values())) >= 1, "a sound when a step is done")
+    errors = [m for m in g.PRINTED.values() if "Error in" in m]
+    check(not errors, "the new /sf commands and key bindings run without errors" + ("" if not errors else ": " + errors[0]))
+    bindings = read(os.path.join(ADDON, "Bindings.xml"))
+    check("CLICK StigfinnarenItemButton:LeftButton" in bindings and "STIGFINNAREN_LATER" in bindings,
+          "Bindings.xml: window, Later, quest item and target can be bound to keys")
+
+
+def options_test(tug):
+    print("\n20) Options page and minimap icon")
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      O = SF.Options
+      CAT = SETTINGS.categories[1]
+      NCHECK = 0
+      for _, r in ipairs(REGIONS) do if r._kind == 'CheckButton' and r.key then NCHECK = NCHECK + 1 end end
+      O.panel._scripts.OnShow(O.panel)
+      -- untick "Accept and turn in" and "Arrow" on the page
+      for _, r in ipairs(REGIONS) do
+        if r._kind == 'CheckButton' and (r.key == 'auto' or r.key == 'arrow') then
+          r:SetChecked(false); r:Click()
+        end
+      end
+      AUTO_OFF, ARROW_OFF = StigfinnarenDB.auto, StigfinnarenDB.arrow
+      SlashCmdList.STIGFINNAREN('auto')
+      AUTO_BOX = nil
+      for _, r in ipairs(REGIONS) do if r._kind == 'CheckButton' and r.key == 'auto' then AUTO_BOX = r._checked end end
+      SlashCmdList.STIGFINNAREN('options')
+      -- minimap icon: registered with LibDBIcon, clicks, tooltip, hide/show
+      ICON = DBICON.registered['Stigfinnaren']
+      ICON.OnClick(nil, 'LeftButton'); HIDDEN_AFTER_CLICK = StigfinnarenDB.hidden
+      ICON.OnClick(nil, 'LeftButton'); SHOWN_AGAIN = not StigfinnarenDB.hidden
+      SETTINGS.opened = nil
+      ICON.OnClick(nil, 'RightButton'); OPENED_BY_ICON = SETTINGS.opened
+      SHIFT = true; ICON.OnClick(nil, 'LeftButton'); SHIFT = false; COMPACT_BY_ICON = StigfinnarenDB.compact
+      ICON.OnClick(nil, 'LeftButton') ; ICON.OnClick(nil, 'LeftButton')
+      SHIFT = true; ICON.OnClick(nil, 'LeftButton'); SHIFT = false
+      local lines = {}
+      local tt = { AddLine = function(_, t) lines[#lines + 1] = t end }
+      ICON.OnTooltipShow(tt)
+      TIP = table.concat(lines, ' | ')
+      SlashCmdList.STIGFINNAREN('minimap'); ICON_HIDDEN = DBICON.shown['Stigfinnaren'] == false and StigfinnarenDB.minimapIcon.hide
+      SlashCmdList.STIGFINNAREN('minimap')
+    """)
+    check(g.CAT is not None and g.CAT.name == "Stigfinnaren", "options page is registered under AddOns")
+    check(g.NCHECK == 11, "options page has a switch for every setting (%d)" % g.NCHECK)
+    check(g.AUTO_OFF is False and g.ARROW_OFF is False, "unticking a switch turns that part off")
+    check(g.AUTO_BOX is True, "a /sf command updates the switch on the page")
+    check(g.SETTINGS.opened == "Stigfinnaren", "/sf options opens the page")
+    check(g.ICON is not None and g.ICON.icon and g.ICON.type == "launcher", "minimap icon is registered with LibDBIcon (like the other addons)")
+    check(g.HIDDEN_AFTER_CLICK is True and g.SHOWN_AGAIN, "icon left-click hides and shows the window")
+    check(g.OPENED_BY_ICON == "Stigfinnaren", "icon right-click opens the options")
+    check(g.COMPACT_BY_ICON is True, "icon Shift-click switches to one-line mode")
+    check(g.TIP.startswith("Stigfinnaren | Now: ") and "Right-click: options" in g.TIP, "icon tooltip: current step and clicks")
+    check(g.ICON_HIDDEN is True and g.DBICON.shown["Stigfinnaren"] is True, "/sf minimap hides and shows the icon")
+    errors = [m for m in g.PRINTED.values() if "Error in" in m]
+    check(not errors, "options and icon without errors" + ("" if not errors else ": " + errors[0]))
+
+    lua = make_player(tug, "NO_DBI = true")
+    g = lua.globals()
+    lua.execute(LEVEL21 + "SF.Refresh(); RunTimers()")
+    check(lua.eval("StigfinnarenMinimapButton ~= nil and StigfinnarenMinimapButton._shown and StigfinnarenMinimapButton._parent == Minimap"),
+          "without LibDBIcon: an own button on the minimap")
 
 
 def describe(lua, result):
     cur = result.current
     if not cur:
-        return "(inget aktuellt steg)"
+        return "(no current step)"
     label = lua.eval("function(s) return SF.Sync.Label(s, GAME) end")(cur)
     return "%s  [%s, rad %d]" % (label, cur.guide.name, cur.index)
 
@@ -706,7 +1009,7 @@ def main():
     ap.add_argument("--wow", default=DEFAULT_WOW)
     args = ap.parse_args()
 
-    print("\n1) Alla addon-filer kompilerar i Lua 5.1")
+    print("\n1) All addon files compile in Lua 5.1")
     lua = new_lua()
     compile_ = lua.eval("function(src, name) local f, e = loadstring(src, name); return f ~= nil, e end")
     for name in sorted(os.listdir(ADDON)):
@@ -714,7 +1017,7 @@ def main():
             ok, err = compile_(read(os.path.join(ADDON, name)), "@" + name)
             check(ok, name + ("" if ok else ": " + str(err)))
 
-    print("\n2) TUG-guiden läses in")
+    print("\n2) The TUG guide is read")
     lua = new_lua()
     load_addon_file(lua, "Parser.lua")
     load_addon_file(lua, "Sync.lua")
@@ -725,25 +1028,25 @@ def main():
     n = len(guides)
     steps = sum(len(guides[i + 1].steps) for i in range(n))
     quests = lua.eval("function() local c=0 for _,g in ipairs(GUIDES) do for _,s in ipairs(g.steps) do c=c+#s.quests end end return c end")()
-    check(n >= 35, "%d guider med level-intervall" % n)
-    check(steps > 2000, "%d steg, %d quest-moment" % (steps, quests))
+    check(n >= 35, "%d guides with level ranges" % n)
+    check(steps > 2000, "%d steps, %d quest moments" % (steps, quests))
     kinds = lua.eval("function() local k={} for _,g in ipairs(GUIDES) do for _,s in ipairs(g.steps) do k[s.kind]=(k[s.kind] or 0)+1 end end local o={} for a,b in pairs(k) do o[#o+1]=a..'='..b end table.sort(o) return table.concat(o,', ') end")()
-    print("        stegtyper: " + kinds)
+    print("        step kinds: " + kinds)
     nokind = lua.eval("function() for _,g in ipairs(GUIDES) do for _,s in ipairs(g.steps) do if not s.kind then return g.name..':'..s.index end end end end")()
-    check(nokind is None, "alla steg har en typ")
+    check(nokind is None, "every step has a kind")
     first = guides[1]
-    check(first.minLevel == 1, "första guiden börjar på level 1 (%s)" % first.name)
+    check(first.minLevel == 1, "the first guide starts at level 1 (%s)" % first.name)
     dm = lua.eval("GuideNamed(GUIDES, 'Deadmines')")
     check(dm is not None and dm.minLevel == 20 and dm.maxLevel == 22, "Deadmines-delen har level 20-22")
 
-    print("\n3) Ny human, level 1")
+    print("\n3) New human, level 1")
     r = run(lua, "{ level = 1, race = 'human', class = 'warrior' }")
     names = [r.guides[i + 1].name for i in range(len(r.guides))]
-    check(any("Northshire" in x for x in names), "Northshire är med")
-    check(not any("Shadowglen" in x or "Coldridge" in x or "Skyborne" in x for x in names), "andra rasers startzoner är bortvalda")
-    check(r.current is not None and "Northshire" in r.current.guide.name, "börjar i Northshire: " + describe(lua, r))
+    check(any("Northshire" in x for x in names), "Northshire is included")
+    check(not any("Shadowglen" in x or "Coldridge" in x or "Skyborne" in x for x in names), "other races' starting zones are left out")
+    check(r.current is not None and "Northshire" in r.current.guide.name, "starts in Northshire: " + describe(lua, r))
 
-    print("\n4) Ditt fall: Deadmines gjord före guiden, level 21")
+    print("\n4) Your case: Deadmines done before the guide, level 21")
     lua.execute("""
       local done = QuestsUpTo(GUIDES, 20)
       for _, id in ipairs({166, 214, 167, 168, 2040, 373}) do done[id] = true end
@@ -759,19 +1062,19 @@ def main():
         end
       end
       return table.concat(out, ',') end""")()
-    check(dm_steps and set(dm_steps.split(",")) == {"done"}, "alla Deadmines-steg räknas som klara (%s)" % dm_steps)
+    check(dm_steps and set(dm_steps.split(",")) == {"done"}, "all Deadmines steps count as done (%s)" % dm_steps)
     stuck = lua.eval("""function()
       local g = GuideNamed(GUIDES, 'Deadmines')
       for _, s in ipairs(g.steps) do if s.plain and s.plain:find('Look for a group') then return s.status end
         for _, n in ipairs(s.notes) do if n:find('Look for a group') then return s.status end end end
       return 'saknas' end""")()
-    check(stuck == "done", "\"Look for a group for deadmines\" fastnar inte (%s)" % stuck)
-    print("        klart: %d av %d steg, hoppas över: %d" % (r.doneSteps, r.totalSteps, len(r.skipped)))
+    check(stuck == "done", "\"Look for a group for deadmines\" does not get stuck (%s)" % stuck)
+    print("        done: %d of %d steps, skipped: %d" % (r.doneSteps, r.totalSteps, len(r.skipped)))
     names = [r.guides[i + 1].name for i in range(len(r.guides))]
     check(not any("Teldrassil" in x or "Skyborne" in x for x in names),
-          "andra rasers startzoner följer inte med bara för att de delar quests med senare delar")
+          "other races' starting zones are not pulled in just because they share quests with later parts")
 
-    print("\n5) Level 22 med en gammal Darkshore-quest kvar i loggen")
+    print("\n5) Level 22 with an old Darkshore quest still in the log")
     lua.execute("""
       local done = QuestsUpTo(GUIDES, 16)
       local g = GuideNamed(GUIDES, '18-20 Darkshore')
@@ -784,12 +1087,12 @@ def main():
     r = run(lua, "{ level = 22, race = 'human', class = 'warrior', completed = DONE5, log = LOG5 }")
     old_q = lua.globals().OLD_Q
     behind_ids = [r.behind[i + 1].quest.id for i in range(len(r.behind))]
-    check(old_q in behind_ids, "questen %d ligger under \"Kvar i loggen\"" % old_q)
-    check(r.current is not None and "Darkshore" not in r.current.guide.name, "nu-steget är inte i den gamla delen: " + describe(lua, r))
+    check(old_q in behind_ids, "quest %d is under \"Still in log\"" % old_q)
+    check(r.current is not None and "Darkshore" not in r.current.guide.name, "the now step is not in the old part: " + describe(lua, r))
     reasons = set(r.skipped[i + 1].reason for i in range(len(r.skipped)))
-    check("du har växt ur den här delen" in reasons, "gamla quests hoppas över med skäl")
+    check("you outgrew this part" in reasons, "old quests are skipped with a reason")
 
-    print("\n6) Senare-knappen")
+    print("\n6) The Later button")
     lua.execute("""
       GAME = MakeGame({ level = 21, race = 'human', class = 'warrior', completed = DM_DONE })
       local r = SF.Sync.Run(GUIDES, GAME, { later = {}, sticky = {} })
@@ -800,31 +1103,31 @@ def main():
     """)
     first_key = lua.globals().FIRST.key
     r = run(lua, "{ level = 21, race = 'human', class = 'warrior', completed = DM_DONE }")
-    check(r.current is not None and r.current.key != first_key, "nästa steg tar över: " + describe(lua, r))
+    check(r.current is not None and r.current.key != first_key, "the next step takes over: " + describe(lua, r))
     later_id = list(lua.globals().LATER.keys())[0]
     still = lua.eval("function(id) for _,g in ipairs(RESULT.guides) do for _,s in ipairs(g.steps) do if s.status=='todo' then for _,q in ipairs(s.todoQuests or {}) do if q.id==id then return true end end end end end return false end")(later_id)
-    check(not still, "den sparade questen finns inte kvar som att-göra")
+    check(not still, "the saved quest is no longer a to-do")
     lua.execute("STORE = nil")
 
-    print("\n7) Alla quests i guiden klara")
+    print("\n7) All quests in the guide done")
     lua.execute("ALL = QuestsUpTo(GUIDES, 60)")
     r = run(lua, "{ level = 60, race = 'human', class = 'warrior', completed = ALL }")
-    check(r.current is None, "inget steg kvar (%s)" % describe(lua, r))
+    check(r.current is None, "no steps left (%s)" % describe(lua, r))
 
-    print("\n8) Kön till rutten (Sync)")
+    print("\n8) The route queue (Sync)")
     r = run(lua, "{ level = 22, race = 'human', class = 'warrior', completed = DONE5, log = LOG5 }")
-    check(len(r.queue) > 0 and r.queue[1].key == r.current.key, "kön börjar med nu-steget (%d steg i kön)" % len(r.queue))
+    check(len(r.queue) > 0 and r.queue[1].key == r.current.key, "the queue starts with the now step (%d steps in the queue)" % len(r.queue))
     behind_names = [r.behindSteps[i + 1].guide.name for i in range(len(r.behindSteps))]
-    check(len(behind_names) > 0 and all("Darkshore" in x for x in behind_names), "gamla quests ligger som extra steg (%d)" % len(behind_names))
+    check(len(behind_names) > 0 and all("Darkshore" in x for x in behind_names), "old quests are extra steps (%d)" % len(behind_names))
     in_queue = lua.eval("function() for _, s in ipairs(RESULT.queue) do if s.behind then return true end end return false end")()
-    check(not in_queue, "kön har inga gamla steg")
+    check(not in_queue, "the queue has no old steps")
 
-    print("\n9) Rutten (Router) med påhittade platser")
+    print("\n9) The route (Router) with made-up places")
     load_addon_file(lua, "Router.lua")
     load_addon_file(lua, "XP.lua")
     lua.execute(ROUTER_HELPERS)
     lua.execute("""
-      -- TUG-ordning: ta q1 (0), ta q2 (500), gör q1 (480), lämna q1 (10), lämna q2 (505)
+      -- TUG order: take q1 (0), take q2 (500), do q1 (480), turn in q1 (10), turn in q2 (505)
       A = S('A', 'accept', {{'QA', 1}}, 0, 0)
       B = S('B', 'accept', {{'QA', 2}}, 500, 0)
       C = S('C', 'do',     {{'QC', 1}}, 480, 0)
@@ -833,11 +1136,11 @@ def main():
       P1 = Plan({A, B, C, D, E}, {}, P(0, 0))
     """)
     order = lua.eval("Keys(P1.route)").split(",")
-    check(order.index("A") < order.index("C") < order.index("D"), "q1: ta, göra, lämna i rätt ordning (%s)" % ",".join(order))
-    check(order.index("B") < order.index("E"), "q2: ta före lämna")
+    check(order.index("A") < order.index("C") < order.index("D"), "q1: take, do, turn in in the right order (%s)" % ",".join(order))
+    check(order.index("B") < order.index("E"), "q2: take before turn-in")
     tug = lua.eval("Yards({A, B, C, D, E}, P(0, 0))")
-    check(lua.globals().P1.yards <= tug, "rutten är inte längre än TUG:s ordning (%d mot %d yd)" % (lua.globals().P1.yards, tug))
-    check(lua.eval("P1.info[P1.route[1]].dist") == 0, "första steget är där du står")
+    check(lua.globals().P1.yards <= tug, "the route is not longer than TUG's order (%d vs %d yd)" % (lua.globals().P1.yards, tug))
+    check(lua.eval("P1.info[P1.route[1]].dist") == 0, "the first step is where you stand")
 
     lua.execute("""
       X1 = S('X1', 'accept', {{'QA', 11}}, 100, 0)
@@ -847,8 +1150,8 @@ def main():
       Y2 = S('Y2', 'accept', {{'QA', 22}}, 2000, 0)
       SWITCH = Plan({Y1, Y2}, {}, P(0, 0), 'Y2')
     """)
-    check(lua.eval("KEEP.route[1].key") == "X2", "behåller nu-steget när ett byte sparar lite (inget fladder)")
-    check(lua.eval("SWITCH.route[1].key") == "Y1" and lua.eval("SWITCH.switched") is True, "byter när du gått en annan väg")
+    check(lua.eval("KEEP.route[1].key") == "X2", "keeps the now step when a switch saves little (no flicker)")
+    check(lua.eval("SWITCH.route[1].key") == "Y1" and lua.eval("SWITCH.switched") is True, "switches when you took another path")
 
     lua.execute("""
       N1 = S('N1', 'accept', {{'QA', 31}}, 0, 0)
@@ -858,8 +1161,8 @@ def main():
       EXTRA = Plan({N1, N2}, {OLD_NEAR, OLD_FAR}, P(0, 0))
     """)
     order = lua.eval("Keys(EXTRA.route)").split(",")
-    check("OLD_NEAR" in order and "OLD_FAR" not in order, "gamla quests på vägen tas med, långt bort gör de inte (%s)" % ",".join(order))
-    check(lua.eval("EXTRA.info[OLD_NEAR].reasons[1]") == "på vägen", "skälet \"på vägen\" visas")
+    check("OLD_NEAR" in order and "OLD_FAR" not in order, "old quests on the way are included, far away ones are not (%s)" % ",".join(order))
+    check(lua.eval("EXTRA.info[OLD_NEAR].reasons[1]") == "on the way", "the reason \"on the way\" is shown")
 
     lua.execute("""
       F1 = S('F1', 'accept', {{'QA', 41}}, 900, 0)
@@ -867,10 +1170,10 @@ def main():
       F2 = S('F2', 'accept', {{'QA', 42}}, 0, 0)
       FLYP = Plan({F1, FLY, F2}, {}, P(0, 0))
     """)
-    check(lua.eval("Keys(FLYP.route)") == "F1,FLY,F2", "en flygning flyttas aldrig, och inget hoppar över den")
-    check(lua.eval("Keys(Plan({A, B}, {}, nil).route)") == "A,B", "utan position (t.ex. i en instans) gäller TUG:s ordning")
+    check(lua.eval("Keys(FLYP.route)") == "F1,FLY,F2", "a flight is never moved, and nothing jumps past it")
+    check(lua.eval("Keys(Plan({A, B}, {}, nil).route)") == "A,B", "without a position (e.g. in an instance) TUG's order applies")
 
-    print("\n10) Rutten på riktiga guidesteg")
+    print("\n10) The route on real guide steps")
     lua.execute("""
       GAME = MakeGame({ level = 21, race = 'human', class = 'warrior', completed = DM_DONE })
       local r = SF.Sync.Run(GUIDES, GAME, { later = {}, sticky = {} })
@@ -896,17 +1199,17 @@ def main():
       REAL_N = #REAL.route; QUEUE_N = #r.queue
     """)
     g = lua.globals()
-    check(g.REAL_N >= g.QUEUE_N, "alla %d steg finns kvar i rutten" % g.QUEUE_N)
-    check(g.REAL_OK, "ingen quest lämnas in före den tas eller görs")
-    check(g.REAL_MS < 150, "planeringen går snabbt (%.0f ms)" % g.REAL_MS)
+    check(g.REAL_N >= g.QUEUE_N, "all %d steps are still in the route" % g.QUEUE_N)
+    check(g.REAL_OK, "no quest is turned in before it is taken or done")
+    check(g.REAL_MS < 150, "planning is fast (%.0f ms)" % g.REAL_MS)
 
     print("\n11) XP")
     X = lua.eval("SF.XP")
     check(X.BaseQuestXP(10) == 1010, "quest level 10 ger ~1010 XP (%s)" % X.BaseQuestXP(10))
-    check(X.LowLevelFactor(10, 16) == 0.8 and X.LowLevelFactor(10, 15) == 1, "låg quest ger mindre XP")
-    check(X.MobXP(10, 10) == 95, "mob på din level: 95 XP på level 10 (%s)" % X.MobXP(10, 10))
-    check(X.MobXP(12, 10) == 104, "högre mob ger mer (%s)" % X.MobXP(12, 10))
-    check(X.MobXP(1, 10) == 0, "grå mob ger inget")
+    check(X.LowLevelFactor(10, 16) == 0.8 and X.LowLevelFactor(10, 15) == 1, "low quest gives less XP")
+    check(X.MobXP(10, 10) == 95, "mob at your level: 95 XP at level 10 (%s)" % X.MobXP(10, 10))
+    check(X.MobXP(12, 10) == 104, "higher mob gives more (%s)" % X.MobXP(12, 10))
+    check(X.MobXP(1, 10) == 0, "gray mob gives nothing")
     lua.execute("""
       GAME = MakeGame({ level = 21, race = 'human', class = 'warrior', levels = { [501] = 20 } })
       GAME.LogXP = function(id) if id == 502 then return 1234 end end
@@ -915,10 +1218,10 @@ def main():
       TURNIN = { kind = 'turnin', todoQuests = { { kind = 'QT', id = 501 }, { kind = 'QT', id = 502 } } }
       SXP, SEXACT = SF.XP.StepXP(TURNIN, GAME.Player(), GAME)
     """)
-    check(abs(g.AH - 2) < 0.01, "2 level före TUG i början av 20-22-delen")
-    check(g.SXP == 1234 + X.BaseQuestXP(20) and g.SEXACT is False, "inlämning: exakt XP från loggen + uppskattning (%d)" % g.SXP)
+    check(abs(g.AH - 2) < 0.01, "2 levels ahead of TUG at the start of the 20-22 part")
+    check(g.SXP == 1234 + X.BaseQuestXP(20) and g.SEXACT is False, "turn-in: exact XP from the log + estimate (%d)" % g.SXP)
 
-    print("\n13) Tempo och långsamma quests (Speed)")
+    print("\n13) Pace and slow quests (Speed)")
     load_addon_file(lua, "Speed.lua")
     load_addon_file(lua, "Grind.lua")
     lua.execute("""
@@ -943,22 +1246,22 @@ def main():
       SF.Speed.Learn(PACE, 500, 1)   -- afk: ignored
     """)
     solo = lua.eval("SOLO")
-    check(isinstance(solo[5], str) and solo[5].startswith("långsam"), "quest med lång omväg hoppas över: \"%s\"" % solo[5])
-    check(solo[1] is False and solo[2] is False and solo[4] is False, "vanliga quests behålls")
-    check(isinstance(solo[6], str) and "hela kedjan" in solo[6] and solo[9] == "kedjan hoppas över",
-          "hela kedjan värderas och hoppas över ihop (%s / %s)" % (solo[6], solo[9]))
-    check(solo[3] is False, "kort quest med en bra uppföljare behålls")
-    check(solo[7] == "elite: gör i grupp" and lua.eval("GROUP[7]") != "elite: gör i grupp" and lua.eval("GROUP[7]") is False,
-          "elite hoppas över solo men inte i grupp")
-    check(abs(lua.eval("PACE.unit") - 14.9) < 0.01 and lua.eval("PACE.samples") == 1, "tempot lärs in (%.1f s per kill), afk räknas inte" % lua.eval("PACE.unit"))
-    check(lua.eval("SF.Speed.Share(1)") > lua.eval("SF.Speed.Share(0)") > lua.eval("SF.Speed.Share(-1)"), "före TUG = kräsnare, efter TUG = snällare")
+    check(isinstance(solo[5], str) and solo[5].startswith("slow"), "quest with a long detour is skipped: \"%s\"" % solo[5])
+    check(solo[1] is False and solo[2] is False and solo[4] is False, "normal quests are kept")
+    check(isinstance(solo[6], str) and "whole chain" in solo[6] and solo[9] == "chain is skipped",
+          "the whole chain is valued and skipped together (%s / %s)" % (solo[6], solo[9]))
+    check(solo[3] is False, "short quest with a good follow-up is kept")
+    check(solo[7] == "elite: do in a group" and lua.eval("GROUP[7]") != "elite: do in a group" and lua.eval("GROUP[7]") is False,
+          "elite is skipped solo but not in a group")
+    check(abs(lua.eval("PACE.unit") - 14.9) < 0.01 and lua.eval("PACE.samples") == 1, "pace is learned (%.1f s per kill), afk does not count" % lua.eval("PACE.unit"))
+    check(lua.eval("SF.Speed.Share(1)") > lua.eval("SF.Speed.Share(0)") > lua.eval("SF.Speed.Share(-1)"), "ahead of TUG = pickier, behind TUG = kinder")
 
-    print("\n14) Grind och grupp-XP")
+    print("\n14) Grind and group XP")
     check(lua.eval("SF.Grind.Kills(1000, 100, 0)") == 10 and lua.eval("SF.Grind.Kills(1000, 100, 600)") == 5
-          and lua.eval("SF.Grind.Kills(1000, 100, 200)") == 8, "rested XP räknas in i antal kills")
-    check(abs(lua.eval("SF.XP.GroupShare(3)") - 1.166 / 3) < 1e-6, "mob-XP delas i grupp (med gruppbonus)")
-    check(lua.eval("SF.XP.XPTo({ level = 21, xp = 3000, xpMax = 10000 }, 22)") == 7000, "XP kvar till nästa level")
-    check(lua.eval("SF.XP.XPTo({ level = 21, xp = 3000, xpMax = 10000 }, 21.5)") == 2000, "XP kvar till halva leveln (21.5)")
+          and lua.eval("SF.Grind.Kills(1000, 100, 200)") == 8, "rested XP counts in the number of kills")
+    check(abs(lua.eval("SF.XP.GroupShare(3)") - 1.166 / 3) < 1e-6, "mob XP is split in a group (with group bonus)")
+    check(lua.eval("SF.XP.XPTo({ level = 21, xp = 3000, xpMax = 10000 }, 22)") == 7000, "XP left to next level")
+    check(lua.eval("SF.XP.XPTo({ level = 21, xp = 3000, xpMax = 10000 }, 21.5)") == 2000, "XP left to half the level (21.5)")
 
     load_addon_file(lua, "Group.lua")
     lua.execute("""
@@ -974,17 +1277,20 @@ def main():
       GP.members = {}
     """)
     pen = list(lua.globals().PEN.values())
-    check(pen[0] < pen[1] and pen[0] < pen[2], "steg alla behöver kommer före steg bara en behöver")
-    check(pen[5] == pen[3] < pen[4], "ikapp: allt Kalle behöver först (delat eller inte), resten sist")
+    check(pen[0] < pen[1] and pen[0] < pen[2], "steps everyone needs come before steps only one needs")
+    check(pen[5] == pen[3] < pen[4], "catch-up: everything Kalle needs first (shared or not), the rest last")
     check(lua.globals().BEHIND == "Kalle" and abs(lua.globals().GAP - 2.1) < 0.01 and lua.globals().NOBODY is None,
-          "den som ligger 1,5+ level efter hittas (Kalle, 2,1), annars ingen")
+          "whoever is 1.5+ levels behind is found (Kalle, 2.1), otherwise nobody")
 
     smoke_test(files)
     group_test(files)
     prereq_test(files)
     group_prereq_test(files)
+    qol_pure_test()
+    qol_game_test(files)
+    options_test(files)
 
-    print("\n" + ("ALLA TESTER OK" if not failures else "%d TEST(ER) MISSLYCKADES" % len(failures)))
+    print("\n" + ("ALL TESTS OK" if not failures else "%d TEST(S) FAILED" % len(failures)))
     sys.exit(1 if failures else 0)
 
 

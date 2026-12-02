@@ -247,6 +247,17 @@ function G.ItemName(id, fallback)
   return name or fallback or ("item " .. id)
 end
 
+-- Items with a "Use:" effect have a spell.
+function G.ItemUsable(id)
+  local fn = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+  return fn and fn(id) ~= nil or false
+end
+
+function G.ItemIcon(id)
+  local fn = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+  return fn and fn(id) or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+
 -- Quest XP straight from the quest log (exact, includes the low-level penalty).
 -- Selecting a log entry fires QUEST_LOG_UPDATE, so each quest is read only once.
 local logXP = {}

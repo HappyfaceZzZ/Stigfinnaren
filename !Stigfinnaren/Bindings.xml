@@ -1,0 +1,6 @@
+<Bindings>
+  <Binding name="STIGFINNAREN_TOGGLE" header="STIGFINNAREN" category="ADDONS">Stigfinnaren.ToggleWindow()</Binding>
+  <Binding name="STIGFINNAREN_LATER" category="ADDONS">Stigfinnaren.LaterNow()</Binding>
+  <Binding name="CLICK StigfinnarenItemButton:LeftButton" category="ADDONS"/>
+  <Binding name="CLICK StigfinnarenTargetButton:LeftButton" category="ADDONS"/>
+</Bindings>

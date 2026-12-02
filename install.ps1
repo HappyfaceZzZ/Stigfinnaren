@@ -1,17 +1,17 @@
-﻿<#
+<#
   Stigfinnaren - installation
 
-  Kör:   .\installera.ps1            installerar (kopierar) Stigfinnaren
-         .\installera.ps1 -Dev       länkar projektmappen till WoW, så räcker /reload i spelet
-         .\installera.ps1 -Avinstallera
+  Run:   .\install.ps1              installs (copies) Stigfinnaren
+         .\install.ps1 -Dev         links the project folder into WoW, so /reload in game is enough
+         .\install.ps1 -Uninstall
 
-  Skriptet hittar WoW själv, kollar att Guidelime, TUG och Questie finns och är påslagna,
-  och sparar en backup av en gammal Stigfinnaren innan den byts ut.
+  The script finds WoW by itself, checks that Guidelime, TUG and Questie are there and enabled,
+  and keeps a backup of an old Stigfinnaren before replacing it.
 #>
 [CmdletBinding()]
 param(
   [switch]$Dev,
-  [switch]$Avinstallera,
+  [switch]$Uninstall,
   [string]$WowPath,
   [string]$Flavor = "_forever_"
 )
@@ -21,12 +21,12 @@ $AddonName = "!Stigfinnaren"
 $Source    = Join-Path $PSScriptRoot $AddonName
 $BackupDir = Join-Path $env:LOCALAPPDATA "Stigfinnaren\backup"
 
-function Write-Ok   ($t) { Write-Host "  [OK]    $t" -ForegroundColor Green }
-function Write-Warn ($t) { Write-Host "  [OBS]   $t" -ForegroundColor Yellow }
-function Write-Bad  ($t) { Write-Host "  [SAKNAS] $t" -ForegroundColor Red }
+function Write-Ok   ($t) { Write-Host "  [OK]      $t" -ForegroundColor Green }
+function Write-Warn ($t) { Write-Host "  [NOTE]    $t" -ForegroundColor Yellow }
+function Write-Bad  ($t) { Write-Host "  [MISSING] $t" -ForegroundColor Red }
 function Write-Step ($t) { Write-Host ""; Write-Host $t -ForegroundColor Cyan }
 
-# 1. Hitta WoW ----------------------------------------------------------------
+# 1. Find WoW -------------------------------------------------------------------
 function Find-Wow {
   if ($WowPath) { return $WowPath }
   $candidates = @()
@@ -48,8 +48,8 @@ function Find-Wow {
 Write-Step "Stigfinnaren - installation"
 $wow = Find-Wow
 if (-not $wow) {
-  Write-Bad "Hittade inte World of Warcraft med mappen $Flavor."
-  Write-Host "  Kör igen med sökväg:  .\installera.ps1 -WowPath 'D:\World of Warcraft'"
+  Write-Bad "Could not find World of Warcraft with the folder $Flavor."
+  Write-Host "  Run again with a path:  .\install.ps1 -WowPath 'D:\World of Warcraft'"
   exit 1
 }
 $addons = Join-Path $wow "$Flavor\Interface\AddOns"
@@ -57,25 +57,25 @@ New-Item -ItemType Directory -Force -Path $addons | Out-Null
 $target = Join-Path $addons $AddonName
 Write-Ok "WoW: $wow ($Flavor)"
 
-# Avinstallera ------------------------------------------------------------------
-if ($Avinstallera) {
+# Uninstall ---------------------------------------------------------------------
+if ($Uninstall) {
   if (Test-Path $target) {
     $item = Get-Item $target -Force
     if ($item.LinkType) { $item.Delete() } else { Remove-Item $target -Recurse -Force }
-    Write-Ok "Stigfinnaren är borttagen. Dina inställningar i WTF-mappen finns kvar."
+    Write-Ok "Stigfinnaren is removed. Your settings in the WTF folder are kept."
   } else {
-    Write-Ok "Stigfinnaren var inte installerad."
+    Write-Ok "Stigfinnaren was not installed."
   }
   exit 0
 }
 
 if (-not (Test-Path (Join-Path $Source "$AddonName.toc"))) {
-  Write-Bad "Hittar inte $AddonName bredvid skriptet ($Source)."
+  Write-Bad "Cannot find $AddonName next to the script ($Source)."
   exit 1
 }
 
-# 2. Beroenden -------------------------------------------------------------------
-Write-Step "Kollar addons som Stigfinnaren behöver"
+# 2. Dependencies ---------------------------------------------------------------
+Write-Step "Checking addons Stigfinnaren needs"
 
 function Get-TocVersion($folder) {
   $tocs = Get-ChildItem -Path $folder -Filter *.toc -ErrorAction SilentlyContinue
@@ -86,7 +86,7 @@ function Get-TocVersion($folder) {
   return "?"
 }
 
-# Addons som är avstängda står som "Namn: disabled" i WTF\Account\...\AddOns.txt
+# Disabled addons are listed as "Name: disabled" in WTF\Account\...\AddOns.txt
 $disabled = @{}
 $wtf = Join-Path $wow "$Flavor\WTF\Account"
 if (Test-Path $wtf) {
@@ -98,9 +98,9 @@ if (Test-Path $wtf) {
 }
 
 $deps = @(
-  @{ Name = "Guidelime";              Why = "läser in guiden";            Required = $true },
-  @{ Name = "GuideLime_TUGs_Forever"; Why = "själva TUG-guiden";          Required = $true },
-  @{ Name = "Questie";                Why = "questnamn, nivåer, alternativa quests"; Required = $false }
+  @{ Name = "Guidelime";              Why = "loads the guide";            Required = $true },
+  @{ Name = "GuideLime_TUGs_Forever"; Why = "the TUG guide itself";       Required = $true },
+  @{ Name = "Questie";                Why = "quest names, levels, alternative quests"; Required = $false }
 )
 $missing = 0
 foreach ($d in $deps) {
@@ -108,26 +108,26 @@ foreach ($d in $deps) {
   if (Test-Path $path) {
     $v = Get-TocVersion $path
     if ($disabled.ContainsKey($d.Name)) {
-      Write-Warn "$($d.Name) $v finns men är avstängd på någon karaktär. Slå på den i addon-listan."
+      Write-Warn "$($d.Name) $v is there but disabled on some character. Enable it in the addon list."
     } else {
       Write-Ok "$($d.Name) $v  ($($d.Why))"
     }
   } elseif ($d.Required) {
-    Write-Bad "$($d.Name) - $($d.Why). Installera den via CurseForge-appen."
+    Write-Bad "$($d.Name) - $($d.Why). Install it with the CurseForge app."
     $missing++
   } else {
-    Write-Warn "$($d.Name) saknas - Stigfinnaren fungerar, men visar färre questnamn."
+    Write-Warn "$($d.Name) is missing - Stigfinnaren works, but shows fewer quest names."
   }
 }
 
-# 3. Installera -------------------------------------------------------------------
-Write-Step "Installerar Stigfinnaren"
+# 3. Install --------------------------------------------------------------------
+Write-Step "Installing Stigfinnaren"
 
 if (Test-Path $target) {
   $item = Get-Item $target -Force
   if ($item.LinkType) {
     if ($Dev -and ($item.Target -contains $Source -or "$($item.Target)" -eq $Source)) {
-      Write-Ok "Länken finns redan: $target -> $Source"
+      Write-Ok "The link already exists: $target -> $Source"
       $linked = $true
     } else {
       $item.Delete()
@@ -137,28 +137,28 @@ if (Test-Path $target) {
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
     $backup = Join-Path $BackupDir "$AddonName-$stamp"
     Move-Item -Path $target -Destination $backup
-    Write-Ok "Gamla versionen sparad i $backup"
+    Write-Ok "Old version saved in $backup"
   }
 }
 
 if ($Dev) {
   if (-not $linked) {
     New-Item -ItemType Junction -Path $target -Target $Source | Out-Null
-    Write-Ok "Utvecklarläge: $target -> $Source"
+    Write-Ok "Developer mode: $target -> $Source"
   }
-  Write-Host "  Ändra filerna i projektmappen och skriv /reload i spelet."
+  Write-Host "  Edit the files in the project folder and type /reload in game."
 } else {
   Copy-Item -Path $Source -Destination $target -Recurse
   $ver = Get-TocVersion $target
-  Write-Ok "Stigfinnaren $ver installerad i $target"
+  Write-Ok "Stigfinnaren $ver installed in $target"
 }
 
-# 4. Klart --------------------------------------------------------------------------
-Write-Step "Klart"
+# 4. Done -----------------------------------------------------------------------
+Write-Step "Done"
 if (Get-Process -Name "Wow*" -ErrorAction SilentlyContinue) {
-  Write-Warn "WoW är igång. Skriv /reload i spelet (eller logga ut och in)."
+  Write-Warn "WoW is running. Type /reload in game (or log out and in)."
 }
 if ($missing -gt 0) {
-  Write-Warn "$missing addon(s) saknas. Stigfinnaren startar, men visar ingen guide förrän de finns."
+  Write-Warn "$missing addon(s) missing. Stigfinnaren starts, but shows no guide until they are there."
 }
-Write-Host "  I spelet: fönstret ligger under minikartan. /sf visar alla kommandon."
+Write-Host "  In game: the window sits below the minimap. /sf shows all commands."

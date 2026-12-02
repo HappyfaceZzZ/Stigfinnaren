@@ -104,7 +104,7 @@ function R.Plan(o)
         end
         if close then
           extraCount = extraCount + 1
-          info[e] = { point = p, order = 1000 + extraCount, reasons = { "på vägen" }, extra = true }
+          info[e] = { point = p, order = 1000 + extraCount, reasons = { "on the way" }, extra = true }
           seg[#seg + 1] = e
         end
       end
@@ -192,15 +192,15 @@ function R.Plan(o)
         if not info[t].extra and info[t].order < inf.order then tugRank = tugRank + 1 end
       end
       if k == 1 and inf.order > 1 then
-        inf.reasons[#inf.reasons + 1] = switched and "du gick en annan väg" or "närmast just nu"
+        inf.reasons[#inf.reasons + 1] = switched and "you took another path" or "closest right now"
       elseif k - 1 < tugRank then
-        inf.reasons[#inf.reasons + 1] = "närmare än TUG:s ordning"
+        inf.reasons[#inf.reasons + 1] = "closer than TUG's order"
       end
     end
     local nxt = order[k + 1]
     if nxt then
       local d = dist(inf.point, info[nxt].point)
-      if d and d <= R.NEAR then inf.reasons[#inf.reasons + 1] = "samma område som nästa" end
+      if d and d <= R.NEAR then inf.reasons[#inf.reasons + 1] = "same area as next" end
     end
   end
 

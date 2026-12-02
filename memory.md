@@ -40,20 +40,22 @@ EgnaWowAddons: the user's own WoW addons. Current project: "Stigfinnaren"
 - Questie (GPL-3) is the runtime data source for coordinates/quest requirements.
 - User prefers seeing UI without launching WoW: HTML mockups and an offline
   Lua simulator with mocked WoW API.
-- User communicates in Swedish.
+- User communicates in Swedish, but ALL addon text is English (user, 2026-12-02:
+  "Allt måste vara på engelska"): UI, chat, reasons, slash commands, README, tests,
+  installer (`install.ps1`). PLAN.md and old mockups are still Swedish.
 - Priority: fastest possible leveling (XP focus); professions later; Alliance
   first; route is class-agnostic but class quests must be surfaced.
 - UX: no button presses (auto-complete from game events), no modes; TUG order is
-  the default and deviations need a visible reason. Only button: "Senare".
+  the default and deviations need a visible reason. Only button: "Later".
 - Visual reference: the window style of `mockup/stigfinnaren.html` (user found it
   much nicer than a minimal tooltip-like frame). `mockup/ingame.html` uses it.
-- No hosting or auto-update: the user tracks updates and reruns installera.ps1.
+- No hosting or auto-update: the user tracks updates and reruns install.ps1.
 - Ask before committing.
 - Round 2 (2026-12-02): slow quests auto-skipped with a reason; group leveling with
-  everyone running Stigfinnaren and one shared route; Senare returns in a group.
+  everyone running Stigfinnaren and one shared route; Later returns in a group.
 - Catch-up help is a CHOICE (user asked): when someone is 1.5+ levels behind, or
-  behind in quests (others already did them), the addon asks the group once (Ja/Nej
-  card, synced via "C" message); `/sf ikapp`. Ja = that person's most valuable steps first.
+  behind in quests (others already did them), the addon asks the group once (Yes/No
+  card, synced via "C" message); `/sf catchup`. Yes = that person's most valuable steps first.
 - Only TUG quests matter (user: "bara quests som är värda att göra, dvs TUG"); log
   quests outside TUG are ignored.
 - Must work when installed mid-zone at any level: everything comes from game state
@@ -62,3 +64,13 @@ EgnaWowAddons: the user's own WoW addons. Current project: "Stigfinnaren"
   the run back).
 - Group step lists only reach ~60 steps ahead: never treat steps beyond someone's
   list ("horizon") as "only one person needs it".
+- QoL/speed (2026-12-02, user: "Do them all"): Auto.lua (auto accept only route-wanted
+  TUG quests, hand in TUG quests, Shift pauses; rewards: an upgrade is left to the
+  player, otherwise highest sell value; auto flight on "fly" steps; vendor sell/repair;
+  bag warning), Buttons.lua (secure quest-item + target buttons, only changed out of
+  combat; Bindings.xml), Clock.lua (real seconds per quest, per account in
+  StigfinnarenDB.questTimes, used by Speed.Value instead of the estimate), GP.Meet
+  (meet-up card when the group is split). Each part has a /sf toggle.
+- Settings: Options.lua (options page under AddOns, Settings API with InterfaceOptions
+  fallback) and MinimapIcon.lua (LibDBIcon from Guidelime/Questie so EllesmereUIMinimap
+  can collect it; own button if missing). All switches go through Main's SF.SetOption.

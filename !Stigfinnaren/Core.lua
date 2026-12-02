@@ -23,6 +23,13 @@ SF.color = {
   border= { 0.54, 0.43, 0.16 },
 }
 
+-- Key bindings (Bindings.xml): names shown in the game's Key Bindings window.
+BINDING_HEADER_STIGFINNAREN = "Stigfinnaren"
+BINDING_NAME_STIGFINNAREN_TOGGLE = "Show/hide the window"
+BINDING_NAME_STIGFINNAREN_LATER = "Later on the current quest"
+_G["BINDING_NAME_CLICK StigfinnarenItemButton:LeftButton"] = "Use the quest item"
+_G["BINDING_NAME_CLICK StigfinnarenTargetButton:LeftButton"] = "Target the quest mob"
+
 function SF.Hex(c) return string.format("ff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
 function SF.Colorize(text, c) return "|c" .. SF.Hex(c) .. text .. "|r" end
 
@@ -58,7 +65,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     local ok, err = pcall(fn, ...)
     if not ok and (SF.debug or not reported[event]) then
       reported[event] = true
-      SF.Print("Fel i " .. event .. ": " .. tostring(err))
+      SF.Print("Error in " .. event .. ": " .. tostring(err))
     end
   end
 end)
@@ -68,7 +75,7 @@ function SF.Try(where, fn, ...)
   local ok, err = pcall(fn, ...)
   if not ok and (SF.debug or not reported[where]) then
     reported[where] = true
-    SF.Print("Fel i " .. where .. ": " .. tostring(err))
+    SF.Print("Error in " .. where .. ": " .. tostring(err))
   end
   return ok
 end

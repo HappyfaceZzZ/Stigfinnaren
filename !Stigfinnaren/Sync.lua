@@ -72,16 +72,16 @@ local function applies(step, player)
 end
 
 -- State of one quest element: "done", "todo", or "skip" + reason.
-local OUTGROWN = "du har växt ur den här delen"
-local GRAY = "grå quest, ger nästan ingen XP"
+local OUTGROWN = "you outgrew this part"
+local GRAY = "gray quest, almost no XP"
 -- skipped for one of these, a quest is still done if it unlocks something worth it
 local RESCUABLE = { [OUTGROWN] = true, [GRAY] = true, valfri = true }
 
 local function questState(q, guide, player, Game, ctx)
   local id = q.id
   local later, skippedIds, avoid, group = ctx.later, ctx.skippedIds, ctx.avoid, ctx.group
-  -- "Senare" means "with friends": in a group those quests are back
-  if later[id] and not group and not Game.IsCompleted(id) then return "skip", "Senare" end
+  -- "Later" means "with friends": in a group those quests are back
+  if later[id] and not group and not Game.IsCompleted(id) then return "skip", "Later" end
   local inLog = Game.LogQuest(id)
   -- too slow for the XP, or elite while solo (decided by Speed); only before you take it
   if avoid[id] and not inLog and not Game.IsCompleted(id) then return "skip", avoid[id] end
@@ -107,7 +107,7 @@ local function questState(q, guide, player, Game, ctx)
   end
   -- a prerequisite is neither done nor on the way: can't be taken
   if ctx.blocked[id] then return "skip", ctx.blocked[id] end
-  if Game.ExclusiveDone(id) then return "skip", "du gjorde en alternativ quest" end
+  if Game.ExclusiveDone(id) then return "skip", "you did an alternative quest" end
   -- an old or gray quest that opens a better one later: do it anyway
   if ctx.rescue[id] then
     q.unlocks = ctx.rescue[id].name
@@ -178,8 +178,8 @@ local function findBlocked(selected, Game, prevRescue, avoid)
           if ok then
             after[id] = wait
           else
-            blocked[id] = "kräver först: " .. Game.QuestName(why)
-              .. ((avoid and avoid[why]) and ", som inte är värd omvägen" or "")
+            blocked[id] = "requires first: " .. Game.QuestName(why)
+              .. ((avoid and avoid[why]) and ", not worth the detour" or "")
             coming[id] = nil
             changed = true
           end
@@ -264,10 +264,10 @@ function S.Pass1(selected, player, Game, ctx, sticky)
           local inLog = false
           for _, q in ipairs(todo) do if Game.LogQuest(q.id) or q.unlocks then inLog = true end end
           if not inLog then
-            step.status, step.reason = "skip", "valfri"
+            step.status, step.reason = "skip", "optional"
             for _, q in ipairs(todo) do
-              q.state, q.reason = "skip", "valfri"
-              if q.kind == "QA" then skippedIds[q.id] = "valfri" end
+              q.state, q.reason = "skip", "optional"
+              if q.kind == "QA" then skippedIds[q.id] = "optional" end
             end
           end
         end
@@ -340,10 +340,10 @@ function S.Collect(selected, player, Game)
         elseif #result.upcoming < 8 then
           result.upcoming[#result.upcoming + 1] = step
         end
-      elseif step.status == "skip" and #step.quests > 0 and step.reason ~= "Senare"
+      elseif step.status == "skip" and #step.quests > 0 and step.reason ~= "Later"
           and (not result.guideIndex or gi <= result.guideIndex) then
         for _, q in ipairs(step.quests) do
-          if q.state == "skip" and q.reason ~= "valfri" and not seenSkip[q.id] then
+          if q.state == "skip" and q.reason ~= "optional" and not seenSkip[q.id] then
             seenSkip[q.id] = true
             result.skipped[#result.skipped + 1] = { step = step, quest = q, reason = q.reason }
           end
@@ -363,7 +363,7 @@ function S.Collect(selected, player, Game)
 end
 
 -- Human readable label for a step (Swedish).
-local VERB = { accept = "Ta", ["do"] = "Gör", turnin = "Lämna in" }
+local VERB = { accept = "Take", ["do"] = "Do", turnin = "Turn in" }
 
 function S.Label(step, Game)
   local k = step.kind
@@ -371,25 +371,25 @@ function S.Label(step, Game)
     local qs = (step.todoQuests and #step.todoQuests > 0) and step.todoQuests or step.quests
     local first = Game.QuestName(qs[1].id, qs[1].name)
     if #qs == 1 then return VERB[k] .. ": " .. first end
-    return VERB[k] .. ": " .. first .. " + " .. (#qs - 1) .. " till"
-  elseif k == "fly" then return "Flyg till " .. (step.fly or "")
+    return VERB[k] .. ": " .. first .. " + " .. (#qs - 1) .. " more"
+  elseif k == "fly" then return "Fly to " .. (step.fly or "")
   elseif k == "hearth" then
     local cd = Game.HearthCooldown and Game.HearthCooldown() or 0
-    if cd > 0 then return string.format("Hearthstone (redo om %d min)", math.ceil(cd / 60)) end
-    return "Använd hearthstone"
-  elseif k == "sethearth" then return "Sätt hearth här"
-  elseif k == "fp" then return "Ta flygvägen" .. ((step.loc and step.loc.zone) and (" i " .. step.loc.zone) or "")
+    if cd > 0 then return string.format("Hearthstone (ready in %d min)", math.ceil(cd / 60)) end
+    return "Use hearthstone"
+  elseif k == "sethearth" then return "Set hearth here"
+  elseif k == "fp" then return "Get the flight path" .. ((step.loc and step.loc.zone) and (" in " .. step.loc.zone) or "")
   elseif k == "buy" then
     local n = Game.ItemName(step.item.id, step.item.name)
-    return "Köp: " .. n .. ((step.item.count or 1) > 1 and (" x" .. step.item.count) or "")
+    return "Buy: " .. n .. ((step.item.count or 1) > 1 and (" x" .. step.item.count) or "")
   elseif k == "xp" then
     if step.grind then
-      return string.format("Grinda: %s (lvl %d) till level %s", step.grind.name, step.grind.level, tostring(step.xp))
+      return string.format("Grind: %s (lvl %d) to level %s", step.grind.name, step.grind.level, tostring(step.xp))
     end
-    return "Grinda till level " .. tostring(step.xp)
+    return "Grind to level " .. tostring(step.xp)
   elseif k == "goto" then
     if step.plain and step.plain ~= "" then return step.plain end
-    return string.format("Gå till %s %.0f, %.0f", step.loc.zone or "", step.loc.x, step.loc.y)
+    return string.format("Go to %s %.0f, %.0f", step.loc.zone or "", step.loc.x, step.loc.y)
   end
   return step.plain or ""
 end

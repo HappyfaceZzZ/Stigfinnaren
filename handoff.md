@@ -1,39 +1,55 @@
 # Handoff
-Updated: 2026-12-02T17:10+01:00
+Updated: 2026-12-02T19:10+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
-Status: completed slice - prerequisites with skip-vs-run-back trade-off, TUG only; NOT yet tried in WoW
+Status: completed slice - English translation, 8 speed/QoL features, options page + minimap icon; committed on branch stigfinnaren-english-qol; NOT yet tried in WoW
 
 ## Latest request and current task
-User: there is always a trade-off between skipping a quest and running back to do
-something that unlocks something; and the addon should only care about quests worth
-doing, i.e. TUG. Done: off-guide log quests removed; gray/old/optional TUG pre-quests
-are judged by Speed (PLAN.md "Etapp 5b").
+User: "What else can we do for speed and QoL? Everything must be in English", then
+"Do them all" to the 8 proposed ideas. Both done offline. Then (19:30) "Do we have an
+addon menu? And an icon where the others are by the minimap" -> built: Options.lua
+(page under Esc > Options > AddOns, 11 switches + reset/hidden-suggestions buttons,
+/sf options) and MinimapIcon.lua (LibDBIcon via LibStub, own button fallback; left =
+window, Shift = compact, right = options; /sf minimap). Main's SF.SetOption is the one
+setter for slash, page and icon. 19:40 tests ALL TESTS OK (new section 20).
+19:45 user said "Commit": committed on new branch `stigfinnaren-english-qol` (made from
+main 3761cc0, not pushed, no remote). Next: ask whether to merge into main.
 
 ## Repository state
-- HEAD 9fc2a0e (plan + mockups only). Everything else UNCOMMITTED (whole `!Stigfinnaren/`,
-  tests/, tools/, installera.ps1, README, PLAN, memory, handoff, mockups).
-- Artifacts: mockup v4 https://claude.ai/artifact/VdxSN8mccNQobJnLLT7azD ;
-  real render https://claude.ai/artifact/7dZCZxoKGt8zFYPTgqx656 (v3, 17:05).
+- main at 3761cc0; branch `stigfinnaren-english-qol` has one commit with everything below:
+  translation (all addon .lua + toc, README, tests, render_ui, riktig.html, install.ps1
+  replacing installera.ps1 via git rm) and new files `!Stigfinnaren/Auto.lua`,
+  `Buttons.lua`, `Clock.lua`, `Bindings.xml` (untracked), edits in Main, UI, Game,
+  Group, Speed, Parser, Core, toc, tests/wow_mock.lua, tests/run_tests.py, README, memory.md.
+- Artifact (real render) https://claude.ai/artifact/7dZCZxoKGt8zFYPTgqx656 v4 (English;
+  new features don't show in its scenes, so not republished).
 
 ## Implemented and verified
-- Game: MissingPre, RequiredLevel, CanTake. Sync: up to 3 Pass1 rounds; findBlocked
-  -> "kräver först: X" (+ ", som inte är värd omvägen" when X is avoided by Speed);
-  rescue[pre] = { name, ids } for gray/outgrown/optional TUG pre-quests; q.after for
-  Router ordering; q.minLevel (Main penalty); sync.rescue exposed.
-- Speed.Value: o.unlocks(id) adds unlocked quests (+their chains) to the value,
-  o.backtrack(id) yards (Main: 2 x distance player -> giver, 4000 if another zone) to
-  the time; reason "inte värd att gå tillbaka: N min för X XP".
-- Off-guide steps (Sync.LogStep etc.) removed everywhere; only TUG quests matter.
-- Group: join for TUG quests a friend has that you CanTake (sent in T list),
-  share/getFrom/blocked annotations, horizon, QuestGap, Weigh, HelperXP (unchanged).
-- 17:08 `python tests/run_tests.py` -> ALLA TESTER OK (16: prereqs, trade-off near/far,
-  follow-up reason, level req, TUG only, level 30 mid-zone; 17: group incl. old
-  Westfall TUG quest join/share, helper kill XP, quest gap). render_ui.py clean.
+- Auto.lua: auto accept (only quests in the route's queue/join list), auto hand-in
+  (any TUG quest), gossip + greeting frames, Shift pauses; rewards: usable ilvl upgrade
+  -> left to player with a chat hint, else highest sell price; TAXIMAP_OPENED flies to
+  step.fly; MERCHANT_SHOW sells grays + repairs; bag warning (<=3 free) + now-card chip.
+- Buttons.lua: secure item button (Questie sourceItemId/requiredSourceItems you carry
+  with a Use effect, current + 3 next steps) and target button (/target from [TAR] tag,
+  else first unfinished kill objective, else a mob that drops the objective item).
+  Out-of-combat updates only. Bindings.xml: window, Later, item, target.
+- Clock.lua + Main: time per quest while active (moved/progress in last 120 s, not afk,
+  not on taxi), stored at QUEST_TURNED_IN; Speed.Value uses it instead of the estimate.
+- Group: zone name in S message (field 8); GP.Meet -> "Meet the group" card; member row
+  shows zone. Done step: PlaySound(878) + gold flash on the now card.
+- /sf auto, fly, vendor, buttons, sound toggles; /sf pace shows measured quest count.
+- 19:05 `python tests/run_tests.py` -> ALL TESTS OK (new sections 18 pure, 19 fake WoW).
+  `python tests/render_ui.py` clean.
 
 ## Remaining and next action
-- First in-game test. Unverifiable offline: real Questie prereq data on this server,
-  how the run-back estimate feels (straight-line distance x2), QuestLogPushQuest,
-  fonts/icons, TGA loading, addon-message throttling, EllesmereUIDataBars vs MainMenuExpBar.
-- Known gaps: Questie breadcrumbs/parentQuest unused; no meet-up logic for members in
-  different zones.
-- Ask before committing (work changed since last ask).
+- Unverifiable offline (check in game): C_GossipInfo.SelectActive/AvailableQuest taking
+  questID on this client, GetQuestItemInfo isUsable, TakeTaxiNode/UseContainerItem
+  behaviour, secure button clicks with key bindings (RegisterForClicks AnyUp+AnyDown may
+  fire twice), Questie fields sourceItemId/requiredSourceItems/npcDrops, PlaySound id.
+  Plus the older list: prereq data, run-back estimate, QuestLogPushQuest, fonts/icons,
+  TGA loading, message throttling, EllesmereUIDataBars vs MainMenuExpBar.
+- Also unverified in game: Settings.OpenToCategory with the category id on this client,
+  UICheckButtonTemplate/UIPanelButtonTemplate look, whether EllesmereUIMinimap collects
+  the LibDBIcon button (LibStub picks the newest LibDBIcon loaded by Guidelime/Questie).
+- New untracked files also: `!Stigfinnaren/Options.lua`, `MinimapIcon.lua`.
+- PLAN.md and old hand-made mockups are still Swedish.
+- Suggested commit: "English UI and speed/QoL helpers (auto quests, buttons, quest clock)".
