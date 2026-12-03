@@ -76,12 +76,25 @@ local OUTGROWN = "you outgrew this part"
 local GRAY = "gray quest, almost no XP"
 -- skipped for one of these, a quest is still done if it unlocks something worth it
 local RESCUABLE = { [OUTGROWN] = true, [GRAY] = true, valfri = true }
+local DUNGEON_RUN = "dungeon run (you haven't said yes to it)"
+S.DUNGEON_RUN = DUNGEON_RUN
 
 local function questState(q, guide, player, Game, ctx)
   local id = q.id
   local later, skippedIds, avoid, group = ctx.later, ctx.skippedIds, ctx.avoid, ctx.group
   -- "Later" means "with friends": in a group those quests are back
   if later[id] and not group and not Game.IsCompleted(id) then return "skip", "Later" end
+  -- dungeon quests only when you said yes to that dungeon run (a card asks): TUG's dungeon
+  -- parts like "Ruins of Lordaeron & Deadmines" would otherwise send you into a dungeon alone
+  if not Game.IsCompleted(id) and not Game.LogQuest(id) and Game.QuestDungeonZone then
+    local dz = Game.QuestDungeonZone(id)
+    if dz and not (ctx.dungeonYes and ctx.dungeonYes[dz]) then
+      q.dungeon = dz
+      return "skip", DUNGEON_RUN
+    end
+  end
+  -- Later pressed while grouped: not now, even in the group (this session)
+  if ctx.notNow and ctx.notNow[id] and not Game.IsCompleted(id) then return "skip", "Later" end
   local inLog = Game.LogQuest(id)
   -- too slow for the XP, or elite while solo (decided by Speed); only before you take it
   if avoid[id] and not inLog and not Game.IsCompleted(id) then return "skip", avoid[id] end
@@ -200,7 +213,8 @@ function S.Run(guides, Game, store)
   local avoid = store.avoid or {}
   local group = store.group and true or false
   local selected = S.SelectGuides(guides, player, Game)
-  local ctx = { later = later, avoid = avoid, group = group, blocked = {}, rescue = {} }
+  local ctx = { later = later, avoid = avoid, group = group, notNow = store.notNow,
+                dungeonYes = store.dungeonYes, blocked = {}, rescue = {} }
 
   -- pass 1: quest steps and checkable steps. Run again when prerequisites change
   -- the picture (a follow-up you can't reach, or an old quest that opens a good one).
@@ -227,7 +241,7 @@ function S.Run(guides, Game, store)
   end
 
   S.Pass2(selected)
-  local result = S.Collect(selected, player, Game)
+  local result = S.Collect(selected, player, Game, store.guideFrom)
   result.rescue = ctx.rescue
   return result
 end
@@ -313,10 +327,98 @@ function S.Pass2(selected)
 end
 
 -- collect what the UI needs
-function S.Collect(selected, player, Game)
+-- from = name of a guide part you picked: the route starts there. Earlier parts only keep
+-- the steps for quests already in your log.
+function S.Collect(selected, player, Game, from)
   local result = { player = player, guides = selected, upcoming = {}, behind = {}, skipped = {},
                    queue = {}, behindSteps = {}, doneSteps = 0, totalSteps = 0 }
   local seenSkip, seenBehind = {}, {}
+  local fromIndex
+  for gi, g in ipairs(selected) do if from and g.name == from then fromIndex = gi end end
+  result.picked = fromIndex and from or nil
+  local function inLog(step)
+    for _, q in ipairs(step.todoQuests or {}) do if Game.LogQuest(q.id) then return true end end
+    return false
+  end
+  -- quests the picked part (and later) still work on: their earlier "Take" steps stay
+  -- (TUG takes some quests one part early, e.g. Redridge quests at the end of 20-22)
+  local neededLater = {}
+  if fromIndex then
+    for gi = fromIndex, #selected do
+      for _, step in ipairs(selected[gi].steps) do
+        if step.status == "todo" then
+          for _, q in ipairs(step.todoQuests or {}) do neededLater[q.id] = true end
+        end
+      end
+    end
+  end
+  local function needed(step)
+    for _, q in ipairs(step.todoQuests or {}) do if neededLater[q.id] then return true end end
+    return false
+  end
+  -- ...and the quests those need first (Show of Force needs Encroaching Gnolls handed in)
+  if fromIndex then
+    local grew = true
+    while grew do
+      grew = false
+      for gi = 1, fromIndex - 1 do
+        for _, step in ipairs(selected[gi].steps) do
+          if step.status == "todo" and needed(step) then
+            for _, q in ipairs(step.todoQuests or {}) do
+              for _, p in ipairs(q.after or {}) do
+                if not neededLater[p] then neededLater[p] = true; grew = true end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  if fromIndex then
+    for gi = 1, fromIndex - 1 do
+      for _, step in ipairs(selected[gi].steps) do
+        if step.status == "todo" and not inLog(step) and not needed(step) then
+          step.status, step.reason = "skip", "before the guide part you picked"
+        end
+      end
+    end
+  end
+  -- safety net: a "Take" whose prerequisite will never be handed in (not done, not in the
+  -- log, no hand-in step left in the route) can't be taken, so it leaves the route.
+  -- (The router puts the hand-in first, so it may come later in TUG's order.)
+  local handIn = {}
+  for id in pairs(Game.LogQuests and Game.LogQuests() or {}) do handIn[id] = true end
+  for _, g in ipairs(selected) do
+    for _, step in ipairs(g.steps) do
+      if step.status == "todo" then
+        for _, q in ipairs(step.todoQuests or {}) do if q.kind == "QT" then handIn[q.id] = true end end
+      end
+    end
+  end
+  for _, g in ipairs(selected) do
+    for _, step in ipairs(g.steps) do
+      if step.status == "todo" and step.todoQuests then
+        local keep, why = {}, nil
+        for _, q in ipairs(step.todoQuests) do
+          local ok = true
+          if q.kind == "QA" and q.after then
+            for _, p in ipairs(q.after) do
+              if not handIn[p] and not Game.IsCompleted(p) then
+                ok = false
+                why = "requires first: " .. Game.QuestName(p)
+                q.state, q.reason = "skip", why
+              end
+            end
+          end
+          if ok then keep[#keep + 1] = q end
+        end
+        if #keep < #step.todoQuests then
+          step.todoQuests = keep
+          if #keep == 0 then step.status, step.reason = "skip", why end
+        end
+      end
+    end
+  end
   for gi, g in ipairs(selected) do
     for _, step in ipairs(g.steps) do
       if step.status ~= "na" then
@@ -365,11 +467,37 @@ end
 -- Human readable label for a step (Swedish).
 local VERB = { accept = "Take", ["do"] = "Do", turnin = "Turn in" }
 
+-- Quest chains where every part has the same name ("Raene's Cleansing"): which part this is,
+-- in the order the parts first show up in TUG. nil when the name is used once.
+local partCache = {}
+function S.Part(id, name, Game)
+  local cached = partCache[id]
+  if cached ~= nil then return cached or nil end
+  if not (name and SF.guides) then return nil end
+  local ids, seen = {}, {}
+  for _, g in ipairs(SF.guides) do
+    for _, step in ipairs(g.steps or {}) do
+      for _, q in ipairs(step.quests or {}) do
+        if not seen[q.id] then
+          seen[q.id] = true
+          if Game.QuestName(q.id, q.name) == name then ids[#ids + 1] = q.id end
+        end
+      end
+    end
+  end
+  for i, qid in ipairs(ids) do partCache[qid] = (#ids > 1) and i or false end
+  if partCache[id] == nil then partCache[id] = false end
+  return partCache[id] or nil
+end
+function S.ResetParts() partCache = {} end
+
 function S.Label(step, Game)
   local k = step.kind
   if VERB[k] then
     local qs = (step.todoQuests and #step.todoQuests > 0) and step.todoQuests or step.quests
     local first = Game.QuestName(qs[1].id, qs[1].name)
+    local n = S.Part(qs[1].id, first, Game)
+    if n then first = first .. " (part " .. n .. ")" end
     if #qs == 1 then return VERB[k] .. ": " .. first end
     return VERB[k] .. ": " .. first .. " + " .. (#qs - 1) .. " more"
   elseif k == "fly" then return "Fly to " .. (step.fly or "")

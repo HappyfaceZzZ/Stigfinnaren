@@ -8,14 +8,18 @@ local DB_DEFAULTS = { compact = false, hidden = false, hideGuidelime = true, arr
                       auto = true, fly = true, vendor = true, buttons = true, sound = true, questTimes = {},
                       minimapIcon = {}, abandon = true, flightpaths = true, hearth = true, trainer = true,
                       supplies = true, questItems = true, tracker = true, session = true,
-                      dungeons = true, talents = true, rested = true, groupWait = true }
+                      dungeons = true, talents = true, rested = true, groupWait = true, solo = false }
 local CHAR_DEFAULTS = { later = {}, sticky = {}, dismissedClass = {}, pace = {}, clock = {},
                         keepQuests = {}, keepItems = {}, fpIgnore = {}, taxi = {}, bind = {},
-                        dungeonIgnore = {} }
+                        dungeonIgnore = {}, dungeonRuns = {} }
 local HEARTH_SNOOZE = 600 -- seconds a dismissed "wrong hearthstone" card stays away
 local WAIT_SNOOZE = 120   -- seconds a dismissed "wait for X" card stays away
 local waitSnoozed, restDismissed = 0, false
 local MEET_SNOOZE = 300  -- seconds a dismissed "meet up" card stays away
+-- "Later" in a group: normally Later quests come back in a group (Later = with friends),
+-- but pressing Later while grouped means "not now" for this session
+local notNow = {}
+local pendingRun  -- { zone, name, part }: the dungeon run the card asks about
 
 local SHOWN = 6          -- steps shown under "Next"
 local REPLAN_YARDS = 40  -- re-plan the route after moving this far
@@ -99,6 +103,9 @@ local function laterList()
   for id in pairs(StigfinnarenChar.later) do
     out[#out + 1] = { id = id, name = G.QuestName(id) }
   end
+  for id in pairs(notNow) do
+    if not StigfinnarenChar.later[id] then out[#out + 1] = { id = id, name = G.QuestName(id) } end
+  end
   table.sort(out, function(a, b) return a.name < b.name end)
   return out
 end
@@ -160,7 +167,8 @@ local function syncWithSpeed()
   if decidedFor ~= key then decided, decidedFor = {}, key end
 
   local store = { later = StigfinnarenChar.later, sticky = StigfinnarenChar.sticky,
-                  group = size > 1, avoid = SF.Speed.Avoid(decided) }
+                  group = size > 1, notNow = notNow, avoid = SF.Speed.Avoid(decided),
+                  dungeonYes = StigfinnarenChar.dungeonRuns, guideFrom = StigfinnarenChar.guideFrom }
   for id in pairs(SF.Insights.Gear()) do decided[id] = false end
   store.avoid = SF.Speed.Avoid(decided)
   local sync = SF.Sync.Run(SF.guides, G, store)
@@ -277,6 +285,26 @@ local function suggestions(player, routed)
     }
   end
   local IN, db, ch = SF.Insights, StigfinnarenDB, StigfinnarenChar
+  -- TUG's next part is a dungeon run: ask before the route sends you in
+  pendingRun = nil
+  for _, sk in ipairs((SF.sync and SF.sync.skipped) or {}) do
+    local q = sk.quest
+    local lvl = q and (G.Questie(q.id, "questLevel") or 0) or 0
+    if q and q.dungeon and ch.dungeonRuns[q.dungeon] == nil and player.level <= lvl + 3 then
+      pendingRun = { zone = q.dungeon, name = G.AreaName(q.dungeon) or "the dungeon", part = sk.step.guide.name }
+      break
+    end
+  end
+  if pendingRun then
+    local n = 0
+    for _, sk in ipairs(SF.sync.skipped) do if sk.quest.dungeon == pendingRun.zone then n = n + 1 end end
+    out[#out + 1] = {
+      id = "dungeonrun", kind = "ask", title = "Run " .. pendingRun.name .. "?",
+      text = string.format("TUG's %s is a dungeon run (%d %s). Yes: %s the route, find a group. "
+        .. "No: the route goes around it.", pendingRun.part, n, n == 1 and "quest" or "quests",
+        n == 1 and "it joins" or "they join"),
+    }
+  end
   local extra = {}
   if db.groupWait and GetTime() >= waitSnoozed and player.groupSize > 1 then extra.waits = IN.Waits(IN.Party()) end
   for _, card in ipairs(IN.Cards(extra)) do out[#out + 1] = card end
@@ -316,8 +344,17 @@ local function suggestions(player, routed)
   extra = {}
   if db.dungeons then
     local ignore = ch.dungeonIgnore[player.level] or {}
+    -- the dungeon the next steps lead to comes first (Attune)
+    local prefer, of = {}, IN.QuestDungeon()
+    local steps = { routed.current }
+    for _, s in ipairs(routed.upcoming or {}) do steps[#steps + 1] = s end
+    for _, s in ipairs(steps) do
+      for _, q in ipairs(s and s.quests or {}) do
+        if of[q.id] then prefer[IN.Key(of[q.id])] = true end
+      end
+    end
     extra.dungeon = IN.DungeonNow(player.level, player.groupSize or 1, ignore,
-      function(id) return G.IsCompleted(id) end, function(id) return G.LogQuest(id) ~= nil end)
+      function(id) return G.IsCompleted(id) end, function(id) return G.LogQuest(id) ~= nil end, prefer)
     chores.dungeon = extra.dungeon
   end
   if db.talents and not SF.Partners.By("talents") and ch.talentsDismissed ~= player.level then
@@ -587,6 +624,8 @@ local function draw()
     else
       UI.statusText = routed.iPlan and "you lead the route" or "following the group"
     end
+  elseif StigfinnarenDB.solo and G.InRealParty() then
+    UI.statusText = "on your own"
   else
     UI.statusText = routed.switched and "new path" or "following you"
   end
@@ -651,14 +690,29 @@ local function queueReplan() SF.Debounce("replan", 0.5, SF.Replan) end
 
 -- "Later", "Do now", hiding a suggestion, sharing a quest
 UI.onLater = function(step)
-  for _, q in ipairs(step.todoQuests or {}) do StigfinnarenChar.later[q.id] = true end
+  if SF.debug then SF.Print("Later: " .. #(step.todoQuests or {}) .. " quests") end
+  local grouped = inParty()
+  for _, q in ipairs(step.todoQuests or {}) do
+    StigfinnarenChar.later[q.id] = true
+    if grouped then notNow[q.id] = true end
+  end
   SF.Refresh()
 end
+-- pick the TUG part the route starts from (nil = automatic: TUG's order)
+function SF.PickGuide(name)
+  StigfinnarenChar.guideFrom = name
+  SF.Print(name and ("Route starts at " .. name .. ". Click the guide line again for automatic.")
+                 or "Route follows TUG's order again.")
+  SF.Refresh()
+end
+UI.onPickGuide = SF.PickGuide
 UI.onBringBack = function(id)
   StigfinnarenChar.later[id] = nil
+  notNow[id] = nil
   SF.Refresh()
 end
 UI.onDismiss = function(id)
+  if SF.debug then SF.Print("Later on card " .. tostring(id)) end
   if id == "meet" then
     meetSnoozed = GetTime() + MEET_SNOOZE
   elseif id == "fp" then
@@ -688,6 +742,14 @@ UI.onDismiss = function(id)
   SF.Replan()
 end
 UI.onAnswer = function(id, yes)
+  if id == "dungeonrun" then
+    if pendingRun then
+      StigfinnarenChar.dungeonRuns[pendingRun.zone] = yes and true or false
+      SF.Print(yes and (pendingRun.name .. ": its quests are in the route. /sf class asks again.")
+                   or (pendingRun.name .. ": the route goes around it. /sf class asks again."))
+    end
+    return SF.Refresh()
+  end
   if id == "abandon" then
     if yes then SF.Chores.AbandonQuests(chores.abandon or {})
     else for _, q in ipairs(chores.abandon or {}) do StigfinnarenChar.keepQuests[q.id] = true end end
@@ -723,6 +785,14 @@ function SF.SetOption(key, value)
     db[key] = value
   end
   if key == "arrow" then SF.Map.Refresh() end
+  if key == "solo" then
+    -- leave or join the group's shared route
+    GP.Prune(G.PartyNames(), G.MyName())
+    if inParty() then GP.ForgetSent(); GP.Send("H", "", true) end
+    SF.Refresh()
+    if SF.Options.Refresh then SF.Options.Refresh() end
+    return
+  end
   SF.Replan()
   if SF.Options.Refresh then SF.Options.Refresh() end
 end
@@ -815,8 +885,14 @@ local function hideGuidelime()
 end
 
 -- party changed: drop people who left, say hello to new ones
+local soloHinted = false
 local function rosterChanged()
   GP.Prune(G.PartyNames(), G.MyName())
+  if inParty() and not soloHinted then
+    soloHinted = true
+    SF.Print("In a group: you share one route with the others who have Stigfinnaren. Only grouped "
+      .. "for fun? /sf solo levels on your own.")
+  end
   if inParty() then
     GP.ForgetSent()
     GP.Send("H", "", true)
@@ -932,7 +1008,7 @@ SF.On("PLAYER_LOGOUT", function()
   if StigfinnarenChar and session.start then StigfinnarenChar.lastSession = SF.Session() end
 end)
 SF.On("CHAT_MSG_ADDON", function(prefix, text, _, sender)
-  if prefix ~= GP.PREFIX or not SF.ready then return end
+  if prefix ~= GP.PREFIX or not SF.ready or StigfinnarenDB.solo then return end
   local kind = GP.OnMessage(sender, text, G.MyName())
   if kind == "H" then
     SF.Debounce("publish", 0.5, function() SF.Try("publish", publish, SF.sync, true) end)
@@ -949,7 +1025,7 @@ local TOGGLES = {
   auto = "auto", fly = "fly", vendor = "vendor", buttons = "buttons", sound = "sound",
   abandon = "abandon", flightpaths = "flightpaths", hearth = "hearth", trainer = "trainer",
   supplies = "supplies", questitems = "questItems", tracker = "tracker",
-  dungeons = "dungeons", talents = "talents", rested = "rested", wait = "groupWait",
+  dungeons = "dungeons", talents = "talents", rested = "rested", wait = "groupWait", solo = "solo",
 }
 
 SLASH_STIGFINNAREN1 = "/sf"
@@ -973,9 +1049,10 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Print("Window and arrow are back in place.")
   elseif msg == "class" then
     StigfinnarenChar.dismissedClass = {}
+    StigfinnarenChar.dungeonRuns = {}
     grindDismissedLevel = nil
     SF.Replan()
-    SF.Print("Hidden suggestions are shown again.")
+    SF.Print("Hidden suggestions and dungeon run questions are shown again.")
   elseif msg == "catchup" then
     if not lastBehind then
       SF.Print("Nobody in the group is behind right now.")
@@ -1003,6 +1080,35 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Addons.Open()
   elseif msg == "session" then
     SF.Print("This session: " .. SF.Chores.SessionText(SF.Session()) .. ".")
+  elseif msg == "check" then
+    -- what the arrow and the cards are doing right now (for bug reports)
+    local M, db = SF.Map, StigfinnarenDB
+    local t = M.target
+    local f = M.arrow
+    SF.Print(string.format("Arrow: target %s, shown %s, hidden %s, arrow option %s, in instance %s",
+      t and (t.label or "?") or "none", tostring(f and f:IsShown()), tostring(db.hidden),
+      tostring(db.arrow), tostring(SF.Game.InInstance())))
+    if t and not t.point then SF.Print("  the step has no place on the map (inside a dungeon?)") end
+    if t and t.point then
+      local p = t.point
+      local px, py, inst = SF.Game.PlayerWorld()
+      local angle, dist = SF.Game.Vector(p)
+      SF.Print(string.format("  point inst %s wx %s wy %s | you inst %s x %s y %s | angle %s dist %s | facing %s",
+        tostring(p.inst), tostring(p.wx), tostring(p.wy), tostring(inst), tostring(px), tostring(py),
+        tostring(angle), tostring(dist), tostring(GetPlayerFacing and GetPlayerFacing())))
+    end
+    if f then
+      local pt, _, rp, x, y = f:GetPoint()
+      SF.Print(string.format("  frame at %s/%s %s,%s, alpha %s, scale %s, texture shown %s",
+        tostring(pt), tostring(rp), tostring(x), tostring(y), tostring(f:GetEffectiveAlpha()),
+        tostring(f:GetEffectiveScale()), tostring(f.tex:IsShown())))
+    end
+    local cur = SF.UI.result and SF.UI.result.current
+    SF.Print("Now: " .. (cur and SF.Sync.Label(cur, SF.Game) or "none") .. ", later list "
+      .. #(SF.UI.laterList or {}) .. ", ready " .. tostring(SF.ready) .. ", sync " .. tostring(SF.sync ~= nil))
+    for i, c in ipairs(SF.UI.suggCards or {}) do
+      if c:IsShown() then SF.Print("  card " .. i .. ": id " .. tostring(c.id) .. ", " .. (c.title:GetText() or "")) end
+    end
   elseif msg == "debug" then
     SF.debug = not SF.debug
     SF.Print("Debug: " .. onOff(SF.debug))

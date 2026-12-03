@@ -30,7 +30,8 @@ function I.GearQuests(hunts, entry, quest)
 end
 
 -- OneForAll: the dungeon for your level and side. "18-23" levels; faction "Alliance".
-function I.Dungeon(list, level, faction, ignore)
+-- prefer = { [I.Key(name)] = true }: dungeons the route is heading for win over the rest.
+function I.Dungeon(list, level, faction, ignore, prefer)
   local best
   for _, d in ipairs(list or {}) do
     local lo, hi = tostring(d.level or ""):match("(%d+)%s*%-%s*(%d+)")
@@ -40,8 +41,10 @@ function I.Dungeon(list, level, faction, ignore)
     if lo and hi and ours and level >= lo and level <= hi and not (ignore and ignore[d.name]) then
       -- the one you are most in the middle of
       local mid = math.abs(level - (lo + hi) / 2)
+      local preferred = prefer and prefer[I.Key(d.name)] or false
+      if preferred then mid = mid - 1000 end
       if not best or mid < best.mid then
-        best = { name = d.name, lo = lo, hi = hi, area = d.area, mid = mid, source = d.source }
+        best = { name = d.name, lo = lo, hi = hi, area = d.area, mid = mid, source = d.source, preferred = preferred }
       end
     end
   end
@@ -205,17 +208,21 @@ function I.QuestDungeon()
 end
 
 -- done(id), inLog(id): from Game
-function I.DungeonNow(level, groupSize, ignore, done, inLog)
+-- prefer: dungeons the next steps' quests lead to (Attune), see I.Dungeon
+function I.DungeonNow(level, groupSize, ignore, done, inLog, prefer)
   if groupSize < I.DUNGEON_GROUP then return nil end
   local faction = UnitFactionGroup("player")
   local attune = I.Attune()
   local ofa = loaded("OneForAll") and rawget(_G, "OneForAll")
   local best
   if type(ofa) == "table" and type(ofa.DUNGEONS) == "table" then
-    best = I.Dungeon(ofa.DUNGEONS, level, faction, ignore)
+    best = I.Dungeon(ofa.DUNGEONS, level, faction, ignore, prefer)
     if best then best.source = "OneForAll" end
   end
-  if not best and #attune > 0 then best = I.Dungeon(attune, level, faction, ignore) end
+  if (not best or (prefer and next(prefer) and not best.preferred)) and #attune > 0 then
+    local a = I.Dungeon(attune, level, faction, ignore, prefer)
+    if a and (not best or a.preferred) then best = a end
+  end
   if not best then return nil end
   -- its quests, from Attune
   for _, d in ipairs(attune) do

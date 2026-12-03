@@ -131,10 +131,40 @@ end
 -- Questie builds its database a little after login; forget empty answers from before that.
 function G.ClearQuestieCache()
   for _, t in pairs(cache) do for k in pairs(t) do t[k] = nil end end
+  if SF.Sync and SF.Sync.ResetParts then SF.Sync.ResetParts() end
   if G.ClearElite then G.ClearElite() end
 end
 
 function G.Questie(id, field) return query("Quest", id, field) end
+
+-- A dungeon quest (Questie files it under a dungeon: "zoneOrSort" is the dungeon's area),
+-- e.g. the Ruins of Lordaeron quests you take inside the dungeon.
+-- Returns the dungeon's area id, or nil.
+local zoneDB
+local dungeonCache = {}
+function G.QuestDungeonZone(id)
+  if dungeonCache[id] ~= nil then return dungeonCache[id] or nil end
+  local zone = G.Questie(id, "zoneOrSort")
+  if type(zone) ~= "number" or zone <= 0 then return nil end  -- unknown yet: ask again later
+  if not zoneDB and QuestieLoader and QuestieLoader.ImportModule then
+    local ok, z = pcall(QuestieLoader.ImportModule, QuestieLoader, "ZoneDB")
+    zoneDB = ok and type(z) == "table" and z or false
+  end
+  local is = false
+  if zoneDB and zoneDB.IsDungeonZone then
+    local ok, res = pcall(zoneDB.IsDungeonZone, zone)
+    is = ok and res and true or false
+  end
+  dungeonCache[id] = is and zone or false
+  return is and zone or nil
+end
+function G.IsDungeonQuest(id) return G.QuestDungeonZone(id) ~= nil end
+
+-- an area's name ("Ruins of Lordaeron")
+function G.AreaName(area)
+  local ok, name = pcall(function() return C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(area) end)
+  return ok and name or nil
+end
 function G.Npc(id, field) return query("Npc", id, field) end
 function G.Object(id, field) return query("Object", id, field) end
 function G.Item(id, field) return query("Item", id, field) end
@@ -314,7 +344,8 @@ end
 function G.PlayerWorld()
   local h = hbd()
   if not h then return nil end
-  return h:GetPlayerWorldPosition()
+  local x, y, inst = h:GetPlayerWorldPosition()
+  return G.Plain(x), G.Plain(y), inst
 end
 
 -- yards between two world points (nil if on different continents)
@@ -331,7 +362,7 @@ function G.Vector(p)
   if not (h and px and p and p.inst == inst) then return nil end
   local angle, dist = h:GetWorldVector(inst, px, py, p.wx, p.wy)
   if not angle then return nil end
-  local facing = GetPlayerFacing and GetPlayerFacing()
+  local facing = G.Plain(GetPlayerFacing and GetPlayerFacing())
   if not facing then return nil end
   return angle - facing, dist
 end
@@ -359,8 +390,16 @@ end
 
 -- Running speed in yards per second (remembers the last speed while moving).
 local lastSpeed = 7
+-- The client can hand out "secret" values (e.g. in combat) that addons may not compare:
+-- treat them as unknown.
+function G.Plain(v)
+  if v == nil then return nil end
+  if issecretvalue and issecretvalue(v) then return nil end
+  local ok = pcall(function() return v > -1 end)
+  return ok and v or nil
+end
 function G.Speed()
-  local s = GetUnitSpeed and GetUnitSpeed("player")
+  local s = G.Plain(GetUnitSpeed and GetUnitSpeed("player"))
   if s and s > 0 and not (UnitOnTaxi and UnitOnTaxi("player")) then lastSpeed = math.max(7, math.min(s, 14)) end
   return lastSpeed
 end
@@ -420,9 +459,21 @@ end
 function G.MyName() return UnitName("player") end
 
 -- party members' names (not raids: a route for 40 people makes no sense)
+-- in a party at all (also with "Level on your own" on; not in a raid)
+function G.InRealParty()
+  if IsInRaid and IsInRaid() then return false end
+  for i = 1, 4 do
+    local name = UnitName("party" .. i)
+    if name and name ~= UNKNOWNOBJECT then return true end
+  end
+  return false
+end
+
+-- "Level on your own" (/sf solo): a group that's only social counts as no group
 function G.PartyNames()
   local out = {}
   if IsInRaid and IsInRaid() then return out end
+  if StigfinnarenDB and StigfinnarenDB.solo then return out end
   for i = 1, 4 do
     local name = UnitName("party" .. i)
     if name and name ~= UNKNOWNOBJECT then out[#out + 1] = name end

@@ -66,9 +66,10 @@ function M.CreateArrow()
   f:Hide()
 end
 
--- What the arrow points at: set by Main after each plan.
+-- What the arrow points at: set by Main after each plan. A step without a place on the
+-- map (an NPC inside a dungeon, ...) still shows its name, with "no map position".
 function M.SetTarget(step, point, label)
-  M.target = point and { step = step, point = point, label = label } or nil
+  M.target = (point or (step and label)) and { step = step, point = point, label = label } or nil
   M.Refresh()
 end
 
@@ -83,6 +84,11 @@ end
 function M.UpdateArrow()
   local f, t = M.arrow, M.target
   if not (f and t) then return end
+  if not t.point then
+    f.tex:Hide(); f.here:Hide()
+    f.dist:SetText("no map position for this step")
+    return
+  end
   local angle, dist = SF.Game.Vector(t.point)
   if not angle then
     f.tex:Hide(); f.here:Hide()

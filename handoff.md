@@ -1,9 +1,74 @@
 # Handoff
-Updated: 2026-12-03T04:55+01:00
+Updated: 2026-12-03T08:10+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: completed slice - first-time setup built + installed (uncommitted on top of 5cde9d6); user testing in WoW
 
 ## Latest request and current task
+08:10 user: NOW said "Take: Show of Force" (98407) at Lakeshire, no "!" on Deputy Feldon. Its prerequisite is
+Encroaching Gnolls (244, TUG 20-22 RoL); after picking 22-23 Redridge the picker kept QA98407 (needed later) but
+skipped QA244/QT244. User asked "not hardcoded? probably a sync bug". Fix (generic, from q.after = Questie
+prerequisites): Sync.Collect (1) grows neededLater with the prerequisites of kept steps until nothing changes;
+(2) safety net: a QA whose prerequisite is not completed, not in the log and has no todo hand-in anywhere in
+the route is dropped from its step (step skipped if empty, reason "requires first: X"). Root cause: findBlocked
+runs before the picker skip, so it counted the skipped hand-in as "coming". Tests in 29: no Take with a missing
+prerequisite; a kept earlier Take keeps its prerequisite (synthetic chain). ALL TESTS OK, reinstalled.
+Uncommitted on top of 6160d89.
+
+07:45 user asked whether order is right/optimized and whether quest state is read correctly. Answered from
+code (Game.ScanLog + IsQuestFlaggedCompleted/GetQuestsCompleted; Router window 25 steps, take<do<turnin,
+prereq handed in first, 100 yd switch threshold). No changes.
+
+07:40 user: after picking 22-23 Redridge, NOW was "Do: Selling Fish" (not in log). Cause: TUG takes Redridge
+quests at the end of 20-22 RoL; picking skipped those Take steps. Fix in Sync.Collect: earlier parts keep todo
+steps whose quests the picked part (or later) still needs. Guide line shows the picked part's name. Test picks
+22-23 Redridge and checks no orphan Do/Turn-in (verified it fails without the fix). ALL TESTS OK, reinstalled.
+Uncommitted on top of 6160d89.
+
+07:20 user in game: "Error in Refresh: Game.lua:393 attempt to compare local 's' (a secret number value)"
+(GetUnitSpeed in combat) and Next list confusing (Raene's Cleansing chain, same name for every part). Fixed:
+G.Plain (issecretvalue + pcall compare) on speed, facing, player world position; Sync.Part numbers same-name
+chain parts "(part n)" in labels (TUG first-appearance order; reset with ClearQuestieCache); Next row tooltip
+explains the green line (same area as the step above) and the right column (XP | time). Tests added,
+ALL TESTS OK, reinstalled. Uncommitted on top of 6160d89.
+
+07:00 user: clicking the loaded guide should list every guide to switch (it was stuck on RoL). Built: UI guide
+line click -> UI.ToggleGuideMenu (DIALOG strata, 18 rows, mouse wheel, "Automatic (TUG order)" first);
+SF.PickGuide(name) -> StigfinnarenChar.guideFrom -> store.guideFrom -> Sync.Collect marks todo steps of earlier
+parts skip ("before the guide part you picked") unless their quests are in the log; result.picked; line says
+(picked). Renderer now honors SetFrameStrata (mock stores _strata). Tests in 29, ALL TESTS OK, README,
+reinstalled. Uncommitted on top of 6160d89.
+
+06:35 /sf check from user: Arrow target none (NOW = Take: Bloodied Insignia, a RoL quest taken inside the
+dungeon: no map position). Map.SetTarget now keeps a target without a point; the arrow shows the step name and
+"no map position for this step". Test added, ALL TESTS OK, reinstalled. User's chat showed the old /sf class
+text, so they had not /reloaded the 06:20 build. Uncommitted on top of 6160d89.
+
+06:20 user: route picked TUG's 20-22 Ruins of Lordaeron&Deadmines (a dungeon run) instead of Ashenvale; wants to
+see which guide is loaded; wants a question before a dungeon guide, also in a group. Built: G.QuestDungeonZone
+(Questie zoneOrSort + ZoneDB.IsDungeonZone, unverified in game for Forever's custom quests), Sync skips dungeon
+quests not taken unless StigfinnarenChar.dungeonRuns[zone] == true (reason S.DUNGEON_RUN, q.dungeon); card
+"Run <dungeon>?" (ask, id dungeonrun) Yes/No; /sf class clears answers. Window level section: "Guide: <part>"
+line with tooltip of nearby parts. Test 29 extended, ALL TESTS OK 06:15, README, reinstalled. Uncommitted on
+top of 6160d89. Arrow still unexplained (no /sf check output yet).
+
+05:50 user: solo should have a button in the addon. Added UI.soloBtn in the Group section ("Level solo" /
+"Share the route"), shown whenever in a real party (G.InRealParty); section also shows when grouped without a
+shared route (note line); header "on your own". Test 29 extended, ALL TESTS OK, README, reinstalled. Uncommitted.
+
+05:35 user screenshot: Later on NOW did nothing (in a group, Later = "with friends" so the quest came back),
+dungeon card said Deadmines while the route heads to Ruins of Lordaeron; user is grouped only socially.
+Built: option solo ("Level on your own in a group", /sf solo; G.PartyNames returns {} and addon messages
+are ignored), session notNow in Main+Sync (Later while grouped hides now; Do now clears), dungeon prefer
+(route quests via Attune -> I.Dungeon prefer), chat hint on first group join, /sf check. Test section 29,
+NCHECK 24, ALL TESTS OK 05:30, README, reinstalled. Uncommitted on top of 6160d89. Arrow still unexplained:
+waiting for /sf check output.
+
+05:10 user testing in game: "no arrow?" and "Later should close the card". Couldn't see WoW (computer-use
+cannot grant Wow.exe). Code paths look right (Map.Refresh hides arrow with no target point / in instance /
+hidden / arrow off; onDismiss + Replan redraws cards; Later on the NOW card moves to the next step).
+Added /sf check (arrow + cards state) and debug prints in onLater/onDismiss; tests OK; reinstalled.
+Uncommitted on top of 6160d89. Waiting for user's /sf check output and which card.
+
 04:55 user: "uppdatera readme med allt detta! sen commit å push". README: recommended addons, Questie
 tracker button, what stays on screen, OneForAll trainer, Attune picture (docs/images/attune.png, from the
 mockup; not generated by make_readme_images). ALL TESTS OK 04:50. Committed and pushed to origin/main

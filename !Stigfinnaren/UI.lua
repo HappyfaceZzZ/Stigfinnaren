@@ -207,7 +207,7 @@ function UI.Create()
   -- level section
   local lv = CreateFrame("Frame", nil, f)
   UI.secLevel = lv
-  lv:SetHeight(64)
+  lv:SetHeight(80)
   separator(lv)
   UI.lvl = text(lv, 11, C.muted); UI.lvl:SetPoint("TOPLEFT", PAD, -7)
   UI.xpText = text(lv, 11, C.muted); UI.xpText:SetPoint("TOPRIGHT", -PAD, -7); UI.xpText:SetJustifyH("RIGHT")
@@ -235,6 +235,35 @@ function UI.Create()
     s.value = text(s, 11, C.text, "NumberFontNormalSmall"); s.value:SetPoint("BOTTOMLEFT", 5, 3)
     UI.stats[i] = s
   end
+  -- which TUG part the step comes from; hover: every part the route uses now
+  UI.guideLine = CreateFrame("Frame", nil, lv)
+  UI.guideLine:SetPoint("TOPLEFT", PAD, -63); UI.guideLine:SetPoint("TOPRIGHT", -PAD, -63)
+  UI.guideLine:SetHeight(13)
+  UI.guideText = text(UI.guideLine, 10, C.muted)
+  UI.guideText:SetPoint("LEFT"); UI.guideText:SetPoint("RIGHT")
+  UI.guideText:SetWordWrap(false)
+  UI.guideLine:SetScript("OnEnter", function(self)
+    local r = UI.result
+    if not r then return end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine("TUG guide parts in the route")
+    -- the part of the step now and the next few in TUG's order
+    local cur = UI.nowStep and UI.nowStep.guide
+    local list, from = r.guides or {}, 1
+    for i, g in ipairs(list) do if g == cur then from = math.max(1, i - 2) end end
+    for i = from, math.min(#list, from + 7) do
+      local g = list[i]
+      local c = (g == cur) and C.gold or C.text
+      GameTooltip:AddLine(g.name, c[1], c[2], c[3])
+    end
+    GameTooltip:AddLine("Stigfinnaren picks the parts for your level, faction and race, and the best step among them.",
+      C.muted[1], C.muted[2], C.muted[3], true)
+    GameTooltip:AddLine("Click: pick the part to start from.", C.gold[1], C.gold[2], C.gold[3], true)
+    GameTooltip:Show()
+  end)
+  UI.guideLine:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  UI.guideLine:EnableMouse(true)
+  UI.guideLine:SetScript("OnMouseUp", function() GameTooltip:Hide(); UI.ToggleGuideMenu() end)
 
   -- group section: one line per friend
   local gs = CreateFrame("Frame", nil, f)
@@ -251,6 +280,24 @@ function UI.Create()
     r.left = text(r, 11, C.text); r.left:SetPoint("LEFT"); r.left:SetPoint("RIGHT", r.bar, "LEFT", -6, 0)
     UI.memberRows[i] = r
   end
+  -- level solo / share the route: for a group that's only social (same as /sf solo)
+  UI.soloBtn = laterButton(gs, "Level solo")
+  UI.soloBtn:SetPoint("TOPRIGHT", -PAD, -4)
+  UI.soloBtn:SetScript("OnClick", function() SF.SetOption("solo", not StigfinnarenDB.solo) end)
+  UI.soloBtn:HookScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    if StigfinnarenDB.solo then
+      GameTooltip:AddLine("Share the route")
+      GameTooltip:AddLine("Level together: one route for everyone in the group with Stigfinnaren.", 1, 1, 1, true)
+    else
+      GameTooltip:AddLine("Level solo")
+      GameTooltip:AddLine("Only grouped for fun? Keep your own route; Later and the cards work as when you play alone.", 1, 1, 1, true)
+    end
+    GameTooltip:Show()
+  end)
+  UI.soloBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  UI.soloNote = text(gs, 11, C.muted)
+  UI.soloNote:SetPoint("TOPLEFT", PAD, -22)
   gs:Hide()
 
   -- "Now" section
@@ -432,6 +479,12 @@ function UI.Tooltip(owner, step)
     GameTooltip:AddLine(table.concat(inf.reasons, ", "), C.good[1], C.good[2], C.good[3], true)
   end
   for _, n in ipairs(step.notes or {}) do GameTooltip:AddLine(n, 1, 1, 1, true) end
+  if owner.grp and owner.grp:IsShown() then
+    GameTooltip:AddLine("Green line: same area as the step above.", C.good[1], C.good[2], C.good[3], true)
+  end
+  if owner.meta then
+    GameTooltip:AddLine("Right: XP from the step and about how long it takes.", C.muted[1], C.muted[2], C.muted[3], true)
+  end
   GameTooltip:Show()
 end
 
@@ -469,6 +522,78 @@ local function rowMeta(step, inf)
   return table.concat(parts, " | ")
 end
 
+-- Guide menu: every TUG part for you; click one to start the route there -----------------
+local MENU_ROWS = 18
+function UI.FillGuideMenu()
+  local m, r = UI.guideMenu, UI.result
+  if not (m and r) then return end
+  local items = { { label = "Automatic (TUG order)", name = nil } }
+  for _, g in ipairs(r.guides or {}) do items[#items + 1] = { label = g.name, name = g.name } end
+  m.items = items
+  m.offset = math.max(0, math.min(m.offset or 0, #items - MENU_ROWS))
+  local cur = r.current and r.current.guide
+  for i, row in ipairs(m.rows) do
+    local it = items[i + m.offset]
+    if it then
+      local picked = (it.name == nil and not r.picked) or (it.name and it.name == r.picked)
+      local c = (cur and it.name == cur.name) and C.gold or (it.name == nil and C.good or C.text)
+      row.t:SetText((picked and "> " or "   ") .. it.label)
+      row.t:SetTextColor(c[1], c[2], c[3])
+      row.item = it
+      row:Show()
+    else
+      row:Hide()
+    end
+  end
+  m.more:SetText((#items > MENU_ROWS) and string.format("%d-%d of %d  (mouse wheel)", m.offset + 1,
+    math.min(#items, m.offset + MENU_ROWS), #items) or "")
+end
+
+function UI.ToggleGuideMenu()
+  local m = UI.guideMenu
+  if not m then
+    m = panel(UIParent, { 0.09, 0.08, 0.07 }, C.border)
+    UI.guideMenu = m
+    m:SetFrameStrata("DIALOG")
+    m:SetSize(W, MENU_ROWS * 16 + 30)
+    m:EnableMouse(true)
+    m:EnableMouseWheel(true)
+    m.title = text(m, 10, C.muted); m.title:SetPoint("TOPLEFT", 8, -6)
+    m.title:SetText("START THE ROUTE AT")
+    m.rows = {}
+    for i = 1, MENU_ROWS do
+      local b = CreateFrame("Button", nil, m)
+      b:SetHeight(16)
+      b:SetPoint("TOPLEFT", 4, -20 - (i - 1) * 16); b:SetPoint("TOPRIGHT", -4, -20 - (i - 1) * 16)
+      b.hl = b:CreateTexture(nil, "BACKGROUND"); b.hl:SetAllPoints(); b.hl:SetColorTexture(1, 1, 1, 0.08); b.hl:Hide()
+      b.t = text(b, 11, C.text); b.t:SetPoint("LEFT", 4, 0); b.t:SetPoint("RIGHT", -4, 0); b.t:SetWordWrap(false)
+      b:SetScript("OnEnter", function(self) self.hl:Show() end)
+      b:SetScript("OnLeave", function(self) self.hl:Hide() end)
+      b:SetScript("OnClick", function(self)
+        m:Hide()
+        if UI.onPickGuide and self.item then UI.onPickGuide(self.item.name) end
+      end)
+      m.rows[i] = b
+    end
+    m.more = text(m, 9, C.muted); m.more:SetPoint("BOTTOMRIGHT", -8, 5)
+    m:SetScript("OnMouseWheel", function(self, delta)
+      self.offset = (self.offset or 0) - delta * 3
+      UI.FillGuideMenu()
+    end)
+
+    m:Hide()
+  end
+  if m:IsShown() then m:Hide(); return end
+  m:ClearAllPoints()
+  m:SetPoint("TOPRIGHT", UI.guideLine, "BOTTOMRIGHT", PAD, -4)
+  -- open with the current part in view
+  local r, cur = UI.result, UI.result and UI.result.current and UI.result.current.guide
+  m.offset = 0
+  for i, g in ipairs(r and r.guides or {}) do if g == cur then m.offset = math.max(0, i + 1 - 4) end end
+  UI.FillGuideMenu()
+  m:Show()
+end
+
 function UI.Render()
   local r, x = UI.result, UI.extra or {}
   if not (UI.frame and r) then return end
@@ -499,10 +624,23 @@ function UI.Render()
   UI.stats[1].value:SetText(x.rate and SF.Num(x.rate) or (x.routeRate and ("~" .. SF.Num(x.routeRate))) or "-")
   UI.stats[2].value:SetText(x.eta and ("~" .. x.eta .. " min") or "-")
   UI.stats[3].value:SetText(r.leftInGuide and tostring(r.leftInGuide) or "-")
+  local cur = r.current and r.current.guide
+  -- a picked part: its name (the first steps can be its "Take" steps from the part before)
+  UI.guideText:SetText("Guide: " .. SF.Colorize(r.picked or (cur and cur.name) or "-", C.text)
+    .. (r.picked and SF.Colorize("  (picked)", C.gold) or "") .. SF.Colorize("  v", C.muted))
+  if UI.guideMenu and UI.guideMenu:IsShown() then UI.FillGuideMenu() end
 
   -- group
   local members = x.members
+  local party = G.InRealParty and G.InRealParty()
+  local function soloButton(label)
+    UI.soloBtn.label:SetText(label)
+    UI.soloBtn:SetWidth(UI.soloBtn.label:GetStringWidth() + 12)
+    UI.soloBtn:SetShown(party and true or false)
+  end
+  UI.soloNote:Hide()
   if members and #members > 0 then
+    soloButton("Level solo")
     for i, row in ipairs(UI.memberRows) do
       local m = members[i]
       if m then
@@ -522,6 +660,15 @@ function UI.Render()
     end
     local n = math.min(#members, #UI.memberRows)
     UI.secGroup:SetHeight(20 + n * 17 + 4)
+    UI.secGroup:Show()
+  elseif party then
+    -- in a group without a shared route: you level solo, or nobody else has Stigfinnaren
+    for _, row in ipairs(UI.memberRows) do row:Hide() end
+    local solo = StigfinnarenDB.solo
+    soloButton(solo and "Share the route" or "Level solo")
+    UI.soloNote:SetText(solo and "Levelling on your own" or "Nobody else here has Stigfinnaren")
+    UI.soloNote:Show()
+    UI.secGroup:SetHeight(20 + 17 + 4)
     UI.secGroup:Show()
   else
     UI.secGroup:Hide()

@@ -94,6 +94,8 @@ function Methods:SetStatusBarColor(r, g, b, a) self._barColor = { r, g, b, a or 
 function Methods:SetStatusBarTexture(t) self._barTex = t end
 function Methods:SetMinMaxValues(a, b) self._min, self._max = a, b end
 function Methods:SetFrameLevel(l) self._level = l end
+function Methods:SetFrameStrata(s) self._strata = s end
+function Methods:GetFrameStrata() return self._strata or "MEDIUM" end
 function Methods:GetFrameLevel() return self._level or 0 end
 function Methods:GetParent() return self._parent end
 function Methods:SetParent(p)
@@ -224,7 +226,7 @@ function DumpUI()
       local l, rr, b, t = Rect(r)
       out[#out + 1] = {
         id = r._id, kind = r._kind, depth = depth, layer = r._layer, sub = r._sub,
-        level = r._level or 0, parent = r._parent and r._parent._id or 0,
+        level = r._level or 0, strata = r._strata, parent = r._parent and r._parent._id or 0,
         l = l, r = rr, b = b, t = t, alpha = a, fixedw = r._w ~= nil,
         sides = (function()
           local s = ""
@@ -349,6 +351,7 @@ function GetQuestGreenRange() return 7 end
 
 -- maps: Elwynn = 1429, Westfall = 1436, Redridge = 1433, Duskwood = 1431
 C_Map = {
+  GetAreaInfo = function(area) return area == 1581 and "Ruins of Lordaeron" or nil end,
   GetMapChildrenInfo = function(root)
     if root ~= 947 then return {} end
     return {
@@ -479,7 +482,8 @@ LibQuestieDB = {
   Item = { Get = function() return nil end },
 }
 QuestieLoader = { ImportModule = function(self, name)
-  if name == "ZoneDB" then return { GetUiMapIdByAreaId = function(_, area) return 1433 end } end
+  if name == "ZoneDB" then return { GetUiMapIdByAreaId = function(_, area) return 1433 end,
+                                    IsDungeonZone = function(area) return area == 1581 end } end
 end }
 
 -- Guidelime

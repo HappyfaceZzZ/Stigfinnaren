@@ -58,6 +58,9 @@ the same way, but treats it as a **map of what is left** instead of a checklist:
    Right-click the minimap icon for the options.
 7. **Bring friends.** If everyone in the party has Stigfinnaren, you share one route
    automatically. Nothing to set up.
+   Only grouped for fun? **Level solo** in the window's Group section (or `/sf solo`) keeps
+   your own route, and the group cards stay away. **Later** while grouped hides a quest for
+   now; solo, Later quests are kept for when you play with friends.
 
 Type `/sf help` in game for every command.
 
@@ -190,7 +193,9 @@ Cards too, for things only Stigfinnaren can see. Each can be turned off.
 | | Tip | When |
 |---|---|---|
 | ⏳ | **Wait for the group** | Someone in the group is dead or offline: don't pull the next mobs yet. |
-| 🏰 | **Dungeon for your group** | 3+ in the group and a dungeon fits your level and side (from OneForAll or Attune), with its quests: how many are in your log and where to pick up the rest (Attune). |
+| 📚 | **Guide part** | Under the XP bar: the TUG part the step is from. Click it for every part and pick where the route starts (*Automatic* follows TUG's order again). Quests already in your log from earlier parts stay in the route. |
+| 🗝️ | **Dungeon runs** | Some TUG parts are dungeon runs (like *Ruins of Lordaeron & Deadmines*). Their quests stay out of the route until a card asks "Run Ruins of Lordaeron?": **Yes** puts them in, **No** keeps the route around it, solo or in a group. `/sf class` asks again. |
+| 🏰 | **Dungeon for your group** | 3+ in the group and a dungeon fits your level and side (from OneForAll or Attune; the one the next steps lead to comes first), with its quests: how many are in your log and where to pick up the rest (Attune). |
 | ⭐ | **Talent points** | You have unspent points; the card says where your talent plan is (OneForAll). |
 | 🛏️ | **A good place to stop** | After 45 minutes, when you are resting in an inn or a city: logging out here earns rested XP. |
 
@@ -301,9 +306,11 @@ the minimap icon.
 | `/sf map` | dots on the minimap and world map on/off |
 | `/sf reset` | move the window and arrow back |
 | `/sf guidelime` | keep Guidelime's own window / hide it |
-| `/sf class` | show suggestions you pressed Later on again |
 | `/sf pace` | your measured pace and how many quests are timed |
 | `/sf group` | who in the group has Stigfinnaren, and who leads the route |
+| `/sf solo` | level on your own while in a group (a group that's only social) |
+| `/sf class` | show hidden suggestions and the dungeon run questions again |
+| `/sf check` | what the arrow and the cards are doing right now (for bug reports) |
 | `/sf catchup` | change the group's answer to "help the one behind catch up?" |
 | `/sf auto` · `fly` · `vendor` · `buttons` · `sound` | turn each speed helper on/off |
 | `/sf abandon` · `flightpaths` · `hearth` · `trainer` · `supplies` · `questitems` · `tracker` | turn each chore on/off |

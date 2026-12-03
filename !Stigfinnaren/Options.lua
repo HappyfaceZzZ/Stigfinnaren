@@ -22,9 +22,10 @@ O.SECTIONS = {
     { "sound", "Sound when a step is done", "Plus a short flash on the window (/sf sound)." },
   } },
   { "Tips", {
+    { "solo", "Level on your own in a group", "For a group that's only social: no shared route, no group cards; Later works as solo (/sf solo)." },
     { "groupWait", "Wait for the group", "A card when someone in the group is dead or offline (/sf wait)." },
-    { "dungeons", "Dungeon for your group", "With 3+ in the group, a dungeon that fits your level, from OneForAll (/sf dungeons)." },
-    { "talents", "Unspent talent points", "Says where your talent plan is: AllClassPlan or OneForAll (/sf talents)." },
+    { "dungeons", "Dungeon for your group", "With 3+ in the group, a dungeon that fits your level (the one the route leads to first), from OneForAll or Attune (/sf dungeons)." },
+    { "talents", "Unspent talent points", "Says where your talent plan is: OneForAll (/sf talents)." },
     { "rested", "A good place to stop", "After 45 min, when you are in an inn or a city: logging out earns rested XP (/sf rested)." },
   } },
   { "Chores", {

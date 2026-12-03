@@ -273,7 +273,7 @@ def smoke_test(tug):
       AFTER_LATER = SF.result.current and SF.result.current.key
       for id in pairs(StigfinnarenChar.later) do SF.UI.onBringBack(id) end
       RunTimers()
-      for _, cmd in ipairs({'', '', 'compact', 'compact', 'arrow', 'arrow', 'map', 'map', 'reset', 'guidelime', 'guidelime', 'class', 'pace', 'group', 'help'}) do
+      for _, cmd in ipairs({'', '', 'compact', 'compact', 'arrow', 'arrow', 'map', 'map', 'reset', 'guidelime', 'guidelime', 'class', 'pace', 'group', 'help', 'check', 'debug', 'debug'}) do
         SlashCmdList.STIGFINNAREN(cmd)
       end
       RunTimers()
@@ -996,7 +996,7 @@ def options_test(tug):
       SlashCmdList.STIGFINNAREN('minimap')
     """)
     check(g.CAT is not None and g.CAT.name == "Stigfinnaren", "options page is registered under AddOns")
-    check(g.NCHECK == 23, "options page has a switch for every setting (%d)" % g.NCHECK)
+    check(g.NCHECK == 24, "options page has a switch for every setting (%d)" % g.NCHECK)
     check(g.AUTO_OFF is False and g.ARROW_OFF is False, "unticking a switch turns that part off")
     check(g.AUTO_BOX is True, "a /sf command updates the switch on the page")
     check(g.SETTINGS.opened == "Stigfinnaren", "/sf options opens the page")
@@ -1897,6 +1897,224 @@ def attune_test(tug):
           "with only Attune installed, the dungeon card comes from Attune with its quests")
 
 
+def social_group_test(tug):
+    print("\n29) A social group: level on your own, Later while grouped, the route's dungeon")
+    lua = new_lua()
+    load_addon_file(lua, "Insights.lua")
+    lua.execute("""
+      local I = SF.Insights
+      local list = { { name = 'The Deadmines', level = '17-26', territory = 'Alliance' },
+                     { name = 'Ruins of Lordaeron', level = '20-26', territory = 'Contested' } }
+      PLAIN = I.Dungeon(list, 22, 'Alliance').name
+      PREF = I.Dungeon(list, 22, 'Alliance', nil, { [I.Key('Ruins of Lordaeron')] = true }).name
+    """)
+    g = lua.globals()
+    check(g.PLAIN == "The Deadmines" and g.PREF == "Ruins of Lordaeron",
+          "the dungeon the route leads to comes first (%s / %s)" % (g.PLAIN, g.PREF))
+
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      PARTY = { 'Kalle', 'Olle' }
+      FireEvent('GROUP_ROSTER_UPDATE'); RunTimers(); SF.Refresh(); RunTimers()
+      local function has(id)
+        for _, s in ipairs(SF.sync.queue) do for _, q in ipairs(s.todoQuests or {}) do if q.id == id then return true end end end
+        return false
+      end
+      -- Later while grouped: gone now, even in the group
+      local cur = SF.UI.nowStep
+      LQ = cur and cur.todoQuests and cur.todoQuests[1] and cur.todoQuests[1].id
+      if LQ then SF.UI.onLater(cur); RunTimers() end
+      GONE = LQ ~= nil and not has(LQ)
+      IN_LIST = false
+      for _, l in ipairs(SF.UI.laterList or {}) do if l.id == LQ then IN_LIST = true end end
+      SF.UI.onBringBack(LQ); RunTimers()
+      BACK = has(LQ)
+      -- /sf solo: the group counts as no group
+      GROUPED = SF.Game.GroupSize()
+      SlashCmdList.STIGFINNAREN('solo'); RunTimers()
+      SOLO = SF.Game.GroupSize() == 1 and StigfinnarenDB.solo == true and not SF.Group.Active()
+      SlashCmdList.STIGFINNAREN('solo'); RunTimers()
+      AGAIN = SF.Game.GroupSize() == 3 and StigfinnarenDB.solo == false
+      -- the button in the window's group section does the same
+      local b = SF.UI.soloBtn
+      BTN1 = b:IsShown() and PlainText(b.label._text)
+      b:Click(); RunTimers()
+      BTN2 = PlainText(b.label._text) .. ' | ' .. PlainText(SF.UI.soloNote._text) .. ' | ' .. SF.UI.statusText
+      CLICK_SOLO = StigfinnarenDB.solo == true and SF.UI.secGroup:IsShown()
+      b:Click(); RunTimers()
+      CLICK_BACK = StigfinnarenDB.solo == false
+      PARTY = {}; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers(); SF.Refresh(); RunTimers()
+      NO_PARTY = not SF.UI.secGroup:IsShown()
+      -- which TUG part: a line in the window
+      GUIDE = PlainText(SF.UI.guideText._text)
+      -- a dungeon quest (Questie files it under a dungeon): out of the route until you say yes
+      local cur = SF.UI.result.current
+      DQ = nil
+      for _, q in ipairs(cur.todoQuests or {}) do if not SF.Game.LogQuest(q.id) then DQ = q.id end end
+      QFIELDS[DQ] = { zoneOrSort = 1581 }
+      SF.Game.ClearQuestieCache(); SF.Refresh(); RunTimers()
+      DOUT = not has(DQ)
+      local function card(id)
+        for _, c in ipairs(SF.UI.suggCards) do if c._shown and c.id == id then return c end end
+      end
+      local c = card('dungeonrun')
+      ASK = c and (PlainText(c.title._text) .. ' - ' .. PlainText(c.body._text)) or 'no card'
+      if c then c.no:Click(); RunTimers() end
+      NO = not has(DQ) and card('dungeonrun') == nil and StigfinnarenChar.dungeonRuns[1581] == false
+      SlashCmdList.STIGFINNAREN('class'); RunTimers()
+      c = card('dungeonrun')
+      if c then c.yes:Click(); RunTimers() end
+      YES = has(DQ) and StigfinnarenChar.dungeonRuns[1581] == true and card('dungeonrun') == nil
+      -- a step without a place on the map: the arrow still shows its name, and says why
+      SF.Map.SetTarget(SF.UI.result.current, nil, 'Take: Bloodied Insignia'); SF.Map.UpdateArrow()
+      NOPOS = SF.Map.arrow:IsShown() and PlainText(SF.Map.arrow.name._text) .. ' / ' .. PlainText(SF.Map.arrow.dist._text)
+      SlashCmdList.STIGFINNAREN('check')
+      -- the guide line opens a list of every part; picking one starts the route there
+      SF.Refresh(); RunTimers()
+      local r = SF.UI.result
+      local curName = r.current.guide.name
+      local ci = 1
+      for i, gd in ipairs(r.guides) do if gd.name == curName then ci = i end end
+      PICK = r.guides[ci + 2].name
+      for _, gd in ipairs(r.guides) do if gd.name == '22-23 Redridge Mountains' then PICK = gd.name end end
+      SF.UI.ToggleGuideMenu()
+      local m = SF.UI.guideMenu
+      MENU_OPEN = m:IsShown()
+      MENU_FIRST = m.items[1].label .. ' / ' .. #m.items
+      local row
+      for _ = 1, 10 do
+        for _, rw in ipairs(m.rows) do if rw._shown and rw.item and rw.item.name == PICK then row = rw end end
+        if row then break end
+        m:GetScript('OnMouseWheel')(m, -1)
+      end
+      if row then row:Click(); RunTimers() end
+      PICKED_NOW = SF.UI.result.current and SF.UI.result.current.guide.name
+      -- every quest the route works on or turns in is in your log, or taken earlier in the route
+      local taken, orphan = {}, {}
+      for _, st in ipairs(SF.sync.queue) do
+        for _, q in ipairs(st.todoQuests or {}) do
+          if q.kind == 'QA' then taken[q.id] = true
+          elseif not taken[q.id] and not SF.Game.LogQuest(q.id) and not SF.Game.IsCompleted(q.id) then
+            orphan[#orphan + 1] = q.kind .. q.id
+          end
+        end
+      end
+      ORPHANS = table.concat(orphan, ',')
+      -- every Take whose prerequisite isn't done has its hand-in in the route
+      local function preCheck()
+        local handed, early, n = {}, {}, 0
+        for id in pairs(SF.Game.LogQuests()) do handed[id] = true end
+        for _, gd in ipairs(SF.sync.guides) do
+          for _, st in ipairs(gd.steps) do
+            if st.status == 'todo' then
+              for _, q in ipairs(st.todoQuests or {}) do if q.kind == 'QT' then handed[q.id] = true end end
+            end
+          end
+        end
+        for _, gd in ipairs(SF.sync.guides) do
+          for _, st in ipairs(gd.steps) do
+            if st.status == 'todo' then
+              for _, q in ipairs(st.todoQuests or {}) do
+                for _, p in ipairs(q.kind == 'QA' and q.after or {}) do
+                  n = n + 1
+                  if not handed[p] and not SF.Game.IsCompleted(p) then early[#early + 1] = 'QA' .. q.id .. '<' .. p end
+                end
+              end
+            end
+          end
+        end
+        return table.concat(early, ','), n
+      end
+      PRE_EARLY, PRE_COUNT = preCheck()
+      -- a Take the picked part keeps (taken one part early) whose prerequisite is in an
+      -- earlier part: the prerequisite stays in the route too (Show of Force / Encroaching Gnolls)
+      local qa, qt, gq
+      for gi, gd in ipairs(SF.sync.guides) do
+        if gd.name == PICK then break end
+        for _, st in ipairs(gd.steps) do
+          for _, q in ipairs(st.quests) do
+            if q.kind == 'QA' and not qa and not SF.Game.LogQuest(q.id) and not SF.Game.IsCompleted(q.id) then qa = q.id; gq = gi
+            elseif q.kind == 'QA' and qa and not qt and q.id ~= qa and gi == gq then qt = q.id end
+          end
+        end
+      end
+      local oldPre, oldQS = SF.Game.MissingPre, SF.Sync.Run
+      SF.Game.MissingPre = function(id) if id == qt then return { all = { qa } } end return oldPre(id) end
+      local pg = SF.guides
+      -- the picked part works on qt, so its earlier Take stays
+      local extra = { kind = 'turnin', quests = { { id = qt, kind = 'QT' } }, raw = 'TurnIn: [QT' .. qt .. ']' }
+      for _, gd in ipairs(pg) do if gd.name == PICK then table.insert(gd.steps, 1, extra) end end
+      SF.Refresh(); RunTimers()
+      local keptQT, keptQA
+      for _, st in ipairs(SF.sync.queue) do
+        for _, q in ipairs(st.todoQuests or {}) do
+          if q.id == qt and q.kind == 'QA' then keptQA = true end
+          if q.id == qa and q.kind == 'QT' then keptQT = true end
+        end
+      end
+      PRE_CHAIN = tostring(qa) .. '>' .. tostring(qt) .. ' takeKept=' .. tostring(keptQA) .. ' preKept=' .. tostring(keptQT)
+      PRE_CHAIN_OK = (not keptQA) or keptQT
+      PRE_EARLY2 = preCheck()
+      for _, gd in ipairs(pg) do if gd.name == PICK then table.remove(gd.steps, 1) end end
+      SF.Game.MissingPre = oldPre
+      SF.Refresh(); RunTimers()
+      PICKED_LINE = PlainText(SF.UI.guideText._text)
+      MENU_CLOSED = not m:IsShown()
+      SF.UI.ToggleGuideMenu()
+      m.offset = 0; SF.UI.FillGuideMenu()
+      m.rows[1]:Click(); RunTimers()
+      AUTO_NOW = SF.UI.result.current.guide.name
+      AUTO_SAVED = StigfinnarenChar.guideFrom
+      -- the client's "secret" values (in combat): not compared, no error
+      local oldSpeed = GetUnitSpeed
+      GetUnitSpeed = function() return setmetatable({}, {}) end
+      SECRET_OK = pcall(function() SF.Game.Speed(); SF.Refresh(); RunTimers() end)
+      GetUnitSpeed = oldSpeed
+      -- a chain whose parts share one name: "(part n)" in the label
+      local ids = {}
+      for _, gd in ipairs(SF.guides) do
+        for _, st in ipairs(gd.steps) do
+          for _, q in ipairs(st.quests) do if #ids < 2 and q.id ~= ids[1] then ids[#ids + 1] = q.id end end
+        end
+      end
+      local oldName = SF.Game.QuestName
+      SF.Game.QuestName = function(id, n) if id == ids[1] or id == ids[2] then return 'Same Name' end return oldName(id, n) end
+      SF.Sync.ResetParts()
+      PART = SF.Sync.Label({ kind = 'accept', quests = { { id = ids[2] } }, todoQuests = { { id = ids[2] } } }, SF.Game)
+      SF.Game.QuestName = oldName
+      SF.Sync.ResetParts()
+    """)
+    check(g.GONE and g.IN_LIST and g.BACK, "Later while grouped hides the quest now; Do now brings it back")
+    check(g.GROUPED == 3 and g.SOLO and g.AGAIN, "/sf solo: a social group counts as no group, and back")
+    print("        button: " + str(g.BTN1) + " -> " + str(g.BTN2))
+    check(g.BTN1 == "Level solo" and g.BTN2 == "Share the route | Levelling on your own | on your own"
+          and g.CLICK_SOLO and g.CLICK_BACK and g.NO_PARTY,
+          "the window's group section has the solo button (and hides out of a group)")
+    print("        " + str(g.GUIDE))
+    check(str(g.GUIDE).startswith("Guide: ") and "-" in str(g.GUIDE)[7:12], "the window says which TUG part the step is from")
+    print("        " + str(g.ASK))
+    check(g.DQ is not None and g.DOUT and str(g.ASK).startswith("Run Ruins of Lordaeron?"),
+          "a dungeon run stays out of the route, and a card asks first")
+    check(g.NO and g.YES, "No keeps the route around it; Yes (after /sf class) puts its quests in")
+    print("        picked " + str(g.PICK) + ": now " + str(g.PICKED_NOW) + " | " + str(g.PICKED_LINE))
+    check(g.MENU_OPEN and "Automatic" in str(g.MENU_FIRST) and g.MENU_CLOSED,
+          "clicking the guide line opens the list of every part")
+    check(g.ORPHANS == "", "after picking a part, no step for a quest you haven't taken (%s)" % g.ORPHANS)
+    check(g.PRE_EARLY == "", "after picking a part, no Take whose prerequisite is left out (%s, %d checked)"
+          % (g.PRE_EARLY, g.PRE_COUNT))
+    check(g.PRE_CHAIN_OK and g.PRE_EARLY2 == "",
+          "a Take kept from an earlier part keeps its prerequisite too (%s | %s)" % (g.PRE_CHAIN, g.PRE_EARLY2))
+    check(str(g.PICKED_LINE).startswith("Guide: " + str(g.PICK)) and "(picked)" in str(g.PICKED_LINE),
+          "picking a part starts the route there")
+    check(g.AUTO_SAVED is None and g.AUTO_NOW != g.PICK, "Automatic goes back to TUG's order (%s)" % g.AUTO_NOW)
+    check(g.SECRET_OK, "a secret value from the client (in combat) gives no error")
+    check(g.PART == "Take: Same Name (part 2)", "chain parts with the same name are numbered (%s)" % g.PART)
+    check(g.NOPOS == "Take: Bloodied Insignia / no map position for this step",
+          "no place on the map: the arrow says so instead of hiding (%s)" % g.NOPOS)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--wow", default=DEFAULT_WOW)
@@ -2190,6 +2408,7 @@ def main():
     guidelime_questie_test(files)
     reward_weights_test(files)
     attune_test(files)
+    social_group_test(files)
 
     print("\n" + ("ALL TESTS OK" if not failures else "%d TEST(S) FAILED" % len(failures)))
     sys.exit(1 if failures else 0)

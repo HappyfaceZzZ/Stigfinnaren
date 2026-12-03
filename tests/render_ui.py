@@ -192,9 +192,24 @@ def barfill_html(e, l, top, w, h):
         "background:%s;" % rgba(bar.get("color") or [0, 0.8, 0, 1]))
 
 
+STRATA = {"BACKGROUND": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "DIALOG": 4, "FULLSCREEN": 5,
+          "FULLSCREEN_DIALOG": 6, "TOOLTIP": 7}
+
+
 def draw_order(elems):
     by_id = {e["id"]: e for e in elems}
     level = {}
+    strata = {}
+
+    def frame_strata(e):
+        # a frame's own strata, else its parent's (as in WoW)
+        if e is None:
+            return STRATA["MEDIUM"]
+        if e["id"] in strata:
+            return strata[e["id"]]
+        st = STRATA.get(e.get("strata")) if e.get("strata") else frame_strata(by_id.get(e.get("parent")))
+        strata[e["id"]] = st
+        return st
 
     def frame_level(e):
         if e["id"] in level:
@@ -210,11 +225,11 @@ def draw_order(elems):
         if e["kind"] in ("Texture", "FontString"):
             parent = by_id.get(e.get("parent"))
             lv = frame_level(parent) if parent else 0
-            keyed.append(((lv, 1, LAYERS.get(e.get("layer"), 2), e.get("sub") or 0, e["id"]), e))
+            keyed.append(((frame_strata(parent), lv, 1, LAYERS.get(e.get("layer"), 2), e.get("sub") or 0, e["id"]), e))
         else:
-            keyed.append(((frame_level(e), 0, 0, 0, e["id"]), e))
+            keyed.append(((frame_strata(e), frame_level(e), 0, 0, 0, e["id"]), e))
             if e.get("bar"):  # the status bar's fill is ARTWORK: above its BACKGROUND texture
-                keyed.append(((frame_level(e), 1, LAYERS["ARTWORK"], -100, e["id"]), dict(e, kind="BarFill")))
+                keyed.append(((frame_strata(e), frame_level(e), 1, LAYERS["ARTWORK"], -100, e["id"]), dict(e, kind="BarFill")))
     keyed.sort(key=lambda k: k[0])
     return [e for _, e in keyed]
 
