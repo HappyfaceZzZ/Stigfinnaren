@@ -410,6 +410,39 @@ def group(tug):
     return asked, capture(ras), capture(kal), players
 
 
+def split(tug):
+    """Rasmus has done the part Kalle is on; Kalle is on another continent: Rasmus is asked to wait."""
+    ras = with_names(make_player(tug, "PLAYER_NAME = 'Rasmus'"))
+    kal = with_names(make_player(tug, "PLAYER_NAME = 'Kalle'; local H = LibStub('HereBeDragons-2.0'); "
+                                      "function H:GetPlayerWorldPosition() return 500, 500, 1 end"))
+    kal.execute(LEVEL21 + "SF.Refresh(); RunTimers()")
+    ras.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      local cur = SF.sync.guide.order
+      for _, gd in ipairs(SF.guides) do
+        if gd.order <= cur then
+          for _, st in ipairs(gd.steps) do
+            StigfinnarenChar.sticky[st.key] = true
+            for _, q in ipairs(st.quests) do COMPLETED[q.id] = true end
+          end
+        end
+      end
+      SF.Game.LoadCompleted(); SF.Refresh(); RunTimers()
+    """)
+    ras.execute("PARTY = { 'Kalle' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()")
+    kal.execute("PARTY = { 'Rasmus' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()")
+    players = {"Rasmus": ras, "Kalle": kal}
+    for _ in range(3):
+        pump(players)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    pump(players)
+    for lua in players.values():
+        lua.execute("SF.Replan(); RunTimers()")
+    ras.execute("if SF.Map.target then SF.Map.UpdateArrow() end")
+    return capture(ras)
+
+
 def page(scenes):
     blocks = []
     for key, title, note, cap in scenes:

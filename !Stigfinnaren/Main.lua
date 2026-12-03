@@ -16,6 +16,9 @@ local HEARTH_SNOOZE = 600 -- seconds a dismissed "wrong hearthstone" card stays 
 local WAIT_SNOOZE = 120   -- seconds a dismissed "wait for X" card stays away
 local waitSnoozed, restDismissed = 0, false
 local MEET_SNOOZE = 300  -- seconds a dismissed "meet up" card stays away
+local SPLIT_SNOOZE = 600 -- seconds a dismissed "split group" card stays away
+local splitSnoozed = 0
+local PART_STEP = 45     -- seconds per step left in a part (walking and talking), plus objectives
 -- "Later" in a group: normally Later quests come back in a group (Later = with friends),
 -- but pressing Later while grouped means "not now" for this session
 local notNow = {}
@@ -238,6 +241,24 @@ local function syncWithSpeed()
   return sync
 end
 
+-- The TUG part you're on and roughly how long it has left: steps left, plus the objectives
+-- of the quests you still have to do at your own pace. Sent to the group.
+local function partLeft(sync)
+  local g = sync and sync.guide
+  if not (g and g.order) then return nil end
+  local secs, unit = 0, SF.Speed.Unit(StigfinnarenChar.pace)
+  for _, s in ipairs(g.steps or {}) do
+    if s.status == "todo" and not s.behind then
+      secs = secs + PART_STEP
+      for _, q in ipairs(s.todoQuests or {}) do
+        if q.kind == "QC" then secs = secs + SF.Speed.Units(q.id, G) * unit end
+      end
+    end
+  end
+  return { order = g.order, secs = secs, name = g.name }
+end
+SF.PartLeft = partLeft
+
 -- Group: tell the others what I have and need -------------------------------
 local function publish(sync, force)
   if not (sync and inParty()) then return end
@@ -246,8 +267,9 @@ local function publish(sync, force)
   for i, s in ipairs(sync.behindSteps) do if i <= 20 then steps[#steps + 1] = s; behind[s] = true end end
   -- quests a friend has that you could join: tell them, so they see "Share with ..."
   for _, s in ipairs(lastJoin) do steps[#steps + 1] = s end
-  GP.Send("S", GP.EncodeState(sync.player, playerPoint(), zoneName()), force)
+  GP.Send("S", GP.EncodeState(sync.player, playerPoint(), zoneName(), partLeft(sync)), force)
   GP.Send("T", GP.EncodeSteps(steps, behind), force)
+  if GP.myWait ~= nil then GP.Send("W", GP.myWait and "1" or "0", force) end
   GP.Send("L", GP.EncodeLog(G.LogQuests()), force)
   local c = GP.EncodeChoice()
   if c then GP.Send("C", c, force) end
@@ -273,6 +295,50 @@ end
 local function suggestions(player, routed)
   local start = routed.start
   local out = {}
+  -- the group is on different TUG parts, far apart: who waits, and what to do meanwhile
+  local split = routed.split
+  if split and GetTime() >= splitSnoozed then
+    local function mins(p) return math.max(1, math.ceil((p and p.secs or 0) / 60)) end
+    local function names(list)
+      local t = {}
+      for _, b in ipairs(list) do t[#t + 1] = b.name end
+      return table.concat(t, ", ")
+    end
+    local short = GP.ShortPart
+    if split.iAhead then
+      local first = split.behind[1]
+      local who = names(split.behind)
+      local part = short(first.part.name) or "an earlier part"
+      local left = string.format("About %d min left there. ", mins(first.part))
+      if GP.myWait == nil then
+        out[#out + 1] = {
+          id = "splitwait", kind = "ask",
+          title = who .. (#split.behind == 1 and " is" or " are") .. " still on " .. part,
+          text = left .. "Wait? Yes: take quests and flight paths, quests you share wait. No: go on alone.",
+        }
+      elseif GP.myWait then
+        local n = routed.held or 0
+        out[#out + 1] = {
+          id = "splitwait", kind = "ask",
+          title = "Waiting for " .. who,
+          text = string.format("~%d min left for %s. %d %s %s needs %s. Keep waiting? No: do them now.",
+            mins(first.part), who, n, n == 1 and "step" or "steps", who, n == 1 and "waits" or "wait"),
+        }
+      end
+    elseif split.iBehind then
+      local mine = SF.sync and partLeft(SF.sync)
+      local ahead = GP.members[split.ahead]
+      local waits = ahead and ahead.waits
+      local finish = mine and string.format("Finish %s (~%d min), then ", short(mine.name) or "your part", mins(mine)) or "Finish your part, then "
+      local where = short(split.aheadPart.name) or "a later part"
+      out[#out + 1] = {
+        id = "split", kind = "meet",
+        title = waits and (split.ahead .. " waits for you in " .. where) or (split.ahead .. " is ahead, in " .. where),
+        text = finish .. "join " .. split.ahead .. (waits and ". Your shared quests are kept for you."
+                                                         or ". Ask them to wait (they haven't said)."),
+      }
+    end
+  end
   -- the group is split up and I'm not at the shared next step: say where to meet
   local meet = routed.meet
   if meet and GetTime() >= meetSnoozed then
@@ -439,7 +505,28 @@ local function plan(sync)
   local me = G.MyName()
   local view
   local queue, extras = sync.queue, sync.behindSteps
+  -- on different TUG parts and far apart: no shared route, everyone follows their own part
+  local split, held
   if GP.Active() then
+    local others = {}
+    for name, m in pairs(GP.members) do others[#others + 1] = { name = name, part = m.part, pos = m.pos } end
+    table.sort(others, function(a, b) return a.name < b.name end)
+    split = GP.Split({ name = me, part = partLeft(sync), pos = start }, others, G.Distance)
+  end
+  if not GP.Active() then GP.myWait = nil end  -- a new group gets asked again
+  if split and split.iAhead and GP.myWait then
+    -- waiting: the quests the others still need stay for when you're together
+    local behindMembers = {}
+    for _, b in ipairs(split.behind) do
+      local m = GP.members[b.name]
+      if m then behindMembers[#behindMembers + 1] = { todo = m.todo, horizon = GP.Horizon(m) } end
+    end
+    local h1, h2
+    queue, h1 = GP.Hold(queue, behindMembers)
+    extras, h2 = GP.Hold(extras, behindMembers)
+    held = #h1 + #h2
+  end
+  if GP.Active() and not split then
     view = GP.Build({ sync = sync, me = me, stepById = byId,
                       canTake = function(id) return G.CanTake(id, player.level) end })
     queue, extras = view.queue, view.extras
@@ -622,7 +709,19 @@ local function plan(sync)
 
   -- the group line in the window
   local members, meet
-  if view then
+  if split then
+    members = {}
+    local names = {}
+    for name in pairs(GP.members) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local m = GP.members[name]
+      local d = m.pos and start and G.Distance(start, m.pos)
+      members[#members + 1] = { name = name, level = m.level, frac = (m.xp or 0) / math.max(1, m.xpMax or 1),
+                                dist = d, zone = m.zone, part = m.part, waits = m.waits,
+                                ahead = name == split.ahead }
+    end
+  elseif view then
     members = {}
     local others = {}
     for _, name in ipairs(view.names) do
@@ -643,6 +742,7 @@ local function plan(sync)
     projected = projected, routeRate = routeRate, switched = switched,
     members = members, iPlan = view and planner == me, start = start,
     behind = behind, gap = gap, catchup = catchup, behindQuests = behindQuests, meet = meet,
+    split = split, held = held,
   }
 end
 
@@ -671,7 +771,16 @@ local function draw()
 
   UI.laterList = laterList()
   lastBehind = routed.behind
-  if routed.members then
+  if routed.split then
+    local s = routed.split
+    if s.iAhead then
+      local t = {}
+      for _, b in ipairs(s.behind) do t[#t + 1] = b.name end
+      UI.statusText = GP.myWait and ("waiting for " .. table.concat(t, ", ")) or "ahead of the group"
+    else
+      UI.statusText = s.ahead .. " is ahead"
+    end
+  elseif routed.members then
     if routed.catchup then
       UI.statusText = (routed.catchup == G.MyName()) and "helping you catch up" or ("helping " .. routed.catchup .. " catch up")
     else
@@ -785,6 +894,8 @@ UI.onDismiss = function(id)
     SF.Chores.lowSnoozed = true
   elseif id == "wait" then
     waitSnoozed = GetTime() + WAIT_SNOOZE
+  elseif id == "split" then
+    splitSnoozed = GetTime() + SPLIT_SNOOZE
   elseif id == "dungeon" then
     local lvl = UnitLevel("player")
     local ign = StigfinnarenChar.dungeonIgnore
@@ -818,6 +929,17 @@ UI.onAnswer = function(id, yes)
     if yes then SF.Chores.DeleteItems(chores.items or {})
     else for _, it in ipairs(chores.items or {}) do StigfinnarenChar.keepItems[it.id] = true end end
     SF.Chores.dirty = true
+    return SF.Replan()
+  end
+  if id == "splitwait" then
+    if GP.myWait and yes then
+      splitSnoozed = GetTime() + SPLIT_SNOOZE  -- keep waiting, and stop asking for a while
+    else
+      GP.myWait = yes and true or false
+    end
+    GP.Send("W", GP.myWait and "1" or "0", true)
+    SF.Print(GP.myWait and "Waiting: the quests the others still need wait for them. /sf hold to stop."
+                       or "Going on alone. /sf hold to wait for the group again.")
     return SF.Replan()
   end
   if id ~= "catchup" or not lastBehind then return end
@@ -986,7 +1108,7 @@ local function tick()
 
   -- position to the group every 3 s (only sent when it changed)
   if ticks % 3 == 0 and SF.sync and inParty() then
-    GP.Send("S", GP.EncodeState(SF.sync.player, playerPoint(), zoneName()))
+    GP.Send("S", GP.EncodeState(SF.sync.player, playerPoint(), zoneName(), partLeft(SF.sync)))
   end
 
   local here = playerPoint()
@@ -1191,6 +1313,13 @@ SlashCmdList.STIGFINNAREN = function(msg)
     grindDismissedLevel = nil
     SF.Replan()
     SF.Print("Hidden suggestions and dungeon run questions are shown again.")
+  elseif msg == "hold" then
+    GP.myWait = not GP.myWait
+    GP.Send("W", GP.myWait and "1" or "0", true)
+    splitSnoozed = 0
+    SF.Print(GP.myWait and "Waiting for the group: quests they still need wait for them."
+                       or "Not waiting: every quest is on your route.")
+    SF.Replan()
   elseif msg == "catchup" then
     if not lastBehind then
       SF.Print("Nobody in the group is behind right now.")
@@ -1277,7 +1406,7 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Print("Debug: " .. onOff(SF.debug))
   else
     SF.Print("/sf - show/hide   |   /sf options - all settings   |   /sf compact - one line   |   /sf arrow   |   /sf map   |   /sf minimap")
-    SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf guidelime   |   /sf trails")
+    SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf hold   |   /sf guidelime   |   /sf trails")
     SF.Print("/sf auto   |   /sf fly   |   /sf vendor   |   /sf buttons   |   /sf sound   (each turns that part on/off)")
     SF.Print("/sf abandon | flightpaths | hearth | trainer | supplies | questitems | tracker (on/off)   |   /sf session")
     SF.Print("/sf dungeons | talents | rested | wait (on/off)   |   /sf addons - who does what (your other addons)")

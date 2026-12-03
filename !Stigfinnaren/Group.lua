@@ -7,6 +7,7 @@
 --      alphabetically first member with the addon if the leader doesn't have it)
 --   H  hello: "send me everything"
 --   C  the group's answer to "help X catch up?" ("Kalle:1" / "Kalle:0")
+--   W  the one ahead of a split group waits for the others ("1") or not ("0")
 -- A step is done for the group when nobody needs it any more.
 -- Everything except GP.transport is pure Lua (tested offline with two "players").
 local _, SF = ...
@@ -79,11 +80,14 @@ function GP.DecodeLog(str)
   return out
 end
 
-function GP.EncodeState(p, pos, zone)
+-- part = { order, secs, name }: the TUG part you're on and about how long it has left
+function GP.EncodeState(p, pos, zone, part)
   local wx, wy, inst = "", "", ""
   if pos then wx, wy, inst = string.format("%.0f", pos.wx), string.format("%.0f", pos.wy), tostring(pos.inst) end
   zone = (zone or ""):gsub(",", " ")
-  return table.concat({ p.level, p.xp, p.xpMax, wx, wy, inst, SF.version or "?", zone }, ",")
+  local order, secs, name = "", "", ""
+  if part then order, secs, name = tostring(part.order or ""), tostring(math.floor(part.secs or 0)), (part.name or ""):gsub(",", " ") end
+  return table.concat({ p.level, p.xp, p.xpMax, wx, wy, inst, SF.version or "?", zone, order, secs, name }, ",")
 end
 
 function GP.DecodeState(str)
@@ -93,6 +97,9 @@ function GP.DecodeState(str)
               zone = (f[8] and f[8] ~= "") and f[8] or nil }
   if tonumber(f[4]) and tonumber(f[5]) then
     s.pos = { wx = tonumber(f[4]), wy = tonumber(f[5]), inst = tonumber(f[6]) or f[6], radius = 0 }
+  end
+  if tonumber(f[9]) then
+    s.part = { order = tonumber(f[9]), secs = tonumber(f[10]) or 0, name = (f[11] and f[11] ~= "") and f[11] or nil }
   end
   return s
 end
@@ -148,7 +155,7 @@ function GP.OnMessage(sender, text, me)
   local m = member(sender)
   if kind == "S" then
     local s = GP.DecodeState(data)
-    m.level, m.xp, m.xpMax, m.pos, m.version, m.zone = s.level, s.xp, s.xpMax, s.pos, s.version, s.zone
+    m.level, m.xp, m.xpMax, m.pos, m.version, m.zone, m.part = s.level, s.xp, s.xpMax, s.pos, s.version, s.zone, s.part
   elseif kind == "T" then
     m.todo, m.todoList = {}, GP.DecodeSteps(data)
     for _, e in ipairs(m.todoList) do m.todo[e.id] = e.behind and "behind" or "todo" end
@@ -160,6 +167,8 @@ function GP.OnMessage(sender, text, me)
     GP.plan = { from = sender, ids = ids, at = GP.now() }
   elseif kind == "H" then
     m.wantsAll = true
+  elseif kind == "W" then
+    m.waits = data == "1"
   elseif kind == "C" then
     local target, yes = data:match("^(.+):([01])$")
     if target then GP.Choose(target, yes == "1", sender) end
@@ -528,6 +537,87 @@ function GP.Meet(me, others, target, dist)
     if d and d <= GP.MEET_NEAR then there[#there + 1] = o.name end
   end
   return { there = there, dist = myDist }
+end
+
+-- A split group: you're on different TUG parts and not together (another continent, or far
+-- apart). Then a shared route makes no sense: everyone follows their own part, and the one
+-- ahead can wait - take quests, but keep the ones the others will need for when you're
+-- together. mine / others = { name, part = { order, secs, name }, pos }.
+GP.SPLIT_FAR = 1500   -- yards apart on different parts = split
+-- a part's name short enough for a row or a card title ("20-22 Ruins of Lordaeron&Deadmines"
+-- -> "20-22 Ruins of Lordaeron"; longer ones cut with "..")
+function GP.ShortPart(name, max)
+  if not name then return nil end
+  local s = name:gsub("%s*&.*$", "")
+  max = max or 26
+  if #s > max then s = s:sub(1, max - 2) .. ".." end
+  return s
+end
+GP.myWait = nil       -- ahead of a split group: true = wait for the others, false = go on, nil = not asked
+function GP.Split(mine, others, dist)
+  if not (mine and mine.part) then return nil end
+  local all = { mine }
+  for _, o in ipairs(others or {}) do if o.part then all[#all + 1] = o end end
+  if #all < 2 then return nil end
+  local split = false
+  for a = 1, #all do
+    for b = a + 1, #all do
+      local x, y = all[a], all[b]
+      if x.part.order ~= y.part.order then
+        local d = x.pos and y.pos and dist(x.pos, y.pos)
+        if not d or d > GP.SPLIT_FAR then split = true end
+      end
+    end
+  end
+  if not split then return nil end
+  local ahead = all[1]
+  for _, m in ipairs(all) do if m.part.order > ahead.part.order then ahead = m end end
+  local behind = {}
+  for _, m in ipairs(all) do
+    if m.part.order < ahead.part.order then behind[#behind + 1] = { name = m.name, part = m.part } end
+  end
+  table.sort(behind, function(a, b) return a.part.order < b.part.order end)
+  local iBehind = false
+  for _, b in ipairs(behind) do if b.name == mine.name then iBehind = true end end
+  return { ahead = ahead.name, aheadPart = ahead.part, behind = behind,
+           iAhead = ahead.name == mine.name, iBehind = iBehind }
+end
+
+-- The one ahead waits: quests the others still have to do stay out of your route (you'd only
+-- do them twice). Taking quests, flight paths, buying and anything only you need still go.
+-- todo = { [stepId] = true } per member behind, horizon = their furthest known step (GP.Pos).
+function GP.Hold(queue, behindMembers)
+  local keep, held = {}, {}
+  for _, s in ipairs(queue or {}) do
+    local hold = false
+    local doing = false
+    for _, q in ipairs(s.todoQuests or s.quests or {}) do
+      if q.kind == "QC" or q.kind == "QT" then doing = true end
+    end
+    if doing then
+      local id, pos = GP.StepId(s), GP.Pos(s)
+      for _, m in ipairs(behindMembers or {}) do
+        if (m.todo and m.todo[id]) or pos > (m.horizon or 0) then hold = true end
+      end
+    end
+    if hold then held[#held + 1] = s else keep[#keep + 1] = s end
+  end
+  return keep, held
+end
+
+-- the furthest step a member has told us about (beyond it, they'll need everything)
+function GP.Horizon(m)
+  local best = 0
+  for _, e in ipairs(m and m.todoList or {}) do
+    if not e.behind then
+      local o, i = tostring(e.id):match("^(%d+)%.(%d+)$")
+      if o then
+        local pos = tonumber(o) * 100000 + tonumber(i)
+        if pos > best then best = pos end
+      end
+    end
+  end
+  return best
 end
 
 return GP

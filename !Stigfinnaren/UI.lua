@@ -691,10 +691,22 @@ function UI.Render()
         local name = SF.Colorize(m.name, C.text) .. SF.Colorize("  lvl " .. (m.level or "?"), C.muted)
         if m.planner then name = name .. SF.Colorize("  leads", C.gold) end
         if m.catchup then name = name .. SF.Colorize("  catching up", C.good) end
+        if m.ahead then name = name .. SF.Colorize(m.waits and "  waits" or "  ahead", C.gold) end
         row.left:SetText(name)
         local far = m.dist and m.dist > 100
-        row.right:SetText(m.dist and (SF.Num(m.dist) .. " yd") or m.zone or "other zone")
         local c = (m.dist == nil or far) and C.warn or C.muted
+        if m.part and m.part.name then
+          -- a split group: which part they're on and about how long it has left
+          -- (no XP bar then: the name needs the room)
+          row.right:SetText(string.format("%s, ~%d min", SF.Group.ShortPart(m.part.name, 18), math.max(1, math.ceil((m.part.secs or 0) / 60))))
+          c = C.muted
+          row.bar:SetWidth(1)
+          row.bar:SetAlpha(0)
+        else
+          row.right:SetText(m.dist and (SF.Num(m.dist) .. " yd") or m.zone or "other zone")
+          row.bar:SetWidth(50)
+          row.bar:SetAlpha(1)
+        end
         row.right:SetTextColor(c[1], c[2], c[3])
         row.bar:SetValue(m.frac or 0)
         row:Show()

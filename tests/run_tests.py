@@ -471,6 +471,161 @@ def group_test(tug):
           and not ras.eval("SF.UI.secGroup._shown"), "leaving the group: back to own route")
 
 
+def split_group_test(tug):
+    print("\n15b) Split group: different TUG parts, far apart (who waits, what the one ahead does)")
+    # pure rules first: many combinations, not one case
+    lua = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    lua.execute(LEVEL21 + """
+      local GP = SF.Group
+      local function d(a, b) if a.inst ~= b.inst then return nil end return math.abs(a.wx - b.wx) end
+      local P = function(o, secs) return { order = o, secs = secs or 600, name = 'part ' .. o } end
+      local here, near, far, other = { wx = 0, inst = 0 }, { wx = 300, inst = 0 }, { wx = 4000, inst = 0 }, { wx = 0, inst = 1 }
+      SPLIT = {}
+      -- same part: never split, wherever you are
+      for _, pos in ipairs({ near, far, other }) do
+        SPLIT[#SPLIT + 1] = GP.Split({ name = 'A', part = P(5), pos = here }, { { name = 'B', part = P(5), pos = pos } }, d) == nil
+      end
+      -- different parts, close together: you're playing together, no split
+      SPLIT[#SPLIT + 1] = GP.Split({ name = 'A', part = P(6), pos = here }, { { name = 'B', part = P(5), pos = near } }, d) == nil
+      -- an old version without parts: no split
+      SPLIT[#SPLIT + 1] = GP.Split({ name = 'A', part = P(6), pos = here }, { { name = 'B', pos = other } }, d) == nil
+      -- different parts and far / another continent / no position: split, the later part is ahead
+      for _, pos in ipairs({ far, other, false }) do
+        for _, mine in ipairs({ 4, 7 }) do
+          local s = GP.Split({ name = 'A', part = P(mine), pos = here }, { { name = 'B', part = P(5), pos = pos or nil } }, d)
+          SPLIT[#SPLIT + 1] = s ~= nil and s.ahead == (mine > 5 and 'A' or 'B') and s.iAhead == (mine > 5) and s.iBehind == (mine < 5)
+        end
+      end
+      -- three: the furthest is ahead, the others behind, earliest part first
+      local s3 = GP.Split({ name = 'A', part = P(6), pos = here },
+        { { name = 'B', part = P(9), pos = other }, { name = 'C', part = P(3), pos = here } }, d)
+      THREE = s3 and s3.ahead == 'B' and #s3.behind == 2 and s3.behind[1].name == 'C' and s3.iBehind and not s3.iAhead
+
+      -- the one ahead waits: steps a behind member still has, or hasn't reached, wait; takes stay
+      local g = { order = 7 }
+      local function st(i, kind, qk) return { guide = g, index = i, kind = kind, todoQuests = { { id = i, kind = qk } } } end
+      local q = { st(1, 'accept', 'QA'), st(2, 'do', 'QC'), st(3, 'turnin', 'QT'), st(4, 'do', 'QC'), st(5, 'fly') }
+      q[5].todoQuests = nil
+      local keep, held = GP.Hold(q, { { todo = { ['7.2'] = 'todo' }, horizon = GP.Pos(q[3]) } })
+      local kept = {}
+      for _, x in ipairs(keep) do kept[#kept + 1] = x.index end
+      HOLD = table.concat(kept, ',') .. '|' .. #held
+      local k2 = GP.Hold(q, {})
+      HOLD_NOBODY = #k2 == #q
+      -- the horizon is the furthest step a member sent (not behind steps)
+      HORIZON = GP.Horizon({ todoList = { { id = '7.3' }, { id = '8.1', behind = false }, { id = '9.9', behind = true } } }) == GP.Pos({ guide = { order = 8 }, index = 1 })
+
+      -- the state carries the part: round trip, a comma in the name, and an old message without it
+      local e = GP.EncodeState({ level = 23, xp = 1, xpMax = 2 }, { wx = 1, wy = 2, inst = 0 }, 'Duskwood', { order = 41, secs = 2100.7, name = 'a, b' })
+      local dd = GP.DecodeState(e)
+      STATE = dd.part and dd.part.order == 41 and dd.part.secs == 2100 and dd.part.name == 'a  b' and dd.zone == 'Duskwood'
+      OLD = GP.DecodeState('21,5,10,1,2,0,1.0,Redridge Mountains').part == nil
+    """)
+    g = lua.globals()
+    split = list(g.SPLIT.values())
+    check(all(split) and len(split) == 11, "split only on different parts and far apart, the later part is ahead (%d/%d cases)" % (sum(1 for x in split if x), len(split)))
+    check(g.THREE, "three players: the furthest is ahead, the others behind (earliest first)")
+    check(g.HOLD == "1,3,5|2" and g.HOLD_NOBODY,
+          "waiting holds the friend's quests and the ones they haven't reached; takes and flights stay (kept %s)" % g.HOLD)
+    check(g.HORIZON, "a member's horizon is the furthest step they sent")
+    check(g.STATE and g.OLD, "the state carries part and time left (and old messages still read)")
+
+    # two clients: Rasmus a part ahead, Kalle on another continent
+    ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    kal = make_player(tug, "PLAYER_NAME = 'Kalle'; local H = LibStub('HereBeDragons-2.0'); "
+                           "function H:GetPlayerWorldPosition() return 500, 500, 1 end")
+    kal.execute(LEVEL21 + "SF.Refresh(); RunTimers()")
+    kpart = kal.eval("SF.sync.guide.name")
+    # Rasmus has done the part Kalle is on (as in game: the earlier part is simply done)
+    ras.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      local cur = SF.sync.guide.order
+      for _, gd in ipairs(SF.guides) do
+        if gd.order <= cur then
+          for _, st in ipairs(gd.steps) do
+            StigfinnarenChar.sticky[st.key] = true
+            for _, q in ipairs(st.quests) do COMPLETED[q.id] = true end
+          end
+        end
+      end
+      SF.Game.LoadCompleted(); SF.Refresh(); RunTimers()
+    """)
+    rpart = ras.eval("SF.sync.guide.name")
+    for lua in (ras, kal):
+        lua.execute("PARTY = { '%s' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()"
+                    % ("Kalle" if lua is ras else "Rasmus"))
+    players = {"Rasmus": ras, "Kalle": kal}
+    for _ in range(3):
+        pump(players)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    pump(players)
+    for lua in players.values():
+        lua.execute("SF.Replan(); RunTimers()")
+    for name, lua in players.items():
+        errors = [m for m in lua.globals().PRINTED.values() if "Error in" in m]
+        check(not errors, name + ": no errors" + ("" if not errors else ": " + errors[0]))
+    check(rpart != kpart, "Rasmus is on %s, Kalle on %s" % (rpart, kpart))
+    card = "SF.UI.suggCards[1]"
+    rt = ras.eval(card + ".title._text") or ""
+    check(ras.eval(card + "._shown and " + card + ".yes._shown") and rt.startswith("Kalle is still on " + kpart.split("&")[0]),
+          "Rasmus is asked whether to wait: \"%s\"" % rt)
+    check(ras.eval("SF.UI.statusText") == "ahead of the group", "Rasmus' status: " + str(ras.eval("SF.UI.statusText")))
+    row = re.sub(r"\|c\w{8}|\|r", "", ras.eval("SF.UI.memberRows[1].right._text") or "")
+    check(row.startswith(kpart.split("&")[0][:16]) and ", ~" in row and row.endswith(" min") and len(row) <= 30
+          and "Kalle" in ras.eval("SF.UI.memberRows[1].left._text") and ras.eval("SF.UI.memberRows[1].bar._alpha") == 0,
+          "Rasmus' group row shows Kalle's part and time left, short: " + row)
+    kt = kal.eval(card + ".title._text") or ""
+    check(kt.startswith("Rasmus is ahead, in " + rpart.split("&")[0]) and kal.eval("SF.UI.statusText") == "Rasmus is ahead",
+          "Kalle is told who is ahead: \"%s\"" % kt)
+
+    COUNT_HELD = """
+      local m = SF.Group.members.Kalle
+      local behind = { { todo = m.todo, horizon = SF.Group.Horizon(m) } }
+      local steps = { SF.result.current }
+      for _, s in ipairs(SF.result.upcoming) do steps[#steps + 1] = s end
+      local _, held = SF.Group.Hold(steps, behind)
+      SHOWN_HELD = #held
+    """
+    ras.execute(COUNT_HELD)
+    before = ras.globals().SHOWN_HELD
+    ras.execute("SF.UI.onAnswer('splitwait', true); RunTimers()")
+    pump(players)
+    for lua in players.values():
+        lua.execute("SF.Replan(); RunTimers()")
+    ras.execute(COUNT_HELD)
+    check(before > 0 and ras.globals().SHOWN_HELD == 0,
+          "waiting: none of the shown steps are quests Kalle still needs (%d before)" % before)
+    check(ras.eval("SF.UI.statusText") == "waiting for Kalle" and (ras.eval(card + ".title._text") or "") == "Waiting for Kalle",
+          "Rasmus: \"waiting for Kalle\", card \"%s\"" % ras.eval(card + ".title._text"))
+    kt = kal.eval(card + ".title._text") or ""
+    check(kt.startswith("Rasmus waits for you in"), "Kalle hears that Rasmus waits: \"%s\"" % kt)
+    ras.execute("SF.UI.onAnswer('splitwait', false); RunTimers(); SF.Replan(); RunTimers()")
+    ras.execute(COUNT_HELD)
+    check(ras.globals().SHOWN_HELD > 0 and ras.eval("SF.UI.statusText") == "ahead of the group",
+          "No: the quests come back on Rasmus' route")
+    # /sf hold switches it (and doesn't touch the "wait for the group" card option, /sf wait)
+    ras.execute("OPT_BEFORE = StigfinnarenDB.groupWait; SlashCmdList.STIGFINNAREN('hold'); RunTimers(); SF.Replan(); RunTimers()")
+    ras.execute(COUNT_HELD)
+    check(ras.eval("SF.Group.myWait") is True and ras.globals().SHOWN_HELD == 0
+          and ras.eval("StigfinnarenDB.groupWait == OPT_BEFORE") and ras.eval("SF.UI.statusText") == "waiting for Kalle",
+          "/sf hold waits again (the /sf wait option is untouched)")
+    # together again on the same part: no split, the shared route as before
+    kal.execute("local H = LibStub('HereBeDragons-2.0'); function H:GetPlayerWorldPosition() return 2000 + PLAYER.x * 1000, PLAYER.y * 1000, 0 end")
+    for _ in range(2):
+        pump(players)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    pump(players)
+    for lua in players.values():
+        lua.execute("SF.Replan(); RunTimers()")
+    st = ras.eval("SF.UI.statusText")
+    check(st in ("you lead the route", "following the group") or "catch up" in st,
+          "same part again: the shared route (\"%s\")" % st)
+    ras.execute("PARTY = {}; LEADER = nil; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers(); SF.Replan(); RunTimers()")
+    check(ras.eval("SF.Group.myWait") is None, "leaving the group forgets the wait answer (a new group is asked again)")
+
+
 PICK_ACCEPTS = """
   ACC = {}
   local seen = {}
@@ -2852,6 +3007,7 @@ def main():
 
     smoke_test(files)
     group_test(files)
+    split_group_test(files)
     prereq_test(files)
     group_prereq_test(files)
     qol_pure_test()

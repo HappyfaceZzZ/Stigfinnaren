@@ -170,11 +170,23 @@ window to the current step only.
 <td align="center" width="33%"><img src="docs/images/group-catchup.png" alt="Catch-up route" width="260"><br><sub><b>"Yes":</b> the shared route puts the quests the one behind still needs first.</sub></td>
 <td align="center" width="33%"><img src="docs/images/group-meet.png" alt="Meet the group card" width="260"><br><sub><b>Split up?</b> Whoever wandered off gets a "meet the group" card.</sub></td>
 </tr>
+<tr>
+<td align="center" width="33%"><img src="docs/images/group-split.png" alt="Wait for the group card" width="260"><br><sub><b>On different parts?</b> The one ahead sees how long the others have left and is asked whether to wait.</sub></td>
+</tr>
 </table>
 
 Everyone in the party who runs Stigfinnaren shares progress through addon messages. The
 window lists each member with their level, XP and distance, or the zone they are in when
 it differs from yours. Elite quests are only kept while you are in a group.
+
+**On different parts?** When you are on different TUG parts and far apart (another
+continent, or more than 1 500 yards), there is no shared route: everyone follows their own
+part. The group rows show each friend's part and about how long it has left
+("23-24 Ashenvale, ~35 min"). Whoever is ahead is asked whether to wait. **Yes**: the
+route keeps taking quests, flight paths and anything only you need, but the quests the
+others still have to do wait until you are together, so you do them once, as a group.
+**No**: you keep going on your own. The ones behind get a card saying who is ahead and
+whether they are waiting. `/sf hold` switches waiting on or off.
 
 ## Speed helpers
 
@@ -333,6 +345,7 @@ the minimap icon.
 | `/sf check` | what the arrow and the cards are doing right now (for bug reports) |
 | `/sf quest <id or name>` | why a quest is (or isn't) on the route: your log, done, prerequisites, and Questie's answer (hovering a step shows the same under "Why this quest?") |
 | `/sf catchup` | change the group's answer to "help the one behind catch up?" |
+| `/sf hold` | ahead of a split group: wait for the others (their quests wait), or go on alone |
 | `/sf auto` · `fly` · `vendor` · `buttons` · `sound` | turn each speed helper on/off |
 | `/sf abandon` · `flightpaths` · `hearth` · `trainer` · `supplies` · `questitems` · `tracker` | turn each chore on/off |
 | `/sf trails` | how much ground the route line has learned from your walking (`/sf trails forget` starts over) |

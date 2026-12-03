@@ -189,6 +189,13 @@ def main():
     if not shown:
         print("note: the meet-up card did not show in group-meet.png")
 
+    # split group: Rasmus is a part ahead, Kalle on another continent; Rasmus is asked to wait
+    sp = R.split(tug)
+    x, y, w, h = window_crop(sp)
+    photo(shot_html(sp, x, y, w, h), os.path.join(OUT, "group-split.png"), w, h)
+    if "still on" not in sp["screen"]:
+        print("note: the wait card did not show in group-split.png")
+
 
 if __name__ == "__main__":
     main()
