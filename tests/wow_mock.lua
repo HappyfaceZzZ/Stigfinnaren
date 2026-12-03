@@ -358,7 +358,9 @@ function GetQuestLogRewardXP() local q = QUESTLOG[selected]; return q and q.xp o
 function GetQuestGreenRange() return 7 end
 
 -- maps: Elwynn = 1429, Westfall = 1436, Redridge = 1433, Duskwood = 1431
+OPENED_MAP, SELECTED_QUEST = nil, nil
 C_Map = {
+  OpenWorldMap = function(m) OPENED_MAP = m end,
   GetAreaInfo = function(area) return area == 1581 and "Ruins of Lordaeron" or nil end,
   GetMapChildrenInfo = function(root)
     if root ~= 947 then return {} end
@@ -419,6 +421,9 @@ function Pins:AddMinimapIconWorld(ref, icon, inst, wx, wy, floatOnEdge)
   table.insert(PINS.onMini, { icon = icon, wx = wx, wy = wy, edge = floatOnEdge and true or false })
 end
 function Pins:RemoveAllMinimapIcons() PINS.mini = 0; PINS.dots = 0; PINS.onMini = {} end
+PINS.worldDots = 0
+function Pins:AddWorldMapIconWorld(ref, icon, inst, wx, wy) assert(type(wx) == 'number', 'world dot needs coords'); PINS.worldDots = PINS.worldDots + 1 end
+HBD_PINS_WORLDMAP_SHOW_CURRENT = 1
 
 -- minimap contents relative to the player (yards; +x east, +y north), for tests/render_ui.py
 function DumpMinimap()

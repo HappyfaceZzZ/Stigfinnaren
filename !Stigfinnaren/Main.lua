@@ -114,7 +114,30 @@ local function playerPoint()
   if G.InInstance() then return nil end
   local px, py, inst = G.PlayerWorld()
   if not px then return nil end
-  return { wx = px, wy = py, inst = inst, radius = 0 }
+  return { wx = px, wy = py, inst = inst, radius = 0, map = G.PlayerMap() }
+end
+
+-- learn where you walk from one zone into another (for the route line)
+local lastWalk
+local function learnCrossing()
+  local here = playerPoint()
+  if not here or not here.map or (UnitOnTaxi and UnitOnTaxi("player")) then lastWalk = nil return end
+  if lastWalk and lastWalk.map ~= here.map then
+    StigfinnarenDB.crossings = StigfinnarenDB.crossings or {}
+    SF.Map.LearnCrossing(StigfinnarenDB.crossings, lastWalk.map, here.map, lastWalk, here)
+  end
+  lastWalk = here
+end
+
+-- learn the ground you walk (trails the route line can follow)
+local trailState = {}
+local function learnTrail()
+  if StigfinnarenDB.trails == false then return end
+  local here = playerPoint()
+  local dead = UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")
+  if (UnitOnTaxi and UnitOnTaxi("player")) or dead then here = nil end
+  StigfinnarenDB.trails = StigfinnarenDB.trails or {}
+  SF.Trails.Record(StigfinnarenDB.trails, trailState, here)
 end
 
 local function locate(step, ref)
@@ -555,22 +578,44 @@ local function plan(sync)
 
   local routeRate = (secs > 0 and projected > 0) and (projected / secs * 3600) or nil
 
+  -- what the Now step opens further on (hand in the statuette -> Ruuzel): named on the card,
+  -- and those quests' steps get their own color in the list and on the map
+  local unlockIds, unlockSteps = SF.Router.Unlocks(route, current)
+  -- one color per quest on screen (window and map), the same for its take, do and hand-in
+  local colorIds = {}
+  for _, s in ipairs(shown) do
+    local id = SF.StepQuest(s)
+    if id then colorIds[#colorIds + 1] = id end
+  end
+  for _, id in ipairs(unlockIds) do colorIds[#colorIds + 1] = id end
+  SF.AssignQuestColors(colorIds)
+  for _, s in ipairs(shown) do
+    info[s] = info[s] or { reasons = {} }
+    info[s].color = SF.QuestColor(SF.StepQuest(s))
+  end
+  if current and #unlockIds > 0 then
+    local opens = {}
+    for _, id in ipairs(unlockIds) do opens[#opens + 1] = { name = G.QuestName(id) or ("quest " .. id), color = SF.QuestColor(id) } end
+    info[current] = info[current] or { reasons = {} }
+    info[current].unlocks = opens
+  end
+  for s in pairs(unlockSteps) do
+    info[s] = info[s] or { reasons = {} }
+    info[s].unlocked = true
+  end
+
   -- arrow + pins
   if SF.Map then
     local cinf = current and info[current]
     SF.Map.SetTarget(current, cinf and cinf.point, current and SF.Sync.Label(current, G))
     local pins = {}
     for _, s in ipairs(shown) do
-      pins[#pins + 1] = { step = s, point = info[s] and info[s].point, label = SF.Sync.Label(s, G) }
+      pins[#pins + 1] = { step = s, point = info[s] and info[s].point, label = SF.Sync.Label(s, G),
+                          unlocked = info[s] and info[s].unlocked, color = info[s] and info[s].color }
     end
     SF.Map.SetPins(pins)
-    -- dotted route line on the minimap, up to the first step without a place
-    local line = {}
-    for _, pin in ipairs(pins) do
-      if not pin.point then break end
-      line[#line + 1] = pin.point
-    end
-    SF.Map.SetRoute(start, line)
+    -- dotted route line on the minimap and the world map
+    SF.Map.SetRoute(start, SF.Map.Path(start, SF.Map.LineStops(pins), StigfinnarenDB.crossings, StigfinnarenDB.trails or nil))
   end
 
   -- the group line in the window
@@ -814,7 +859,9 @@ UI.questInfo = function(id) return SF.QuestInfo(id, false) end
 UI.onOpenStep = function(step)
   local inf = UI.extra and UI.extra.info and UI.extra.info[step]
   local q = step.todoQuests and step.todoQuests[1]
-  G.OpenQuest(q and q.id, inf and inf.point)
+  local _, why = G.OpenQuest(q and q.id, inf and inf.point)
+  if why == "combat" then SF.Print("Can't open the map in combat.")
+  elseif why == "gamepad" then SF.Print("Opening the map from Stigfinnaren is off in controller mode.") end
 end
 
 UI.onShare = function(id)
@@ -876,6 +923,8 @@ end
 local ticks = 0
 local function tick()
   ticks = ticks + 1
+  learnCrossing()
+  learnTrail()
   local step = SF.result and SF.result.current
   if step and step.kind == "goto" and step.loc then
     local arrived = false
@@ -1189,12 +1238,22 @@ SlashCmdList.STIGFINNAREN = function(msg)
     for i, c in ipairs(SF.UI.suggCards or {}) do
       if c:IsShown() then SF.Print("  card " .. i .. ": id " .. tostring(c.id) .. ", " .. (c.title:GetText() or "")) end
     end
+  elseif msg == "trails" or msg == "trails forget" then
+    if msg == "trails forget" then
+      SF.Trails.Forget(StigfinnarenDB.trails)
+      StigfinnarenDB.crossings = {}
+      SF.Print("Forgot the trails and zone crossings you've walked.")
+    else
+      SF.Print(("The route line knows %d trail points you've walked and follows them (/sf trails forget to start over).")
+        :format(SF.Trails.Count(StigfinnarenDB.trails)))
+    end
+    SF.Refresh()
   elseif msg == "debug" then
     SF.debug = not SF.debug
     SF.Print("Debug: " .. onOff(SF.debug))
   else
     SF.Print("/sf - show/hide   |   /sf options - all settings   |   /sf compact - one line   |   /sf arrow   |   /sf map   |   /sf minimap")
-    SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf guidelime")
+    SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf guidelime   |   /sf trails")
     SF.Print("/sf auto   |   /sf fly   |   /sf vendor   |   /sf buttons   |   /sf sound   (each turns that part on/off)")
     SF.Print("/sf abandon | flightpaths | hearth | trainer | supplies | questitems | tracker (on/off)   |   /sf session")
     SF.Print("/sf dungeons | talents | rested | wait (on/off)   |   /sf addons - who does what (your other addons)")

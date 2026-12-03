@@ -213,26 +213,85 @@ function R.Plan(o)
     cur = info[s].point
   end
 
-  -- 4. 2-opt: reverse pieces of the route while that makes it shorter
-  local bestTotal = total(order)
-  for _ = 1, 3 do
-    local improved = false
-    for a = 1, #order - 1 do
-      for b = a + 1, #order do
-        local cand = {}
-        for k = 1, a - 1 do cand[#cand + 1] = order[k] end
-        for k = b, a, -1 do cand[#cand + 1] = order[k] end
-        for k = b + 1, #order do cand[#cand + 1] = order[k] end
-        if valid(cand) then
-          local t = total(cand)
-          if t + 1 < bestTotal then order, bestTotal, improved = cand, t, true end
+  -- 4. improve: move single steps to another place, and reverse pieces of the route (2-opt),
+  -- while that makes it shorter. Greedy "nearest first" alone gets stuck: a step that is
+  -- nearest now can belong later, next to a quest you can only take after handing one in
+  -- elsewhere - moving it there is what saves the run back. `from` keeps steps before it fixed.
+  -- Each move is first priced from the few legs it changes (cheap); only a move that looks
+  -- shorter is checked against the quest rules and the full cost (with the group penalty).
+  local function improve(ord, from)
+    local best = total(ord)
+    local function pt(k) if k == 0 then return start end return info[ord[k]].point end
+    local function edge(i, j) return cost(pt(i), pt(j)) end
+    local function try(cand)
+      if valid(cand) then
+        local t = total(cand)
+        if t + 1 < best then ord, best = cand, t return true end
+      end
+      return false
+    end
+    for _ = 1, 6 do
+      local improved = false
+      local n = #ord
+      -- move a piece of 1-3 steps elsewhere
+      for len = 1, 3 do
+        local a = from
+        while a <= n - len + 1 do
+          local e = a + len - 1
+          local gain = edge(a - 1, a) + (e < n and edge(e, e + 1) or 0) - (e < n and edge(a - 1, e + 1) or 0)
+          local moved = false
+          for j = from - 1, n do
+            if j < a - 1 or j > e then
+              local add = edge(j, a) + (j < n and (edge(e, j + 1) - edge(j, j + 1)) or 0)
+              if add - gain < -1 then
+                local cand = {}
+                for k = 1, n do
+                  if k < a or k > e then cand[#cand + 1] = ord[k] end
+                  if k == j then for m = a, e do cand[#cand + 1] = ord[m] end end
+                end
+                if j == 0 then
+                  local c2 = {}
+                  for m = a, e do c2[#c2 + 1] = ord[m] end
+                  for k = 1, n do if k < a or k > e then c2[#c2 + 1] = ord[k] end end
+                  cand = c2
+                end
+                if try(cand) then improved, moved = true, true break end
+              end
+            end
+          end
+          if not moved then a = a + 1 end
         end
       end
+      -- reverse a piece (2-opt)
+      for a = from, n - 1 do
+        local inner = 0
+        for b = a + 1, n do
+          inner = inner + edge(b, b - 1) - edge(b - 1, b)
+          local delta = edge(a - 1, b) - edge(a - 1, a) + inner
+            + (b < n and (edge(a, b + 1) - edge(b, b + 1)) or 0)
+          if delta < -1 then
+            local cand = {}
+            for k = 1, a - 1 do cand[#cand + 1] = ord[k] end
+            for k = b, a, -1 do cand[#cand + 1] = ord[k] end
+            for k = b + 1, n do cand[#cand + 1] = ord[k] end
+            if try(cand) then improved = true break end
+          end
+        end
+      end
+      if not improved then break end
     end
-    if not improved then break end
+    return ord, best
+  end
+  -- start from both the nearest-first order and TUG's own order, keep the shorter result
+  local bestTotal
+  order, bestTotal = improve(order, 1)
+  if valid(seg) then
+    local fromTug, tugTotal = improve({ unpack(seg) }, 1)
+    if tugTotal + 1 < bestTotal then order, bestTotal = fromTug, tugTotal end
   end
 
-  -- 5. keep the current step unless switching saves real running
+  -- 5. keep the current step unless switching saves real running (compared with the best
+  -- route that still starts with it, so a better optimizer doesn't make the step jump)
   local switched = false
   if o.prevFirst and order[1] and order[1].key ~= o.prevFirst then
     local keepIdx
@@ -240,8 +299,13 @@ function R.Plan(o)
     if keepIdx then
       local keep = { order[keepIdx] }
       for k, s in ipairs(order) do if k ~= keepIdx then keep[#keep + 1] = s end end
-      if valid(keep) and total(keep) <= bestTotal + R.SWITCH then
-        order = keep
+      if valid(keep) then
+        local kept, keptTotal = improve(keep, 2)
+        if keptTotal <= bestTotal + R.SWITCH then
+          order, bestTotal = kept, keptTotal
+        else
+          switched = true
+        end
       else
         switched = true
       end
@@ -276,6 +340,35 @@ function R.Plan(o)
   for _, s in ipairs(order) do route[#route + 1] = s end
   for _, s in ipairs(rest) do route[#route + 1] = s end
   return { route = route, info = info, switched = switched, yards = bestTotal }
+end
+
+-- What handing in `step` opens further along the route: quests taken later whose prerequisite
+-- (q.after, from Questie) is a quest this step hands in. Returns the quest ids in route order and
+-- a set of the route's steps for those quests (taking, doing and handing them in).
+function R.Unlocks(route, step)
+  local ids, steps = {}, {}
+  if not step then return ids, steps end
+  local handsIn = {}
+  for _, q in ipairs(quests(step)) do if q.kind == "QT" then handsIn[q.id] = true end end
+  if not next(handsIn) then return ids, steps end
+  local opened = {}
+  for _, s in ipairs(route or {}) do
+    if s ~= step then
+      for _, q in ipairs(quests(s)) do
+        if q.kind == "QA" and not opened[q.id] then
+          for _, p in ipairs(q.after or {}) do
+            if handsIn[p] then opened[q.id] = true; ids[#ids + 1] = q.id break end
+          end
+        end
+      end
+    end
+  end
+  for _, s in ipairs(route or {}) do
+    if s ~= step then
+      for _, q in ipairs(quests(s)) do if opened[q.id] then steps[s] = true end end
+    end
+  end
+  return ids, steps
 end
 
 return R

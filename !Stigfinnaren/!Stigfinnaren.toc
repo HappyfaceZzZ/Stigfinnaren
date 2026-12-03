@@ -26,6 +26,7 @@ Sync.lua
 ClassQuests.lua
 Group.lua
 UI.lua
+Trails.lua
 Map.lua
 Buttons.lua
 Auto.lua

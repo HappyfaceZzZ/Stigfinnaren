@@ -364,7 +364,8 @@ function S.Create()
     frame:SetBackdropColor(0.11, 0.10, 0.08, 0.97)
     frame:SetBackdropBorderColor(C.border[1], C.border[2], C.border[3], 1)
   end
-  if UISpecialFrames then table.insert(UISpecialFrames, "StigfinnarenSetup") end   -- Esc closes it
+  -- not in UISpecialFrames: Esc then runs Blizzard's window closing with our taint, and
+  -- Forever blocks the game menu's Logout / Exit after that. The window has its own buttons.
 
   local brand = text(frame, 15, C.gold, "GameFontNormal")
   brand:SetFont("Fonts\\MORPHEUS.TTF", 15, "")

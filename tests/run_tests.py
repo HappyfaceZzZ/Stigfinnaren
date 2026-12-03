@@ -1464,9 +1464,12 @@ def partners_test(tug):
       local sellRow
       for _, c in ipairs(SF.Addons.panel._children or {}) do end
       SF.Addons.Confirm('sell')
-      ASKED = POPUP and (POPUP.a .. ' / ' .. POPUP.b) or nil
+      -- our own box, not Blizzard's StaticPopup (that one taints the game's logout dialog)
+      local box = SF.Addons.asking
+      ASKED = box and box:IsShown() and PlainText(box.text:GetText() or '') or nil
+      NO_STATIC = POPUP == nil
       PRINTED = {}
-      AcceptPopup()
+      box.yes:Click()
       FIXED = EllesmereUIDB.autoSellJunk == false and OneForAllDB.qol.sellJunk == false
       FIX_LINE = PRINTED[1] and PlainText(PRINTED[1]) or ''
       AFTER = pageText()
@@ -1487,7 +1490,8 @@ def partners_test(tug):
     check(g.SUB == "Stigfinnaren/Who does what", "the Who does what page sits under Stigfinnaren in the options (%s)" % g.SUB)
     check("EllesmereUI + OneForAll" in g.BEFORE and "Accept quests | OneForAll" in g.BEFORE,
           "the page shows the conflict and who does each job")
-    check(g.ASKED == "Sell junk / EllesmereUI, OneForAll", "Use Stigfinnaren asks first (%s)" % g.ASKED)
+    check(g.ASKED and '"Sell junk"' in g.ASKED and "EllesmereUI, OneForAll" in g.ASKED and g.NO_STATIC,
+          "Use Stigfinnaren asks first, in its own box (%s)" % g.ASKED)
     print("        " + g.FIX_LINE)
     check(g.FIXED and "turned off in EllesmereUI, OneForAll" in g.FIX_LINE, "after Yes the job is off in both other addons")
     check("Sell junk | Stigfinnaren" in g.AFTER, "and the page shows Stigfinnaren as the owner")
@@ -2093,6 +2097,12 @@ def social_group_test(tug):
       local exn = {}
       for _, s in ipairs(ex2) do exn[#exn + 1] = s.key end
       DEFER = table.concat(names, ',') .. ' | ' .. table.concat(exn, ',') .. ' | ' .. #(dr2 or {})
+      -- the guide line: the picked part until the route moves past it, then the part you're in
+      local gl = { guides = { A, B, C }, picked = 'B' }
+      gl.current = { guide = A }; local n1, p1 = SF.UI.GuideLineName(gl)
+      gl.current = { guide = B }; local n2, p2 = SF.UI.GuideLineName(gl)
+      gl.current = { guide = C }; local n3, p3 = SF.UI.GuideLineName(gl)
+      GLINE = n1 .. tostring(p1) .. ',' .. n2 .. tostring(p2) .. ',' .. n3 .. tostring(p3)
       PICK3 = A.steps[1].status .. ',' .. A.steps[2].status .. ',' .. C.steps[1].status
       -- a Take whose prerequisite is nowhere on the route goes, and so do its Do and Turn-in
       local D = { name = 'D', steps = {} }
@@ -2173,21 +2183,90 @@ def social_group_test(tug):
       local tip = {}
       for _, l in ipairs(GameTooltip._lines or {}) do tip[#tip + 1] = type(l) == 'table' and (l.text or l[1]) or l end
       WHY_TIP = table.concat(tip, ' | ')
-      WorldMapFrame:Hide(); QuestLogFrame:Hide()
+      -- in the real flow: the Next rows' names have their quest's color, the same for one quest's steps
+      do
+        SF.Refresh(); RunTimers()
+        local byQuest, ok, colored = {}, true, 0
+        for _, row in ipairs(SF.UI.rows) do
+          local id = row:IsShown() and SF.StepQuest(row.step)
+          if id then
+            local c = row.name._color
+            if c and c[1] ~= SF.color.text[1] then colored = colored + 1 end
+            if byQuest[id] and byQuest[id] ~= (c and c[1] .. ',' .. c[2]) then ok = false end
+            byQuest[id] = c and c[1] .. ',' .. c[2]
+          end
+        end
+        FLOW_COLORS = colored .. '/' .. tostring(ok)
+      end
+      do
+      local function idx(id) for k, c in ipairs(SF.QUEST_COLORS) do if c == SF.QuestColor(id) then return k end end end
+      SF.AssignQuestColors({ 901, 902, 901, 903 })
+      local a1, a2, a3 = idx(901), idx(902), idx(903)
+      SF.AssignQuestColors({ 902, 903, 904 })
+      local b2, b3, b4 = idx(902), idx(903), idx(904)
+      QCOLORS = tostring(a1 ~= a2 and a2 ~= a3 and a1 ~= a3) .. '/' .. tostring(b2 == a2 and b3 == a3)
+        .. '/' .. tostring(b4 ~= b2 and b4 ~= b3 and b4 ~= a1)
+      end
+      -- a hand-in that opens a quest further on: a line on the card, that quest's row and map pin colored
+      do
+        local res, inf = SF.UI.result, SF.UI.extra.info
+        local cur, nxt = res.current, res.upcoming[1]
+        inf[cur] = inf[cur] or { reasons = {} }
+        inf[nxt] = inf[nxt] or { reasons = {} }
+        inf[cur].unlocks = { { name = 'Ruuzel', color = SF.QUEST_COLORS[5] } }
+        inf[nxt].unlocked, inf[nxt].color = true, SF.QUEST_COLORS[5]
+        SF.UI.Render()
+        local card, row = SF.UI.card, SF.UI.rows[1]
+        local c = row.name._color or {}
+        local u = SF.QUEST_COLORS[5]
+        UNLOCK_UI = tostring(card.unlock:IsShown()) .. ' | ' .. PlainText(card.unlock:GetText() or '') .. ' | '
+          .. tostring(c[1] == u[1] and c[3] == u[3])
+        inf[cur].unlocks, inf[nxt].unlocked, inf[nxt].color = nil, nil, nil
+        SF.UI.Render()
+        UNLOCK_UI = UNLOCK_UI .. ' | ' .. tostring(card.unlock:IsShown()) .. '/' .. tostring((row.name._color or {})[1] == SF.color.text[1])
+        local pinsSeen = {}
+        SF.Map.SetPins({ { step = cur, point = { map = 1429, x = 50, y = 50 }, label = 'a' },
+                         { step = nxt, point = { map = 1429, x = 51, y = 50 }, label = 'b', unlocked = true } })
+      end
+      OPENED_MAP, SELECTED_QUEST = nil, nil
+      C_QuestLog = C_QuestLog or {}
+      C_QuestLog.SetSelectedQuest = function(id) SELECTED_QUEST = id end
       local st = SF.UI.nowStep
       local inLogStep
       for _, s in ipairs(SF.sync.queue) do
         for _, q in ipairs(s.todoQuests or {}) do if SF.Game.LogQuest(q.id) and not inLogStep then inLogStep = s end end
       end
       SF.UI.card:GetScript('OnMouseUp')(SF.UI.card)
-      OPENED = tostring(WorldMapFrame:IsShown()) .. '/' .. tostring(QuestLogFrame:IsShown())
-      WorldMapFrame:Hide()
+      -- only the client's own calls: no Blizzard panels shown from addon code (that taints Forever's UI)
+      OPENED = tostring(OPENED_MAP ~= nil) .. '/' .. tostring(WorldMapFrame:IsShown() or QuestLogFrame:IsShown())
       -- a quest you have: the log opens at it
       local qid = st.todoQuests[1].id
       QUESTLOG[#QUESTLOG + 1] = { title = 'Have', level = 20, id = qid, objectives = {} }
       SF.Game.ScanLog()
       local got = SF.Game.OpenQuest(qid, nil)
-      OPENED = OPENED .. ' | ' .. table.concat(got, ',') .. '/' .. tostring(QuestLogFrame:IsShown()) .. '/' .. tostring(GetQuestLogSelection and GetQuestLogSelection() == #QUESTLOG)
+      local oldLock = InCombatLockdown
+      InCombatLockdown = function() return true end
+      local none, why = SF.Game.OpenQuest(qid, { map = 1433 })
+      InCombatLockdown = oldLock
+      OPENED = OPENED .. ' | ' .. table.concat(got, ',') .. '/' .. tostring(SELECTED_QUEST == qid) .. ' | ' .. #none .. tostring(why)
+      -- the modern quest log (Forever): the tracker leaves watches alone, nothing selects log
+      -- entries on its own, and abandon goes through C_QuestLog (no Blizzard UI code from us)
+      local touched, selected = false, false
+      local oA, oR, oS, oU = AddQuestWatch, RemoveQuestWatch, SelectQuestLogEntry, QuestWatch_Update
+      AddQuestWatch = function() touched = true end; RemoveQuestWatch = function() touched = true end
+      QuestWatch_Update = function() touched = true end
+      SelectQuestLogEntry = function() selected = true end
+      local oldTrack = StigfinnarenDB.chores and StigfinnarenDB.chores.tracker
+      SF.Chores.Track(SF.result.current, SF.result.upcoming)
+      SF.Game.ReadLogXP()
+      local abandoned = {}
+      C_QuestLog.SetAbandonQuest = function() abandoned[#abandoned + 1] = 'set' end
+      C_QuestLog.AbandonQuest = function() abandoned[#abandoned + 1] = 'abandon:' .. tostring(SELECTED_QUEST) end
+      SF.Chores.AbandonQuests({ { id = qid } })
+      AddQuestWatch, RemoveQuestWatch, SelectQuestLogEntry, QuestWatch_Update = oA, oR, oS, oU
+      MODERN = tostring(SF.Game.ModernQuestLog()) .. '/' .. tostring(touched) .. '/' .. tostring(selected)
+        .. '/' .. table.concat(abandoned, ',')
+      MODERN_QID = qid
       table.remove(QUESTLOG); SF.Game.ScanLog()
       WorldMapFrame:Hide(); QuestLogFrame:Hide()
       local early = { guide = SF.UI.result.guides[1] }
@@ -2205,12 +2284,73 @@ def social_group_test(tug):
       m.rows[1]:Click(); RunTimers()
       AUTO_NOW = SF.UI.result.current.guide.name
       AUTO_SAVED = StigfinnarenChar.guideFrom
-      -- the route line: the way to the next stop is leg 1, the rest come after
+      WORLD_DOTS = SF.Map.worldDotCount
+      -- the route line: the way to the next stop is leg 1, the rest come after; no dots
+      -- right around you or on a stop
       local rp = SF.Map.RoutePoints({ wx = 0, wy = 0, inst = 0 },
         { { wx = 100, wy = 0, inst = 0 }, { wx = -200, wy = 0, inst = 0 } }, 22, 70)
-      local l1, l2 = 0, 0
-      for _, p in ipairs(rp) do if p.leg == 1 then l1 = l1 + 1 elseif p.leg == 2 then l2 = l2 + 1 end end
-      LEGS = l1 .. '/' .. l2
+      local l1, l2, nearYou, nearStop = 0, 0, false, false
+      for _, p in ipairs(rp) do
+        if p.leg == 1 then l1 = l1 + 1 elseif p.leg == 2 then l2 = l2 + 1 end
+        if p.leg == 1 and math.abs(p.wx) < SF.Map.CLEAR_START then nearYou = true end
+        if math.abs(p.wx - 100) < SF.Map.CLEAR_STOP or math.abs(p.wx + 200) < SF.Map.CLEAR_STOP then nearStop = true end
+      end
+      LEGS = l1 .. '/' .. l2 .. (nearYou and ' near you' or '') .. (nearStop and ' on a stop' or '')
+      -- the line ends at a flight / hearthstone / boat
+      local stops = SF.Map.LineStops({
+        { step = { kind = 'turnin' }, point = { wx = 1 } },
+        { step = { kind = 'fly' }, point = { wx = 2 } },
+        { step = { kind = 'turnin' }, point = { wx = 3 } } })
+      local stops2 = SF.Map.LineStops({
+        { step = { kind = 'text', raw = 'Take the boat to Auberdine' }, point = { wx = 1 } },
+        { step = { kind = 'turnin' }, point = { wx = 2 } } })
+      LINE_STOPS = #stops .. '/' .. #stops2
+      -- zone crossings: learned from walking, used for a leg into another zone
+      local db = {}
+      local learned = SF.Map.LearnCrossing(db, 1429, 1433, { wx = 1000, wy = 0, inst = 0 }, { wx = 1010, wy = 0, inst = 0 })
+      local teleport = SF.Map.LearnCrossing(db, 1429, 1453, { wx = 0, wy = 0, inst = 0 }, { wx = 900, wy = 0, inst = 0 })
+      SF.Map.LearnCrossing(db, 1433, 1429, { wx = 1004, wy = 2, inst = 0 }, { wx = 996, wy = 2, inst = 0 })
+      local here = { wx = 0, wy = 500, inst = 0, map = 1429 }
+      local path = SF.Map.Path(here, { { wx = 300, wy = 500, inst = 0, map = 1429 },
+                                       { wx = 2000, wy = 0, inst = 0, map = 1433 } }, db)
+      local unknown = SF.Map.Path(here, { { wx = 300, wy = 500, inst = 0, map = 1429 },
+                                          { wx = 0, wy = 3000, inst = 0, map = 1431 } }, db)
+      CROSS = tostring(learned) .. '/' .. tostring(teleport) .. '/' .. #db[1429][1433] .. '/' .. db[1429][1433][1].n
+        .. ' | ' .. #path .. (path[2] and path[2].via and ' via' or '') .. ' | ' .. #unknown
+      -- trails: the ground you walk; a leg follows it around a mountain when it isn't a big detour
+      local function walk(tdb, st, pts)
+        for _, q in ipairs(pts) do
+          local x0, y0, x1, y1 = q[1], q[2], q[3], q[4]
+          local len = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+          for k = 0, math.floor(len / 10) do
+            SF.Trails.Record(tdb, st, { wx = x0 + (x1 - x0) * k * 10 / len, wy = y0 + (y1 - y0) * k * 10 / len, inst = 0 })
+          end
+        end
+      end
+      local tdb, st = {}, {}
+      walk(tdb, st, { { 0, 0, 0, 150 }, { 0, 150, 400, 150 }, { 400, 150, 400, 0 } })
+      local around = SF.Trails.Path(tdb, { wx = 0, wy = 0, inst = 0 }, { wx = 400, wy = 0, inst = 0 })
+      local high = 0
+      for _, w in ipairs(around or {}) do high = math.max(high, w.wy) end
+      local far, fst = {}, {}
+      walk(far, fst, { { 0, 0, 0, 300 }, { 0, 300, 400, 300 }, { 400, 300, 400, 0 } })
+      local detour = SF.Trails.Path(far, { wx = 0, wy = 0, inst = 0 }, { wx = 400, wy = 0, inst = 0 })
+      -- a teleport (hearth) doesn't link the two places
+      local tp, tst = {}, {}
+      walk(tp, tst, { { 0, 0, 100, 0 } })
+      SF.Trails.Record(tp, tst, { wx = 3000, wy = 0, inst = 0 })
+      walk(tp, tst, { { 3000, 0, 3100, 0 } })
+      local jumped = SF.Trails.Path(tp, { wx = 0, wy = 0, inst = 0 }, { wx = 3100, wy = 0, inst = 0 })
+      -- the route line's dots follow the trail
+      local tpath = SF.Map.Path({ wx = 0, wy = 0, inst = 0, map = 1429 }, { { wx = 400, wy = 0, inst = 0, map = 1429 } }, {}, tdb)
+      local tdots = SF.Map.RoutePoints({ wx = 0, wy = 0, inst = 0 }, tpath, 22, 70)
+      local onTrail = #tdots > 0
+      for _, d in ipairs(tdots) do
+        if not (math.abs(d.wx) < 20 or math.abs(d.wx - 400) < 20 or math.abs(d.wy - 150) < 20) then onTrail = false end
+      end
+      TRAILS = tostring(around ~= nil) .. '/' .. math.floor(high) .. ' | ' .. tostring(detour == nil) .. ' | '
+        .. tostring(jumped == nil) .. ' | ' .. tostring(onTrail) .. '/' .. tostring(tpath[#tpath].via == nil)
+        .. ' | ' .. tostring(SF.Trails.Count(tdb) > 20 and SF.Trails.Count(tdb) < 50)
       -- the arrow skips objectives you've finished (Assessing the Threat: Mongrels done, Poachers left)
       local FG = {
         HasQuestie = function() return true end,
@@ -2269,7 +2409,15 @@ def social_group_test(tug):
           "levels ahead of TUG counts from the picked part, not a step taken early (%s)" % g.AHEAD_FROM)
     check("Why this quest?" in str(g.WHY_TIP) and "in your log" in str(g.WHY_TIP) and "Click: open the map" in str(g.WHY_TIP),
           "hovering a step shows why the quest is on the route (%s)" % str(g.WHY_TIP)[-160:])
-    check(str(g.OPENED) == "true/false | log/true/true", "clicking the Now card opens the map and the quest log (%s)" % g.OPENED)
+    check(str(g.MODERN) == "true/false/false/set,abandon:%s" % g.MODERN_QID,
+          "on Forever's quest log: no tracker changes, no log selection by itself, abandon via C_QuestLog (%s)" % g.MODERN)
+    check(g.QCOLORS == "true/true/true",
+          "each quest on screen has its own color, keeps it while shown, and a new one doesn't reuse a just-gone color (%s)" % g.QCOLORS)
+    check(str(g.FLOW_COLORS).split("/")[0] != "0" and str(g.FLOW_COLORS).endswith("/true"),
+          "in the window each quest's steps share one color (%s)" % g.FLOW_COLORS)
+    check(str(g.UNLOCK_UI) == "true | Unlocks: Ruuzel - hand in first | true | false/true",
+          "the Now card says what a hand-in opens, and that quest's row has its own color (%s)" % g.UNLOCK_UI)
+    check(str(g.OPENED) == "true/false | log/true | 0combat", "clicking the Now card opens the map with the quest, safely, not in combat (%s)" % g.OPENED)
     check(g.DOABLE_GONE, "a Take Questie says isn't offered to you leaves the route")
     check("not offered to you" in str(g.DOABLE_TEXT) and "QA: skip" in str(g.DOABLE_TEXT),
           "/sf quest says why (%s)" % str(g.DOABLE_TEXT)[:160])
@@ -2279,6 +2427,7 @@ def social_group_test(tug):
           "a Turn-in for a quest you never took leaves the route, one you have stays (%s)" % g.NOTHAD)
     check(g.HIDDEN_LOG, "a quest under a collapsed quest log header still counts as in your log")
     check(g.ORPH == "skip,skip,skip", "a Take that can't happen takes its Do and Turn-in with it (%s)" % g.ORPH)
+    check(g.GLINE == "Btrue,Btrue,Cfalse", "the guide line shows the part you're in once past the picked one (%s)" % g.GLINE)
     check(g.PICK3 == "todo,skip,skip",
           "picking a part keeps Takes it needs, and drops a far-later quest's Take and hand-in (%s)" % g.PICK3)
     check(g.LOST == "", "after picking a part, no later step for a quest you left behind (%s)" % g.LOST)
@@ -2291,7 +2440,13 @@ def social_group_test(tug):
     check(g.AUTO_SAVED is None and g.AUTO_NOW != g.PICK, "Automatic goes back to TUG's order (%s)" % g.AUTO_NOW)
     check(g.OBJ_TARGET == 800 and g.OBJ_TARGET_ALL == 100,
           "the arrow skips objectives you've finished (%s, without the log %s)" % (g.OBJ_TARGET, g.OBJ_TARGET_ALL))
-    check(g.LEGS == "4/13", "the minimap line marks the way to the next stop apart from the rest (%s)" % g.LEGS)
+    check(g.TRAILS == "true/150 | true | true | true/true | true",
+          "the route line follows trails you've walked, not a big detour or a teleport (%s)" % g.TRAILS)
+    check(g.LEGS == "2/12", "the route line: next stop bright, no dots around you or on a stop (%s)" % g.LEGS)
+    check(g.CROSS == "true/false/1/2 | 3 via | 1",
+          "the line goes through a zone crossing you've walked, and stops where it knows none (%s)" % g.CROSS)
+    check(g.LINE_STOPS == "2/1", "the route line ends at a flight, hearthstone or boat (%s)" % g.LINE_STOPS)
+    check(g.WORLD_DOTS and g.WORLD_DOTS > 0, "the route line is on the world map too (%s dots)" % g.WORLD_DOTS)
     check(g.SECRET_OK, "a secret value from the client (in combat) gives no error")
     check(g.PART == "Take: Same Name (part 2)", "chain parts with the same name are numbered (%s)" % g.PART)
     check(g.NOPOS == "Take: Bloodied Insignia / no map position for this step",
@@ -2465,6 +2620,79 @@ def main():
       FLYP = Plan({F1, FLY, F2}, {}, P(0, 0))
     """)
     check(lua.eval("Keys(FLYP.route)") == "F1,FLY,F2", "a flight is never moved, and nothing jumps past it")
+    # Zoram Strand (Ashenvale): statuette picked up; Talen is 410 yd back, the naga for the
+    # heads are a bit closer but next to Ruuzel, which Talen only gives once the statuette is in
+    lua.execute("""
+      ZT1007 = S('T1007', 'turnin', {{'QT', 1007}}, 0, 0)
+      ZA1009 = S('A1009', 'accept', {{'QA', 1009}}, 0, 0); ZA1009.quests[1].after = { 1007 }
+      ZD1009 = S('D1009', 'do', {{'QC', 1009}}, 688, 425)
+      ZD1008 = S('D1008', 'do', {{'QC', 1008}}, 688, 425); ZD1008.pt.radius = 120
+      ZT1009 = S('T1009', 'turnin', {{'QT', 1009}}, 0, 0)
+      ZT1008 = S('T1008', 'turnin', {{'QT', 1008}}, 3000, -2000)
+      ZORAM = Plan({ZT1007, ZA1009, ZD1009, ZD1008, ZT1009, ZT1008}, {}, P(410, 34))
+    """)
+    z = lua.eval("Keys(ZORAM.route)")
+    check(z.startswith("T1007,A1009"), "hand in first when the next quest sends you back to the same place (%s)" % z)
+    lua.execute("""
+      local ids, steps = SF.Router.Unlocks(ZORAM.route, ZT1007)
+      local keys = {}
+      for _, st in ipairs(ZORAM.route) do if steps[st] then keys[#keys + 1] = st.key end end
+      UNLOCKS = table.concat(ids, ',') .. ' | ' .. table.concat(keys, ',')
+      local none = SF.Router.Unlocks(ZORAM.route, ZD1008)
+      UNLOCKS = UNLOCKS .. ' | ' .. #none
+    """)
+    check(lua.globals().UNLOCKS == "1009 | A1009,D1009,T1009 | 0",
+          "handing in the statuette shows what it opens: Ruuzel's steps (%s)" % lua.globals().UNLOCKS)
+    # in general: random places for two quests and a follow-up (take, do, hand in each), compared
+    # with the best order there is (every order tried)
+    lua.execute("""
+      math.randomseed(7)
+      local function perms(list, n, out, used, cur)
+        if #cur == n then out[#out + 1] = { unpack(cur) } return end
+        for i = 1, n do
+          if not used[i] then used[i] = true; cur[#cur + 1] = list[i]; perms(list, n, out, used, cur); cur[#cur] = nil; used[i] = false end
+        end
+      end
+      local function ok(order)
+        local pos = {}
+        for k, s in ipairs(order) do pos[s.key] = k end
+        return pos.A1 < pos.D1 and pos.D1 < pos.T1 and pos.T1 < pos.A3 and pos.A3 < pos.D3 and pos.D3 < pos.T3
+           and pos.A2 < pos.D2 and pos.D2 < pos.T2
+      end
+      WORST, WORSE_THAN_TUG, SUMR = 1, 0, 0
+      for run = 1, 150 do
+        local function r() return math.random(0, 1500) end
+        local st = {
+          S('A1', 'accept', {{'QA', 1}}, r(), r()), S('D1', 'do', {{'QC', 1}}, r(), r()), S('T1', 'turnin', {{'QT', 1}}, r(), r()),
+          S('A2', 'accept', {{'QA', 2}}, r(), r()), S('D2', 'do', {{'QC', 2}}, r(), r()), S('T2', 'turnin', {{'QT', 2}}, r(), r()),
+          S('A3', 'accept', {{'QA', 3}}, r(), r()), S('D3', 'do', {{'QC', 3}}, r(), r()), S('T3', 'turnin', {{'QT', 3}}, r(), r()) }
+        st[7].quests[1].after = { 1 }
+        local start = P(r(), r())
+        local plan = Plan(st, {}, start)
+        local got = Yards(plan.route, start)
+        local best = math.huge
+        local all = {}
+        perms(st, #st, all, {}, {})
+        for _, o in ipairs(all) do if ok(o) then best = math.min(best, Yards(o, start)) end end
+        WORST = math.max(WORST, got / best); SUMR = SUMR + got / best
+        if got > Yards(st, start) + 1 then WORSE_THAN_TUG = WORSE_THAN_TUG + 1 end
+      end
+      -- a full window of 25 steps (12 quests) plans fast enough to redo every second
+      local big = {}
+      for q = 1, 12 do
+        big[#big + 1] = S('BA' .. q, 'accept', {{'QA', 100 + q}}, math.random(0, 3000), math.random(0, 3000))
+        big[#big + 1] = S('BT' .. q, 'turnin', {{'QT', 100 + q}}, math.random(0, 3000), math.random(0, 3000))
+      end
+      local t0 = os.clock()
+      for _ = 1, 5 do Plan(big, {}, P(0, 0)) end
+      BIG_MS = (os.clock() - t0) * 1000 / 5
+    """)
+    worst, avg = lua.globals().WORST, lua.globals().SUMR / 150
+    print("        random routes: average %.1f%% over the best, worst %.1f%%; 24 steps plan in %.0f ms" % ((avg - 1) * 100, (worst - 1) * 100, lua.globals().BIG_MS))
+    check(worst <= 1.15 and avg <= 1.02 and lua.globals().WORSE_THAN_TUG == 0,
+          "150 random routes: never longer than TUG's order, close to the best order there is (avg %.1f%%, worst %.1f%%, longer than TUG: %d)"
+          % ((avg - 1) * 100, (worst - 1) * 100, lua.globals().WORSE_THAN_TUG))
+    check(lua.globals().BIG_MS < 60, "a full window plans fast (%.0f ms)" % lua.globals().BIG_MS)
     check(lua.eval("Keys(Plan({A, B}, {}, nil).route)") == "A,B", "without a position (e.g. in an instance) TUG's order applies")
 
     print("\n10) The route on real guide steps")

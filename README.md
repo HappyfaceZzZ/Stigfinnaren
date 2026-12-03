@@ -109,7 +109,12 @@ the bar is the XP waiting in quests you can already hand in.
 
 **Now:** the one thing to do next, with the XP it gives, how far away it is, and why it
 was picked. Press **Later** to push it back. Click the card to open the map at the step
-and the quest in your quest log.
+with the quest selected (not in combat or controller mode).
+
+Each quest has its own color, the same for taking, doing and handing it in, in the window
+and on the map pins, so you can see which pin belongs to which quest. When handing something
+in opens a quest further along (hand in the statuette, then Talen gives you Ruuzel), the card
+says **Unlocks: …** in that quest's color, so you hand in first instead of running past.
 
 Hover any step for **Why this quest?**: whether it's in your log or done, what it needs
 first, and whether Questie says you can take it.
@@ -133,7 +138,13 @@ about. **Later** hides them until `/sf class`.
 - **The arrow** points at the current target and shows the distance.
 - **The item button** under it holds the quest item the step needs (here 3 left). A second
   button targets the next mob for the objective. Shift-drag to move them.
-- **Minimap and world map** get a dotted route through the next targets.
+- **Minimap and world map** get a dotted route through the next targets. The way to the
+  next stop is bright, later legs are faint, and the line ends where you fly, hearth or take a boat.
+  The game has no road or terrain data, so Stigfinnaren learns from where you walk: it
+  remembers the ground you've covered as trails, and a leg follows a trail you've walked when
+  one connects the stops (around the mountain instead of over it). A leg into another zone goes
+  through a pass you've used, and until it knows one the line stops at the last stop in your
+  zone. The more you play, the better the line gets (`/sf trails`).
 - **The minimap icon:** left-click shows the window, Shift-click switches to one-line mode,
   right-click opens the options.
 
@@ -187,7 +198,7 @@ The small jobs that cost time when you forget them. They show up as cards under
 | 📖 | **Trainer** | A reminder at every even level, with "your trainer is here" in a capital. The trainer prints what the new spells cost. With *New trainer spells* on OneForAll's info bar, OneForAll does this instead. |
 | 🍞 | **Supplies** | A warning when food, drink (if you use mana) or ammo (hunters) runs low. Vendors top you up with the best item you can use, never spending more than a quarter of your money. |
 | 📜 | **Old quest items** | Quest items from finished quests are sold at vendors. The ones that can't be sold get a "Delete?" card. |
-| 📌 | **Quest tracker** | The game's tracker shows the quests of the next steps, and nothing else. |
+| 📌 | **Quest tracker** | The game's tracker shows the quests of the next steps, and nothing else. Off on Forever's new quest log: changing it from an addon there gets Logout blocked. |
 | 📊 | **Session** | `/sf session` shows time, XP, levels, quests and XP/hour for this session; the last one is shown when you log in. |
 
 ## Tips
@@ -319,6 +330,7 @@ the minimap icon.
 | `/sf catchup` | change the group's answer to "help the one behind catch up?" |
 | `/sf auto` · `fly` · `vendor` · `buttons` · `sound` | turn each speed helper on/off |
 | `/sf abandon` · `flightpaths` · `hearth` · `trainer` · `supplies` · `questitems` · `tracker` | turn each chore on/off |
+| `/sf trails` | how much ground the route line has learned from your walking (`/sf trails forget` starts over) |
 | `/sf session` | what this session gave: time, XP, levels, quests |
 | `/sf wait` · `dungeons` · `talents` · `rested` | turn each tip on/off |
 | `/sf addons` | who does what among your addons, and the page to fix conflicts |

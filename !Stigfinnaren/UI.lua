@@ -320,6 +320,7 @@ function UI.Create()
   card.title:SetPoint("LEFT", card.icon, "RIGHT", 7, 0); card.title:SetWidth(W - 2 * PAD - 43)
   card.where = text(card, 11, C.muted)
   card.where:SetPoint("TOPLEFT", 8, -32); card.where:SetPoint("TOPRIGHT", -8, -32)
+  card.unlock = text(card, 11, C.unlock)
   card.tip = text(card, 11, C.text)
   card.tip:SetWordWrap(true); card.tip:SetJustifyV("TOP"); card.tip:SetMaxLines(3)
   card.chipPool = {}
@@ -494,7 +495,7 @@ function UI.Tooltip(owner, step)
     for _, line in ipairs(UI.questInfo(q.id)) do GameTooltip:AddLine(line, C.muted[1], C.muted[2], C.muted[3], true) end
   end
   if owner == UI.card and not UI.nowShare then
-    GameTooltip:AddLine("Click: open the map here and the quest in your log.", C.muted[1], C.muted[2], C.muted[3], true)
+    GameTooltip:AddLine("Click: open the map here, with the quest selected.", C.muted[1], C.muted[2], C.muted[3], true)
   end
   GameTooltip:Show()
 end
@@ -605,6 +606,22 @@ function UI.ToggleGuideMenu()
   m:Show()
 end
 
+-- The part shown on the guide line: the one you're in. While the route is still in (or
+-- before) the part you picked, that part with "(picked)" (the first steps can be its "Take"
+-- steps from the part before). Returns name, picked.
+function UI.GuideLineName(r)
+  local cur = r.current and r.current.guide
+  if not r.picked then return cur and cur.name, false end
+  if not cur then return r.picked, true end
+  local ci, pi
+  for i, g in ipairs(r.guides or {}) do
+    if g == cur then ci = i end
+    if g.name == r.picked then pi = i end
+  end
+  if ci and pi and ci > pi then return cur.name, false end
+  return r.picked, true
+end
+
 -- Which TUG part a step is for. A step from a part before the one you picked is
 -- one TUG takes early (Redridge quests at the end of 20-22): say so.
 function UI.WhereText(step, r)
@@ -648,10 +665,9 @@ function UI.Render()
   UI.stats[1].value:SetText(x.rate and SF.Num(x.rate) or (x.routeRate and ("~" .. SF.Num(x.routeRate))) or "-")
   UI.stats[2].value:SetText(x.eta and ("~" .. x.eta .. " min") or "-")
   UI.stats[3].value:SetText(r.leftInGuide and tostring(r.leftInGuide) or "-")
-  local cur = r.current and r.current.guide
-  -- a picked part: its name (the first steps can be its "Take" steps from the part before)
-  UI.guideText:SetText("Guide: " .. SF.Colorize(r.picked or (cur and cur.name) or "-", C.text)
-    .. (r.picked and SF.Colorize("  (picked)", C.gold) or "") .. SF.Colorize("  v", C.muted))
+  local gname, gpicked = UI.GuideLineName(r)
+  UI.guideText:SetText("Guide: " .. SF.Colorize(gname or "-", C.text)
+    .. (gpicked and SF.Colorize("  (picked)", C.gold) or "") .. SF.Colorize("  v", C.muted))
   if UI.guideMenu and UI.guideMenu:IsShown() then UI.FillGuideMenu() end
 
   -- group
@@ -707,13 +723,30 @@ function UI.Render()
   if step then
     card.icon:SetTexture(ICONS[step.kind] or ICONS.text)
     card.title:SetText(SF.Sync.Label(step, G))
+    local tc = (inf and inf.color) or C.text
+    card.title:SetTextColor(tc[1], tc[2], tc[3])
     card.where:SetText(UI.WhereText(step, r))
   else
     card.icon:SetTexture(ICONS.text)
     card.title:SetText(UI.emptyTitle or "All done!")
+    card.title:SetTextColor(C.text[1], C.text[2], C.text[3])
     card.where:SetText(UI.emptyText or "No steps left in the guide.")
   end
   y = y - 15
+
+  -- what this hand-in opens further along (in the same color as those steps below and on the map)
+  local opens = inf and inf.unlocks
+  if opens and #opens > 0 then
+    local names = {}
+    for _, o in ipairs(opens) do names[#names + 1] = SF.Colorize(o.name, o.color or C.unlock) end
+    card.unlock:SetText(SF.Colorize("Unlocks: ", C.muted) .. table.concat(names, ", ")
+      .. SF.Colorize(" - hand in first", C.muted))
+    card.unlock:ClearAllPoints(); card.unlock:SetPoint("TOPLEFT", 8, y); card.unlock:SetPoint("TOPRIGHT", -8, y)
+    card.unlock:Show()
+    y = y - 15
+  else
+    card.unlock:Hide()
+  end
 
   local tip = step and step.notes and step.notes[#step.notes]
   if tip and tip ~= "" then
@@ -811,6 +844,8 @@ function UI.Render()
       local si = info[s]
       row.icon:SetTexture(ICONS[s.kind] or ICONS.text)
       row.name:SetText(SF.Sync.Label(s, G))
+      local nc = (si and si.color) or C.text
+      row.name:SetTextColor(nc[1], nc[2], nc[3])
       row.meta:SetText(rowMeta(s, si))
       local grouped = false
       for _, reason in ipairs((i == 1 and inf or info[r.upcoming[i - 1]] or {}).reasons or {}) do

@@ -74,20 +74,50 @@ local function confirm(job)
   for _, s in ipairs(P.Status(env, P.Ours)) do
     if s.job == job then names = s.names end
   end
-  StaticPopup_Show("STIGFINNAREN_TAKEOVER", P.JOB_LABEL[job], table.concat(names, ", "), job)
+  A.Ask(("Let Stigfinnaren do \"%s\"?\n\nThis turns it off in %s. You can turn it back on there.")
+    :format(P.JOB_LABEL[job] or job, table.concat(names, ", ")), function() SF.Try("addons", A.Apply, job) end)
 end
 A.Confirm = confirm
 
+-- Our own Yes/No box. Blizzard's StaticPopup is shared with the game's own dialogs (logout,
+-- quit...): shown from an addon it carries the addon's taint, and Forever then blocks them.
+local ask
+function A.Ask(message, onYes)
+  if not ask then
+    ask = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    ask:SetSize(340, 130)
+    ask:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+    ask:SetFrameStrata("DIALOG")
+    ask:EnableMouse(true)
+    if ask.SetBackdrop then
+      ask:SetBackdrop({ bgFile = "Interface\Buttons\WHITE8x8", edgeFile = "Interface\Buttons\WHITE8x8", edgeSize = 1 })
+      ask:SetBackdropColor(0.11, 0.10, 0.08, 0.97)
+      ask:SetBackdropBorderColor(SF.color.border[1], SF.color.border[2], SF.color.border[3], 1)
+    end
+    ask.text = ask:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    ask.text:SetPoint("TOPLEFT", 14, -14)
+    ask.text:SetPoint("TOPRIGHT", -14, -14)
+    ask.text:SetJustifyH("LEFT")
+    local function btn(label, x, fn)
+      local b = CreateFrame("Button", nil, ask, "UIPanelButtonTemplate")
+      b:SetSize(90, 22)
+      b:SetPoint("BOTTOM", ask, "BOTTOM", x, 12)
+      b:SetText(label)
+      b:SetScript("OnClick", fn)
+      return b
+    end
+    ask.yes = btn(YES or "Yes", -50, function() ask:Hide(); if ask.onYes then ask.onYes() end end)
+    ask.no = btn(NO or "No", 50, function() ask:Hide() end)
+  end
+  ask.text:SetText(message)
+  ask.onYes = onYes
+  ask:Show()
+  A.asking = ask
+  return ask
+end
+
 function A.Create()
   if not CreateFrame then return end
-  StaticPopupDialogs = StaticPopupDialogs or {}
-  StaticPopupDialogs.STIGFINNAREN_TAKEOVER = {
-    text = "Let Stigfinnaren do \"%s\"?\n\nThis turns it off in %s. You can turn it back on there.",
-    button1 = YES or "Yes", button2 = NO or "No",
-    OnAccept = function(_, job) SF.Try("addons", A.Apply, job) end,
-    timeout = 0, whileDead = true, hideOnEscape = true,
-  }
-
   panel = CreateFrame("Frame")
   panel.name = "Who does what"
   panel.parent = "Stigfinnaren"

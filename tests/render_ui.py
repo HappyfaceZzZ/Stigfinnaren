@@ -277,6 +277,8 @@ def minimap_html(pins, facing, zone):
             continue
         m = re.search(r"Indicator-(\w+)", tex)
         c = INDICATOR.get(m.group(1), "#999") if m else "#999"
+        if p.get("color") and m and m.group(1) == "Gray":  # a quest's own color tints the gray dot
+            c = rgba(p["color"])
         out.append('<div class="r mmpin" style="%s">%s</div>' % (css_box(cx - size / 2, cy - size / 2, size, size, alpha,
             "background:radial-gradient(circle at 35%% 30%%,#fffa 0,%s 50%%,#000a 100%%);font-size:%dpx;" % (
                 c, 8 if size <= 14 else 10)), html.escape(str(p.get("num") or ""))))

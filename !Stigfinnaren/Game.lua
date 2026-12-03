@@ -107,30 +107,23 @@ function G.LogQuest(id)
   return nil
 end
 
--- Open the world map at a step's place, and the quest log at the quest (when you have it).
--- Returns what it opened ("map", "log") for tests.
+-- Open the world map at a step's place, with the quest selected (Forever's map shows the
+-- quest log beside it). Only through the client's own calls: opening Blizzard's panels or
+-- setting the map from addon code taints Forever's UI (its gamepad action bars then error
+-- and protected actions get blocked) - the same way Questie does it. Not in combat, and
+-- not in controller mode. Returns what it did ("log", "map") and a reason when it can't.
 function G.OpenQuest(id, point)
   local opened = {}
-  if InCombatLockdown and InCombatLockdown() then return opened end
-  local q = id and log[id]
-  if q and q.index and SelectQuestLogEntry then
-    pcall(function()
-      if QuestLogFrame and not QuestLogFrame:IsShown() then
-        if ShowUIPanel then ShowUIPanel(QuestLogFrame) else QuestLogFrame:Show() end
-      end
-      if QuestLog_SetSelection then QuestLog_SetSelection(q.index) else SelectQuestLogEntry(q.index) end
-      if QuestLog_Update then QuestLog_Update() end
-    end)
-    opened[#opened + 1] = "log"
+  if InCombatLockdown and InCombatLockdown() then return opened, "combat" end
+  if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then return opened, "gamepad" end
+  local have = id and log[id]
+  if have and C_QuestLog and C_QuestLog.SetSelectedQuest then
+    if pcall(C_QuestLog.SetSelectedQuest, id) then opened[#opened + 1] = "log" end
   end
-  if point and point.map and WorldMapFrame then
-    pcall(function()
-      if not WorldMapFrame:IsShown() then
-        if ToggleWorldMap then ToggleWorldMap() else WorldMapFrame:Show() end
-      end
-      if WorldMapFrame.SetMapID then WorldMapFrame:SetMapID(point.map) end
-    end)
-    opened[#opened + 1] = "map"
+  if point and point.map and C_Map and C_Map.OpenWorldMap then
+    if pcall(C_Map.OpenWorldMap, point.map) then opened[#opened + 1] = "map" end
+  elseif have and QuestUtil and QuestUtil.OpenQuestDetails then
+    if pcall(QuestUtil.OpenQuestDetails, id) then opened[#opened + 1] = "details" end
   end
   return opened
 end
@@ -357,10 +350,41 @@ function G.ItemIcon(id)
   return fn and fn(id) or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 
+-- Forever runs the modern quest log (C_QuestLog). Its old global functions (SelectQuestLogEntry,
+-- AddQuestWatch, QuestWatch_Update...) run Blizzard's own UI code; called from an addon that
+-- code is tainted and Forever then blocks Blizzard actions later (gamepad action bars, Logout).
+-- So on such a client only C_QuestLog's own functions are used, and never on a timer or event
+-- for something the player didn't click.
+function G.ModernQuestLog()
+  return C_QuestLog ~= nil and C_QuestLog.SetSelectedQuest ~= nil
+end
+-- select a quest in the log for a following call (abandon, share); true when selected
+function G.SelectQuest(id)
+  if G.ModernQuestLog() then return pcall(C_QuestLog.SetSelectedQuest, id) end
+  if not (SelectQuestLogEntry and GetQuestLogTitle) then return false end
+  for i = 1, GetNumQuestLogEntries() do
+    local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
+    if not isHeader and questID == id then SelectQuestLogEntry(i) return true end
+  end
+  return false
+end
+
 -- Quest XP straight from the quest log (exact, includes the low-level penalty).
--- Selecting a log entry fires QUEST_LOG_UPDATE, so each quest is read only once.
+-- Modern log: asked by quest id, nothing is selected. Old log: selecting a log entry fires
+-- QUEST_LOG_UPDATE, so each quest is read only once.
 local logXP = {}
 function G.ReadLogXP()
+  if G.ModernQuestLog() then
+    if not (GetQuestLogRewardXP and GetQuestLogTitle) then return end
+    for i = 1, GetNumQuestLogEntries() do
+      local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
+      if not isHeader and questID and questID > 0 and logXP[questID] == nil then
+        local ok, xp = pcall(GetQuestLogRewardXP, questID)
+        logXP[questID] = ok and type(xp) == "number" and xp or 0
+      end
+    end
+    return
+  end
   if not (GetQuestLogRewardXP and SelectQuestLogEntry and GetQuestLogSelection and GetQuestLogTitle) then return end
   if QuestLogFrame and QuestLogFrame:IsShown() then return end
   if InCombatLockdown and InCombatLockdown() then return end
@@ -562,16 +586,10 @@ end
 
 -- Share a quest from your log with the group (the game asks them to accept).
 function G.ShareQuest(id)
-  if not (QuestLogPushQuest and SelectQuestLogEntry and GetQuestLogTitle) then return false end
-  for i = 1, GetNumQuestLogEntries() do
-    local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
-    if not isHeader and questID == id then
-      SelectQuestLogEntry(i)
-      QuestLogPushQuest()
-      return true
-    end
-  end
-  return false
+  if not QuestLogPushQuest or not log[id] then return false end
+  if not G.SelectQuest(id) then return false end
+  QuestLogPushQuest()
+  return true
 end
 
 function G.InInstance()
@@ -579,6 +597,10 @@ function G.InInstance()
 end
 
 -- Position ----------------------------------------------------------------
+function G.PlayerMap()
+  return C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or nil
+end
+
 -- returns zoneName, x, y (0-100) or nil
 function G.Position()
   if not (C_Map and C_Map.GetBestMapForUnit) then return nil end

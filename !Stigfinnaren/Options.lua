@@ -35,7 +35,7 @@ O.SECTIONS = {
     { "trainer", "Remind me to train new spells", "At even levels; the trainer shows the cost (/sf trainer)." },
     { "supplies", "Buy food, drink and ammo", "Warns when low and tops up at vendors, with at most a quarter of your money (/sf supplies)." },
     { "questItems", "Clean up old quest items", "Sold at vendors; the ones that can't be sold are deleted when you say Yes (/sf questitems)." },
-    { "tracker", "Quest tracker follows the route", "The game's tracker shows the quests of the next steps (/sf tracker)." },
+    { "tracker", "Quest tracker follows the route", "The game's tracker shows the quests of the next steps (/sf tracker). Not on Forever's new quest log: it would get Logout blocked." },
     { "session", "Session summary at login", "XP, levels and quests of your last session (/sf session shows this one)." },
   }, column = 2 },
 }

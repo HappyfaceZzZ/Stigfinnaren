@@ -477,16 +477,14 @@ SF.On("BAG_UPDATE_DELAYED", function() C.dirty = true end)
 -- Gray quests: abandon on Yes ---------------------------------------------------------
 function C.AbandonQuests(list)
   local done = 0
+  local CQ = G.ModernQuestLog() and C_QuestLog
+  local setAb = CQ and CQ.SetAbandonQuest or SetAbandonQuest
+  local abandon = CQ and CQ.AbandonQuest or AbandonQuest
   for _, q in ipairs(list) do
-    for i = 1, GetNumQuestLogEntries() do
-      local _, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(i)
-      if not isHeader and questID == q.id then
-        SelectQuestLogEntry(i)
-        SetAbandonQuest()
-        AbandonQuest()
-        done = done + 1
-        break
-      end
+    if G.LogQuest(q.id) and setAb and abandon and G.SelectQuest(q.id) then
+      setAb()
+      abandon()
+      done = done + 1
     end
   end
   if done > 0 then SF.Print(string.format("Abandoned %d gray quest%s.", done, done == 1 and "" or "s")) end
@@ -667,6 +665,9 @@ end)
 -- Quest tracker ---------------------------------------------------------------------------
 function C.Track(current, upcoming)
   if SF.Partners and SF.Partners.By("tracker") then return end
+  -- the modern tracker (Forever): changing watches from an addon taints Blizzard's tracker
+  -- and the frames laid out with it (action bars, Logout gets blocked), so leave it alone
+  if G.ModernQuestLog() then return end
   if not db().tracker or not (AddQuestWatch and RemoveQuestWatch and IsQuestWatched and GetQuestLogTitle) then return end
   if InCombatLockdown and InCombatLockdown() then return end
   local steps = { current }
@@ -682,7 +683,6 @@ function C.Track(current, upcoming)
       elseif not want[questID] and watched then RemoveQuestWatch(i); changed = true end
     end
   end
-  if changed and QuestWatch_Update then pcall(QuestWatch_Update) end
 end
 
 return C
