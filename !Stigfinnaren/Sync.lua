@@ -397,9 +397,10 @@ function S.Collect(selected, player, Game, from)
       end
     end
   end
-  -- a quest whose Take was left behind that way (and that isn't in your log or taken again
+  -- a quest whose Take left the route (and that isn't in your log, done, or taken again
   -- later in TUG) can't be done or handed in: its later steps go too
-  if next(droppedTake) then
+  local function dropOrphans(dropped, why)
+    if not next(dropped) then return end
     local takeLater = {}
     for _, g in ipairs(selected) do
       for _, step in ipairs(g.steps) do
@@ -413,25 +414,26 @@ function S.Collect(selected, player, Game, from)
         if step.status == "todo" and step.todoQuests then
           local keep = {}
           for _, q in ipairs(step.todoQuests) do
-            if q.kind ~= "QA" and droppedTake[q.id] and not takeLater[q.id]
+            if q.kind ~= "QA" and dropped[q.id] and not takeLater[q.id]
                 and not Game.LogQuest(q.id) and not Game.IsCompleted(q.id) then
-              q.state, q.reason = "skip", "not taken (before the guide part you picked)"
+              q.state, q.reason = "skip", why
             else
               keep[#keep + 1] = q
             end
           end
           if #keep < #step.todoQuests then
             step.todoQuests = keep
-            if #keep == 0 then step.status, step.reason = "skip", "not taken (before the guide part you picked)" end
+            if #keep == 0 then step.status, step.reason = "skip", why end
           end
         end
       end
     end
   end
+  dropOrphans(droppedTake, "not taken (before the guide part you picked)")
   -- safety net: a "Take" whose prerequisite will never be handed in (not done, not in the
   -- log, no hand-in step left in the route) can't be taken, so it leaves the route.
   -- (The router puts the hand-in first, so it may come later in TUG's order.)
-  local handIn = {}
+  local handIn, cantTake = {}, {}
   for id in pairs(Game.LogQuests and Game.LogQuests() or {}) do handIn[id] = true end
   for _, g in ipairs(selected) do
     for _, step in ipairs(g.steps) do
@@ -452,6 +454,7 @@ function S.Collect(selected, player, Game, from)
                 ok = false
                 why = "requires first: " .. Game.QuestName(p)
                 q.state, q.reason = "skip", why
+                cantTake[q.id] = true
               end
             end
           end
@@ -464,6 +467,20 @@ function S.Collect(selected, player, Game, from)
       end
     end
   end
+  dropOrphans(cantTake, "can't take it yet (requires a quest that isn't on the route)")
+  -- and in general: a Do or Turn-in for a quest you don't have, haven't done, and that the
+  -- route never takes (its Take was in an older part, or you skipped it) can't happen
+  local notHad = {}
+  for _, g in ipairs(selected) do
+    for _, step in ipairs(g.steps) do
+      if step.status == "todo" then
+        for _, q in ipairs(step.todoQuests or {}) do
+          if q.kind ~= "QA" and not Game.LogQuest(q.id) and not Game.IsCompleted(q.id) then notHad[q.id] = true end
+        end
+      end
+    end
+  end
+  dropOrphans(notHad, "not in your quest log")
   for gi, g in ipairs(selected) do
     for _, step in ipairs(g.steps) do
       if step.status ~= "na" then

@@ -92,7 +92,20 @@ function G.ScanLog()
   end
 end
 
-function G.LogQuest(id) return log[id] end
+-- A quest under a collapsed header in the quest log isn't listed by GetQuestLogTitle;
+-- the client still knows you're on it (no objective details then).
+local hiddenLog = {}
+function G.LogQuest(id)
+  if log[id] then return log[id] end
+  if id and C_QuestLog and C_QuestLog.IsOnQuest then
+    local ok, on = pcall(C_QuestLog.IsOnQuest, id)
+    if ok and on then
+      hiddenLog[id] = hiddenLog[id] or { title = nil, objectives = {}, complete = false, hidden = true }
+      return hiddenLog[id]
+    end
+  end
+  return nil
+end
 
 -- Open the world map at a step's place, and the quest log at the quest (when you have it).
 -- Returns what it opened ("map", "log") for tests.

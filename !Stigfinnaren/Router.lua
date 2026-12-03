@@ -79,14 +79,25 @@ function R.Defer(queue, extras, start, point, dist, inLog)
   -- quests the far steps still have to do first
   for s in pairs(far) do for _, q in ipairs(quests(s)) do waiting[q.id] = true end end
   local out, moved, dropped = {}, {}, {}
-  local function dependent(s)
-    for _, q in ipairs(quests(s)) do
-      if waiting[q.id] and not (inLog and inLog(q.id) and q.kind ~= "QA") then return true end
-      if q.kind == "QA" then
-        for _, p in ipairs(q.after or {}) do if waiting[p] then return true end end
-      end
+  local function waits(q)
+    if waiting[q.id] and not (inLog and inLog(q.id) and q.kind ~= "QA") then return true end
+    if q.kind == "QA" then
+      for _, p in ipairs(q.after or {}) do if waiting[p] then return true end end
     end
     return false
+  end
+  -- the quests of a step that wait; a step with some of each is split (a copy without them)
+  local function dependent(s)
+    local keep, any = {}, false
+    for _, q in ipairs(quests(s)) do
+      if waits(q) then any = true; waiting[q.id] = true else keep[#keep + 1] = q end
+    end
+    if not any then return false end
+    if #keep == 0 then return true end
+    local c = {}
+    for k, v in pairs(s) do c[k] = v end
+    c.todoQuests = keep
+    return false, c
   end
   for _, s in ipairs(queue) do
     if far[s] then
@@ -101,10 +112,13 @@ function R.Defer(queue, extras, start, point, dist, inLog)
         if q.kind == "QA" then for _, p in ipairs(q.after or {}) do if waiting[p] then first = false end end end
       end
       if first then moved[#moved + 1] = s else dropped[#dropped + 1] = s end
-    elseif dependent(s) then
-      dropped[#dropped + 1] = s
     else
-      out[#out + 1] = s
+      local dep, split = dependent(s)
+      if dep then
+        dropped[#dropped + 1] = s
+      else
+        out[#out + 1] = split or s
+      end
     end
   end
   local ex = {}

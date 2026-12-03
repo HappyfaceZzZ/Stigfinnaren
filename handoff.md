@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-03T11:25+01:00
+Updated: 2026-12-03T12:35+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: completed slice - first-time setup built + installed (uncommitted on top of 5cde9d6); user testing in WoW
 
@@ -235,3 +235,24 @@ Then (02:00) "go through my installed addons, maybe we missed something" + "mayb
   installed version; UnitCharacterPoints on this client; Settings subcategory API.
 - Older unverified list: gossip questID APIs, secure buttons, Questie fields, PlaySound id,
   Settings.OpenToCategory, LibDBIcon collected by EllesmereUIMinimap.
+
+11:50 (after push 610213b) user: NOW "Do: A Baying of Gnolls" (124) not in log. 124 requires 119 (Return to
+Verner), which Router.Defer put on hold; Defer dropped QA124 but kept its QC/QT. Same gap in Sync's safety
+net. Fix: Defer marks quests of dropped steps as waiting and splits mixed steps (copy without them); Sync
+has dropOrphans(dropped, why) used for picker drops and safety-net drops. Tests (verified failing without).
+ALL TESTS OK, reinstalled. Uncommitted on top of 610213b (Router.lua, Sync.lua, run_tests.py, handoff.md).
+12:00 user: "no more quests in Redridge?" (NOW = hearthstone). Answered from TUG: Solomon's Law (91), Shadow
+Magic (115), Tharil'zun (19) are taken in 22-23 and done in 26-27 Redridge; Messenger to Stormwind (120) is
+handed in in Stormwind (20-22, waits until near); Alther's Mill (2282) isn't in TUG. No code change.
+12:20 user: "Turn in: Therylune's Escape" (945; TUG takes it in 18-20 Darkshore, hands in at 23-24 Ashenvale)
+but they don't think they have it. General fix: Sync.Collect drops QC/QT steps for quests not in log, not
+completed and with no todo QA anywhere on the route ("not in your quest log"). G.LogQuest falls back to
+C_QuestLog.IsOnQuest (quests under collapsed headers aren't listed by GetQuestLogTitle; stub without
+objectives). Tests. ALL TESTS OK, reinstalled. Uncommitted on top of 610213b (Game, Router, Sync, tests,
+handoff). Unverified: whether Forever's client hides collapsed-header quests from GetQuestLogTitle.
+12:25 user confused (turn in + accept at the same time?). Explained Take -> Do -> Turn in; chains (turn in part 1,
+take part 2 at the same NPC) stay because part 1 is in the log. No code change.
+12:30 user: Therylune's Escape turn-in still shown after /reload. Either the client says they're on 945
+(IsOnQuest, collapsed header) or a QA945 is todo somewhere on the route. Asked for /sf quest 945 output.
+12:35 user confirmed they have Therylune's Escape (under the collapsed Darkshore header): the step was right.
+12:40 committed and pushed everything to origin/main (see git log).

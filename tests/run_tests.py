@@ -2075,15 +2075,45 @@ def social_group_test(tug):
       local vernerIn = rs('turnin', 'QT', 119, 50, false)
       local gnolls = rs('accept', 'QA', 89, 40, false)
       local fish = rs('turnin', 'QT', 127, 300, true)
-      local q2, ex2, dr2 = SF.Router.Defer({ shoes, verner, vernerIn, gnolls, fish }, {}, { _x = 0 },
+      -- A Baying of Gnolls needs Return to Verner: its Take, and then its Do and Turn-in, wait too;
+      -- a step that also works on another quest keeps that one
+      local baying = rs('accept', 'QA', 124, 60, false, { 119 })
+      local bayingDo = rs('do', 'QC', 124, 70, false)
+      bayingDo.todoQuests[2] = { id = 89, kind = 'QC' }
+      local bayingIn = rs('turnin', 'QT', 124, 60, false)
+      local q2, ex2, dr2 = SF.Router.Defer({ shoes, verner, vernerIn, gnolls, baying, bayingDo, bayingIn, fish }, {}, { _x = 0 },
         function(s) return { _x = s._x } end, function(a, b) return math.abs(a._x - b._x) end,
         function(id) return id == 118 end)
       local names = {}
-      for _, s in ipairs(q2) do names[#names + 1] = s.key end
+      for _, s in ipairs(q2) do
+        local ids = {}
+        for _, q in ipairs(s.todoQuests) do ids[#ids + 1] = q.id end
+        names[#names + 1] = s.key .. (#ids > 1 and '' or '') .. ((s.kind == 'do') and ('[' .. table.concat(ids, '+') .. ']') or '')
+      end
       local exn = {}
       for _, s in ipairs(ex2) do exn[#exn + 1] = s.key end
       DEFER = table.concat(names, ',') .. ' | ' .. table.concat(exn, ',') .. ' | ' .. #(dr2 or {})
       PICK3 = A.steps[1].status .. ',' .. A.steps[2].status .. ',' .. C.steps[1].status
+      -- a Take whose prerequisite is nowhere on the route goes, and so do its Do and Turn-in
+      local D = { name = 'D', steps = {} }
+      local take = st('accept', 'QA', 5, D); take.todoQuests[1].after = { 6 }
+      D.steps = { take, st('do', 'QC', 5, D), st('turnin', 'QT', 5, D) }
+      SF.Sync.Collect({ D }, { level = 22, xp = 0, xpMax = 1 }, FG, nil)
+      -- a Turn-in for a quest you never took (its Take is in a part that isn't loaded) goes;
+      -- one for a quest you have (even under a collapsed header) stays
+      local E = { name = 'E', steps = { st('turnin', 'QT', 945, nil), st('turnin', 'QT', 946, nil) } }
+      E.steps[1].guide, E.steps[2].guide = E, E
+      local FG2 = { LogQuest = function(id) if id == 946 then return { objectives = {} } end end,
+                    LogQuests = function() return { [946] = {} } end,
+                    IsCompleted = function() return false end, QuestName = function(id) return 'Q' .. id end }
+      SF.Sync.Collect({ E }, { level = 22, xp = 0, xpMax = 1 }, FG2, nil)
+      NOTHAD = E.steps[1].status .. ',' .. E.steps[2].status .. ',' .. tostring(E.steps[1].reason)
+      local oldOn = C_QuestLog and C_QuestLog.IsOnQuest
+      C_QuestLog = C_QuestLog or {}
+      C_QuestLog.IsOnQuest = function(id) return id == 4242 end
+      HIDDEN_LOG = SF.Game.LogQuest(4242) ~= nil and SF.Game.LogQuest(4243) == nil
+      C_QuestLog.IsOnQuest = oldOn
+      ORPH = D.steps[1].status .. ',' .. D.steps[2].status .. ',' .. D.steps[3].status
       -- a Take the picked part keeps (taken one part early) whose prerequisite is in an
       -- earlier part: the prerequisite stays in the route too (Show of Force / Encroaching Gnolls)
       local qa, qt, gq
@@ -2243,8 +2273,12 @@ def social_group_test(tug):
     check(g.DOABLE_GONE, "a Take Questie says isn't offered to you leaves the route")
     check("not offered to you" in str(g.DOABLE_TEXT) and "QA: skip" in str(g.DOABLE_TEXT),
           "/sf quest says why (%s)" % str(g.DOABLE_TEXT)[:160])
-    check(g.DEFER == "accept89,turnin127 | turnin118 | 2",
+    check(g.DEFER == "accept89,do124[89],turnin127 | turnin118 | 4",
           "a far step from before the picked part waits until you pass it (%s)" % g.DEFER)
+    check(g.NOTHAD == "skip,todo,not in your quest log",
+          "a Turn-in for a quest you never took leaves the route, one you have stays (%s)" % g.NOTHAD)
+    check(g.HIDDEN_LOG, "a quest under a collapsed quest log header still counts as in your log")
+    check(g.ORPH == "skip,skip,skip", "a Take that can't happen takes its Do and Turn-in with it (%s)" % g.ORPH)
     check(g.PICK3 == "todo,skip,skip",
           "picking a part keeps Takes it needs, and drops a far-later quest's Take and hand-in (%s)" % g.PICK3)
     check(g.LOST == "", "after picking a part, no later step for a quest you left behind (%s)" % g.LOST)
