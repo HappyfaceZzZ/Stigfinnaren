@@ -2028,6 +2028,62 @@ def social_group_test(tug):
         return table.concat(early, ','), n
       end
       PRE_EARLY, PRE_COUNT = preCheck()
+      -- no step anywhere in the route for a quest you haven't got and won't take
+      local takes, lost = {}, {}
+      for _, gd in ipairs(SF.sync.guides) do
+        for _, st in ipairs(gd.steps) do
+          if st.status == 'todo' then
+            for _, q in ipairs(st.todoQuests or {}) do if q.kind == 'QA' then takes[q.id] = true end end
+          end
+        end
+      end
+      local pickIdx
+      for i, gd in ipairs(SF.sync.guides) do if gd.name == PICK then pickIdx = i end end
+      local earlierTake = {}
+      for i = 1, (pickIdx or 1) - 1 do
+        for _, st in ipairs(SF.sync.guides[i].steps) do
+          for _, q in ipairs(st.quests or {}) do if q.kind == 'QA' then earlierTake[q.id] = true end end
+        end
+      end
+      local onlyPicked = true
+      for i, gd in ipairs(SF.sync.guides) do
+        for _, st in ipairs(gd.steps) do
+          if st.status == 'todo' then
+            for _, q in ipairs(st.todoQuests or {}) do
+              if q.kind ~= 'QA' and earlierTake[q.id] and not takes[q.id] and not SF.Game.LogQuest(q.id)
+                  and not SF.Game.IsCompleted(q.id) then lost[#lost + 1] = q.kind .. q.id end
+            end
+          end
+        end
+      end
+      LOST = table.concat(lost, ',')
+      -- three parts: A takes 1 (done in B, the picked part) and 2 (handed in at C, far later)
+      local function st(kind, k, id, g) return { kind = kind, status = 'todo', index = 1,
+        quests = { { id = id, kind = k } }, todoQuests = { { id = id, kind = k } }, guide = g } end
+      local A, B, C = { name = 'A', steps = {} }, { name = 'B', steps = {} }, { name = 'C', steps = {} }
+      A.steps = { st('accept', 'QA', 1, A), st('accept', 'QA', 2, A) }
+      B.steps = { st('do', 'QC', 1, B), st('turnin', 'QT', 1, B) }
+      C.steps = { st('turnin', 'QT', 2, C) }
+      local FG = { LogQuest = function() end, LogQuests = function() return {} end,
+                   IsCompleted = function() return false end, QuestName = function(id) return 'Q' .. id end }
+      SF.Sync.Collect({ A, B, C }, { level = 22, xp = 0, xpMax = 1 }, FG, 'B')
+      -- a far step kept from before the picked part waits; what depends on it leaves the plan
+      local function rs(kind, k, id, x, early, after) return { kind = kind, key = kind .. id, early = early,
+        todoQuests = { { id = id, kind = k, after = after } }, quests = { { id = id, kind = k } }, _x = x } end
+      local shoes = rs('turnin', 'QT', 118, 2300, true)
+      local verner = rs('accept', 'QA', 119, 2300, true, { 118 })
+      local vernerIn = rs('turnin', 'QT', 119, 50, false)
+      local gnolls = rs('accept', 'QA', 89, 40, false)
+      local fish = rs('turnin', 'QT', 127, 300, true)
+      local q2, ex2, dr2 = SF.Router.Defer({ shoes, verner, vernerIn, gnolls, fish }, {}, { _x = 0 },
+        function(s) return { _x = s._x } end, function(a, b) return math.abs(a._x - b._x) end,
+        function(id) return id == 118 end)
+      local names = {}
+      for _, s in ipairs(q2) do names[#names + 1] = s.key end
+      local exn = {}
+      for _, s in ipairs(ex2) do exn[#exn + 1] = s.key end
+      DEFER = table.concat(names, ',') .. ' | ' .. table.concat(exn, ',') .. ' | ' .. #(dr2 or {})
+      PICK3 = A.steps[1].status .. ',' .. A.steps[2].status .. ',' .. C.steps[1].status
       -- a Take the picked part keeps (taken one part early) whose prerequisite is in an
       -- earlier part: the prerequisite stays in the route too (Show of Force / Encroaching Gnolls)
       local qa, qt, gq
@@ -2119,6 +2175,29 @@ def social_group_test(tug):
       m.rows[1]:Click(); RunTimers()
       AUTO_NOW = SF.UI.result.current.guide.name
       AUTO_SAVED = StigfinnarenChar.guideFrom
+      -- the route line: the way to the next stop is leg 1, the rest come after
+      local rp = SF.Map.RoutePoints({ wx = 0, wy = 0, inst = 0 },
+        { { wx = 100, wy = 0, inst = 0 }, { wx = -200, wy = 0, inst = 0 } }, 22, 70)
+      local l1, l2 = 0, 0
+      for _, p in ipairs(rp) do if p.leg == 1 then l1 = l1 + 1 elseif p.leg == 2 then l2 = l2 + 1 end end
+      LEGS = l1 .. '/' .. l2
+      -- the arrow skips objectives you've finished (Assessing the Threat: Mongrels done, Poachers left)
+      local FG = {
+        HasQuestie = function() return true end,
+        Questie = function(id, f) if f == 'objectives' then return { { { 1, 'Mongrel' }, { 2, 'Poacher' } } } end end,
+        Npc = function(id, f) if f == 'spawns' then return { [44] = { id == 1 and { 10, 10 } or { 80, 80 } } } end end,
+        Object = function() end, Item = function() end,
+        UiMapForArea = function() return 1433 end,
+        World = function(map, x, y) return x * 10, y * 10, 0 end,
+        Distance = function(a, b) return math.sqrt((a.wx - b.wx) ^ 2 + (a.wy - b.wy) ^ 2) end,
+        LogQuest = function() return { objectives = { { text = 'Mongrel slain: 10/10', done = true },
+                                                      { text = 'Poacher slain: 0/6', done = false } } } end,
+      }
+      local pt = SF.Locate.Point({ kind = 'do', todoQuests = { { id = 20, kind = 'QC' } } }, { wx = 100, wy = 100, inst = 0 }, FG)
+      OBJ_TARGET = pt and pt.wx
+      FG.LogQuest = function() return nil end
+      local pt2 = SF.Locate.Point({ kind = 'do', todoQuests = { { id = 20, kind = 'QC' } } }, { wx = 100, wy = 100, inst = 0 }, FG)
+      OBJ_TARGET_ALL = pt2 and pt2.wx
       -- the client's "secret" values (in combat): not compared, no error
       local oldSpeed = GetUnitSpeed
       GetUnitSpeed = function() return setmetatable({}, {}) end
@@ -2164,6 +2243,11 @@ def social_group_test(tug):
     check(g.DOABLE_GONE, "a Take Questie says isn't offered to you leaves the route")
     check("not offered to you" in str(g.DOABLE_TEXT) and "QA: skip" in str(g.DOABLE_TEXT),
           "/sf quest says why (%s)" % str(g.DOABLE_TEXT)[:160])
+    check(g.DEFER == "accept89,turnin127 | turnin118 | 2",
+          "a far step from before the picked part waits until you pass it (%s)" % g.DEFER)
+    check(g.PICK3 == "todo,skip,skip",
+          "picking a part keeps Takes it needs, and drops a far-later quest's Take and hand-in (%s)" % g.PICK3)
+    check(g.LOST == "", "after picking a part, no later step for a quest you left behind (%s)" % g.LOST)
     check(g.PRE_EARLY == "", "after picking a part, no Take whose prerequisite is left out (%s, %d checked)"
           % (g.PRE_EARLY, g.PRE_COUNT))
     check(g.PRE_CHAIN_OK and g.PRE_EARLY2 == "",
@@ -2171,6 +2255,9 @@ def social_group_test(tug):
     check(str(g.PICKED_LINE).startswith("Guide: " + str(g.PICK)) and "(picked)" in str(g.PICKED_LINE),
           "picking a part starts the route there")
     check(g.AUTO_SAVED is None and g.AUTO_NOW != g.PICK, "Automatic goes back to TUG's order (%s)" % g.AUTO_NOW)
+    check(g.OBJ_TARGET == 800 and g.OBJ_TARGET_ALL == 100,
+          "the arrow skips objectives you've finished (%s, without the log %s)" % (g.OBJ_TARGET, g.OBJ_TARGET_ALL))
+    check(g.LEGS == "4/13", "the minimap line marks the way to the next stop apart from the rest (%s)" % g.LEGS)
     check(g.SECRET_OK, "a secret value from the client (in combat) gives no error")
     check(g.PART == "Take: Same Name (part 2)", "chain parts with the same name are numbered (%s)" % g.PART)
     check(g.NOPOS == "Take: Bloodied Insignia / no map position for this step",

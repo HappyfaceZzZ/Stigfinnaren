@@ -155,17 +155,17 @@ local function makeDot()
   return d
 end
 
--- world points along the route: start -> p1 -> p2 ...
+-- world points along the route: start -> p1 -> p2 ... (leg = 1 for the way to the next stop)
 function M.RoutePoints(start, points, every, max)
   local out, prev = {}, start
-  for _, p in ipairs(points) do
+  for leg, p in ipairs(points) do
     if not (prev and p and p.wx and prev.inst == p.inst) then break end
     local dx, dy = p.wx - prev.wx, p.wy - prev.wy
     local len = math.sqrt(dx * dx + dy * dy)
     local n = math.floor(len / every)
     for k = 1, n do
       if #out >= max then return out end
-      out[#out + 1] = { wx = prev.wx + dx * k / (n + 1), wy = prev.wy + dy * k / (n + 1), inst = p.inst }
+      out[#out + 1] = { wx = prev.wx + dx * k / (n + 1), wy = prev.wy + dy * k / (n + 1), inst = p.inst, leg = leg }
     end
     prev = p
   end
@@ -179,6 +179,10 @@ function M.SetRoute(start, points)
   local pts = M.RoutePoints(start, points, M.DOT_EVERY, M.MAX_DOTS)
   for i, pt in ipairs(pts) do
     local d = dots[i] or makeDot()
+    -- the way to the next stop is bright; the stops after it are fainter and smaller
+    local first = pt.leg == 1
+    d:SetSize(first and 5 or 3, first and 5 or 3)
+    d.tex:SetVertexColor(1, 0.82, 0, first and 1 or 0.45)
     P:AddMinimapIconWorld(M, d, pt.inst, pt.wx, pt.wy, false)
   end
 end

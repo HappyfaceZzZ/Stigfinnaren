@@ -57,18 +57,42 @@ end
 
 -- objectives: [1] creatures {{npcId, text}}, [2] objects {{objId, text}},
 -- [3] items {{itemId, text}}, [5] kill credit {{{npcIds}, baseNpc, text}}
-local function objectivePoints(obj, Game)
+-- An objective you have finished (its line in your quest log is done), found by name:
+-- the log says "Redridge Mongrel slain: 10/10", Questie knows the mob as "Redridge Mongrel".
+local function finished(name, logQ)
+  if not (logQ and type(name) == "string" and name ~= "") then return false end
+  local low = name:lower()
+  for _, o in ipairs(logQ.objectives or {}) do
+    if o.done and (o.text or ""):lower():find(low, 1, true) then return true end
+  end
+  return false
+end
+
+local function objectivePoints(obj, Game, logQ)
   local pts = {}
   if type(obj) ~= "table" then return pts end
-  for _, o in ipairs(obj[1] or {}) do addAll(pts, spawnsOf("npc", o[1], Game)) end
-  for _, o in ipairs(obj[2] or {}) do addAll(pts, spawnsOf("obj", o[1], Game)) end
+  local function name(kind, id, text)
+    if type(text) == "string" and text ~= "" then return text end
+    local fn = kind == "npc" and Game.Npc or kind == "obj" and Game.Object or Game.Item
+    return fn and fn(id, "name") or nil
+  end
+  for _, o in ipairs(obj[1] or {}) do
+    if not finished(name("npc", o[1], o[2]), logQ) then addAll(pts, spawnsOf("npc", o[1], Game)) end
+  end
+  for _, o in ipairs(obj[2] or {}) do
+    if not finished(name("obj", o[1], o[2]), logQ) then addAll(pts, spawnsOf("obj", o[1], Game)) end
+  end
   for _, o in ipairs(obj[3] or {}) do
     local item = o[1]
-    for _, npc in ipairs(Game.Item(item, "npcDrops") or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
-    for _, ob in ipairs(Game.Item(item, "objectDrops") or {}) do addAll(pts, spawnsOf("obj", ob, Game)) end
+    if not finished(name("item", item, o[2]), logQ) then
+      for _, npc in ipairs(Game.Item(item, "npcDrops") or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
+      for _, ob in ipairs(Game.Item(item, "objectDrops") or {}) do addAll(pts, spawnsOf("obj", ob, Game)) end
+    end
   end
   for _, o in ipairs(obj[5] or {}) do
-    for _, npc in ipairs(o[1] or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
+    if not finished(o[3], logQ) then
+      for _, npc in ipairs(o[1] or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
+    end
   end
   return pts
 end
@@ -130,7 +154,9 @@ function L.Point(step, ref, Game)
     if q.kind == "QA" then addAll(pts, giverPoints(Game.Questie(q.id, "startedBy"), Game))
     elseif q.kind == "QT" then addAll(pts, giverPoints(Game.Questie(q.id, "finishedBy"), Game))
     else
-      local o = objectivePoints(Game.Questie(q.id, "objectives"), Game)
+      local objectives = Game.Questie(q.id, "objectives")
+      local o = objectivePoints(objectives, Game, Game.LogQuest and Game.LogQuest(q.id))
+      if #o == 0 then o = objectivePoints(objectives, Game) end  -- nothing matched: all of them
       if #o > 0 then
         local a = area(o, ref, Game)
         if a then pts[#pts + 1] = a end

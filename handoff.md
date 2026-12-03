@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-03T10:00+01:00
+Updated: 2026-12-03T11:25+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: completed slice - first-time setup built + installed (uncommitted on top of 5cde9d6); user testing in WoW
 
@@ -43,7 +43,30 @@ QuestLog_SetSelection) then world map at point.map (ToggleWorldMap + SetMapID); 
 Unverified in game: whether opening the Classic map closes the quest log panel. Mock: QuestLogFrame,
 WorldMapFrame, ToggleWorldMap, ShowUIPanel, tooltip lines. Tests + README. ALL TESTS OK, reinstalled.
 10:00 heading renamed "Why this quest?". README images regenerated (tools/make_readme_images.py; attune.png
-unchanged). Committed and pushed to origin/main (see git log).
+unchanged). Committed and pushed to origin/main as 7564442.
+10:20 user: arrow wrong for "Do: Assessing the Threat" (Mongrels 10/10 done, Poachers 0/6 left). Cause:
+Locate objectivePoints used spawns of every objective, including finished ones. Fix: skip an objective whose
+quest-log line is done, matched by name (Questie objective text, else Npc/Object/Item name); if nothing is
+left, fall back to all. Test with a fake Game (verified it fails without the fix). ALL TESTS OK, reinstalled.
+10:35 user unsure the minimap route line works. It does (you -> stop 1 -> stop 2...); the first leg was 51 yd
+east and the next went west back through the player, so it looked like it came from behind. Map.RoutePoints
+tags each dot with leg; SetRoute draws leg 1 bright (5 px, alpha 1), later legs faint (3 px, alpha 0.45).
+Test, ALL TESTS OK, reinstalled.
+10:55 user: NOW "Take: A Watchful Eye" 1497 yd away (Theocritus, Tower of Azora, Elwynn; TUG has
+Dwarf/Gnome/NE take it in 20-22, hands it in at 26-27). Cause: picker kept earlier Takes needed by ANY later
+part. Fix in Sync.Collect: neededLater only from the picked part (plus prerequisite closure); QA dropped by the
+picker -> its QC/QT steps elsewhere are skipped unless in log, completed, or taken again later
+("not taken (before the guide part you picked)"). Synthetic Collect test (A/B/C parts), verified it fails
+without the orphan pass. ALL TESTS OK, reinstalled.
+11:00 user asked if anything is hardcoded: grep of addon code for those quest names/ids found only comments
+and colour values. Answered no.
+11:25 user: NOW "Turn in: The Price of Shoes" 2316 yd away (Smith Argus, Goldshire; TUG hands it in on the way
+to Westfall in 20-22, then Return to Verner back in Redridge). Correct per data but a long round trip. Built
+Router.Defer (FAR 1000 yd): steps kept from before the picked part (Sync sets step.early) that are far from
+you become extras (pulled in within DETOUR when the route passes); steps depending on them (same quest not
+in log, or QA whose q.after waits) leave the plan until then. Wired in Main.plan when solo. Test. ALL TESTS
+OK, reinstalled. Committed and pushed (see git log).
+Uncommitted on top of 7564442 (Locate.lua, Map.lua, Sync.lua, run_tests.py, handoff.md).
 Uncommitted on top of 5e3e0f3 (Game, Sync, Main, UI, README, tests, mock, handoff).
 
 07:45 user asked whether order is right/optimized and whether quest state is read correctly. Answered from

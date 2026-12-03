@@ -426,6 +426,11 @@ local function plan(sync)
   else
     lastJoin = {}
   end
+  -- far-away steps kept from before the part you picked wait until you pass them
+  if not view then
+    queue, extras = SF.Router.Defer(queue, extras, start, locate, G.Distance,
+      function(id) return G.LogQuest(id) ~= nil end)
+  end
   if #queue == 0 then queue, extras = extras, {} end
 
   local planner = view and GP.Planner(me, G.LeaderName())

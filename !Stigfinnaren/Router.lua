@@ -59,6 +59,60 @@ local function validWith(order, rules)
   return true
 end
 
+-- Steps kept from before the guide part you picked (step.early) that are far from you
+-- wait instead of sending you across the map: they become "on the way" extras, pulled in
+-- when the route passes them. Steps that can't happen before them (the same quest, not in
+-- your log yet, or a quest that needs them handed in) leave this plan until they're done.
+-- Returns queue, extras.
+R.FAR = 1000       -- yards
+function R.Defer(queue, extras, start, point, dist, inLog)
+  if not start then return queue, extras end
+  local far, waiting = {}, {}
+  for _, s in ipairs(queue) do
+    if s.early then
+      local p = point(s, start)
+      local d = p and dist(start, p)
+      if d and d > R.FAR then far[s] = true end
+    end
+  end
+  if not next(far) then return queue, extras end
+  -- quests the far steps still have to do first
+  for s in pairs(far) do for _, q in ipairs(quests(s)) do waiting[q.id] = true end end
+  local out, moved, dropped = {}, {}, {}
+  local function dependent(s)
+    for _, q in ipairs(quests(s)) do
+      if waiting[q.id] and not (inLog and inLog(q.id) and q.kind ~= "QA") then return true end
+      if q.kind == "QA" then
+        for _, p in ipairs(q.after or {}) do if waiting[p] then return true end end
+      end
+    end
+    return false
+  end
+  for _, s in ipairs(queue) do
+    if far[s] then
+      -- the first far step of a quest waits as an extra; later ones depend on it
+      local first = true
+      for _, m in ipairs(moved) do
+        for _, q in ipairs(quests(s)) do
+          for _, mq in ipairs(quests(m)) do if mq.id == q.id then first = false end end
+        end
+      end
+      for _, q in ipairs(quests(s)) do
+        if q.kind == "QA" then for _, p in ipairs(q.after or {}) do if waiting[p] then first = false end end end
+      end
+      if first then moved[#moved + 1] = s else dropped[#dropped + 1] = s end
+    elseif dependent(s) then
+      dropped[#dropped + 1] = s
+    else
+      out[#out + 1] = s
+    end
+  end
+  local ex = {}
+  for _, s in ipairs(moved) do ex[#ex + 1] = s end
+  for _, s in ipairs(extras or {}) do ex[#ex + 1] = s end
+  return out, ex, dropped
+end
+
 function R.Plan(o)
   local queue, dist = o.queue or {}, o.dist
   local info, start = {}, o.start

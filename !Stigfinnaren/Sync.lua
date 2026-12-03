@@ -260,7 +260,7 @@ function S.Pass1(selected, player, Game, ctx, sticky)
   for _, g in ipairs(selected) do
     g.outgrown = g.maxLevel ~= nil and player.level >= g.maxLevel + 2
     for _, step in ipairs(g.steps) do
-      step.status, step.reason, step.behind, step.todoQuests = nil, nil, nil, nil
+      step.status, step.reason, step.behind, step.todoQuests, step.early = nil, nil, nil, nil, nil
       if not applies(step, player) then
         step.status = "na"
       elseif #step.quests > 0 then
@@ -349,11 +349,13 @@ function S.Collect(selected, player, Game, from)
     for _, q in ipairs(step.todoQuests or {}) do if Game.LogQuest(q.id) then return true end end
     return false
   end
-  -- quests the picked part (and later) still work on: their earlier "Take" steps stay
-  -- (TUG takes some quests one part early, e.g. Redridge quests at the end of 20-22)
+  -- quests the picked part works on: their earlier "Take" steps stay (TUG takes some
+  -- quests one part early, e.g. Redridge quests at the end of 20-22). Only the picked
+  -- part: a quest a much later part hands in (A Watchful Eye in Elwynn, handed in at
+  -- 26-27) would otherwise send you back across the map right now.
   local neededLater = {}
   if fromIndex then
-    for gi = fromIndex, #selected do
+    for gi = fromIndex, fromIndex do
       for _, step in ipairs(selected[gi].steps) do
         if step.status == "todo" then
           for _, q in ipairs(step.todoQuests or {}) do neededLater[q.id] = true end
@@ -383,11 +385,45 @@ function S.Collect(selected, player, Game, from)
       end
     end
   end
+  local droppedTake = {}
   if fromIndex then
     for gi = 1, fromIndex - 1 do
       for _, step in ipairs(selected[gi].steps) do
+        if step.status == "todo" then step.early = true end  -- kept from before the picked part
         if step.status == "todo" and not inLog(step) and not needed(step) then
           step.status, step.reason = "skip", "before the guide part you picked"
+          for _, q in ipairs(step.todoQuests or {}) do if q.kind == "QA" then droppedTake[q.id] = true end end
+        end
+      end
+    end
+  end
+  -- a quest whose Take was left behind that way (and that isn't in your log or taken again
+  -- later in TUG) can't be done or handed in: its later steps go too
+  if next(droppedTake) then
+    local takeLater = {}
+    for _, g in ipairs(selected) do
+      for _, step in ipairs(g.steps) do
+        if step.status == "todo" then
+          for _, q in ipairs(step.todoQuests or {}) do if q.kind == "QA" then takeLater[q.id] = true end end
+        end
+      end
+    end
+    for _, g in ipairs(selected) do
+      for _, step in ipairs(g.steps) do
+        if step.status == "todo" and step.todoQuests then
+          local keep = {}
+          for _, q in ipairs(step.todoQuests) do
+            if q.kind ~= "QA" and droppedTake[q.id] and not takeLater[q.id]
+                and not Game.LogQuest(q.id) and not Game.IsCompleted(q.id) then
+              q.state, q.reason = "skip", "not taken (before the guide part you picked)"
+            else
+              keep[#keep + 1] = q
+            end
+          end
+          if #keep < #step.todoQuests then
+            step.todoQuests = keep
+            if #keep == 0 then step.status, step.reason = "skip", "not taken (before the guide part you picked)" end
+          end
         end
       end
     end
