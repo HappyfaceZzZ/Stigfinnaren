@@ -72,7 +72,7 @@ function G.ScanLog()
     for i = 1, n do
       local title, level, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
       if not isHeader and questID and questID > 0 then
-        log[questID] = { title = title, level = level, complete = (isComplete == 1),
+        log[questID] = { title = title, level = level, complete = (isComplete == 1), index = i,
                          objectives = readObjectives(i, questID) }
       end
     end
@@ -80,7 +80,7 @@ function G.ScanLog()
     for i = 1, C_QuestLog.GetNumQuestLogEntries() do
       local info = C_QuestLog.GetInfo(i)
       if info and not info.isHeader and info.questID and info.questID > 0 then
-        log[info.questID] = { title = info.title, level = info.level,
+        log[info.questID] = { title = info.title, level = info.level, index = i,
                               complete = C_QuestLog.IsComplete(info.questID) and true or false,
                               objectives = readObjectives(i, info.questID) }
       end
@@ -93,6 +93,34 @@ function G.ScanLog()
 end
 
 function G.LogQuest(id) return log[id] end
+
+-- Open the world map at a step's place, and the quest log at the quest (when you have it).
+-- Returns what it opened ("map", "log") for tests.
+function G.OpenQuest(id, point)
+  local opened = {}
+  if InCombatLockdown and InCombatLockdown() then return opened end
+  local q = id and log[id]
+  if q and q.index and SelectQuestLogEntry then
+    pcall(function()
+      if QuestLogFrame and not QuestLogFrame:IsShown() then
+        if ShowUIPanel then ShowUIPanel(QuestLogFrame) else QuestLogFrame:Show() end
+      end
+      if QuestLog_SetSelection then QuestLog_SetSelection(q.index) else SelectQuestLogEntry(q.index) end
+      if QuestLog_Update then QuestLog_Update() end
+    end)
+    opened[#opened + 1] = "log"
+  end
+  if point and point.map and WorldMapFrame then
+    pcall(function()
+      if not WorldMapFrame:IsShown() then
+        if ToggleWorldMap then ToggleWorldMap() else WorldMapFrame:Show() end
+      end
+      if WorldMapFrame.SetMapID then WorldMapFrame:SetMapID(point.map) end
+    end)
+    opened[#opened + 1] = "map"
+  end
+  return opened
+end
 function G.LogQuests() return log end
 
 -- Questie database (optional) ----------------------------------------------
@@ -220,6 +248,34 @@ function G.ExclusiveDone(id)
     if G.IsCompleted(other) or log[other] then return true end
   end
   return false
+end
+
+-- Questie's own "can you take it?": done, hidden, race/class, reputation, profession,
+-- an alternative quest done, the follow-up already done, parent quest. nil = Questie can't say.
+local questieDB
+local function questieModule()
+  if questieDB == nil then
+    questieDB = false
+    if QuestieLoader and QuestieLoader.ImportModule then
+      local ok, m = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieDB")
+      if ok and type(m) == "table" and m.IsDoable then questieDB = m end
+    end
+  end
+  return questieDB or nil
+end
+function G.QuestieDoable(id)
+  local db = questieModule()
+  if not db then return nil end
+  local ok, r = pcall(db.IsDoable, id)
+  if not ok then return nil end
+  return r and true or false
+end
+-- Questie's reason in words (for /sf quest)
+function G.QuestieWhy(id)
+  local db = questieModule()
+  if not (db and db.IsDoableVerbose) then return nil end
+  local ok, t = pcall(db.IsDoableVerbose, id, false, true, false)
+  return ok and t ~= nil and tostring(t) or nil
 end
 
 -- Prerequisites you still lack (Questie: preQuestSingle = any one of them,

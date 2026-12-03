@@ -252,6 +252,8 @@ function DumpUI()
 end
 
 GameTooltip = CreateFrame("GameTooltip")
+function GameTooltip:SetOwner(o) self._lines = {}; self._owner = o end
+function GameTooltip:AddLine(t) self._lines = self._lines or {}; self._lines[#self._lines + 1] = tostring(t) end
 UIErrorsFrame = CreateFrame("Frame")
 BackdropTemplateMixin = {}
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, msg) PRINTED[#PRINTED + 1] = msg end }
@@ -344,6 +346,12 @@ function GetQuestLogLeaderBoard(k, i)
 end
 local selected = 0
 function SelectQuestLogEntry(i) selected = i end
+QuestLogFrame = CreateFrame("Frame"); QuestLogFrame:Hide()
+WorldMapFrame = CreateFrame("Frame"); WorldMapFrame:Hide()
+function WorldMapFrame:SetMapID(m) self._map = m end
+function ToggleWorldMap() if WorldMapFrame:IsShown() then WorldMapFrame:Hide() else WorldMapFrame:Show() end end
+function ShowUIPanel(f) f:Show() end
+function QuestLog_SetSelection(i) selected = i end
 function selectedQuestLog() return QUESTLOG[selected] and QUESTLOG[selected].id end
 function GetQuestLogSelection() return selected end
 function GetQuestLogRewardXP() local q = QUESTLOG[selected]; return q and q.xp or 0 end
@@ -482,6 +490,8 @@ LibQuestieDB = {
   Item = { Get = function() return nil end },
 }
 QuestieLoader = { ImportModule = function(self, name)
+  if name == "QuestieDB" then return { IsDoable = function(id) return not (NOT_DOABLE and NOT_DOABLE[id]) end,
+    IsDoableVerbose = function(id) return (NOT_DOABLE and NOT_DOABLE[id]) and "Unavailable: follow-up done" or "Available" end } end
   if name == "ZoneDB" then return { GetUiMapIdByAreaId = function(_, area) return 1433 end,
                                     IsDungeonZone = function(area) return area == 1581 end } end
 end }

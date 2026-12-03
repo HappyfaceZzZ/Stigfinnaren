@@ -2061,6 +2061,58 @@ def social_group_test(tug):
       SF.Game.MissingPre = oldPre
       SF.Refresh(); RunTimers()
       PICKED_LINE = PlainText(SF.UI.guideText._text)
+      -- a Take Questie says isn't offered to you (follow-up done, race...) leaves the route
+      local nowQA
+      for _, st in ipairs(SF.sync.queue) do
+        for _, q in ipairs(st.todoQuests or {}) do if q.kind == 'QA' and not nowQA then nowQA = q.id end end
+      end
+      NOT_DOABLE = { [nowQA] = true }
+      SF.Game.ClearQuestieCache(); SF.Refresh(); RunTimers()
+      local still = false
+      for _, st in ipairs(SF.sync.queue) do
+        for _, q in ipairs(st.todoQuests or {}) do if q.id == nowQA and q.kind == 'QA' then still = true end end
+      end
+      DOABLE_GONE = nowQA and not still
+      local out = {}
+      local oldPrint = SF.Print
+      SF.Print = function(t) out[#out + 1] = t end
+      SlashCmdList.STIGFINNAREN('quest ' .. nowQA)
+      SF.Print = oldPrint
+      DOABLE_TEXT = table.concat(out, ' | ')
+      NOT_DOABLE = nil
+      SF.Game.ClearQuestieCache(); SF.Refresh(); RunTimers()
+      -- hovering a step shows "? Why this quest"; clicking the Now card opens the map and the log
+      GameTooltip:Hide()
+      SF.UI.card:GetScript('OnEnter')(SF.UI.card)
+      local tip = {}
+      for _, l in ipairs(GameTooltip._lines or {}) do tip[#tip + 1] = type(l) == 'table' and (l.text or l[1]) or l end
+      WHY_TIP = table.concat(tip, ' | ')
+      WorldMapFrame:Hide(); QuestLogFrame:Hide()
+      local st = SF.UI.nowStep
+      local inLogStep
+      for _, s in ipairs(SF.sync.queue) do
+        for _, q in ipairs(s.todoQuests or {}) do if SF.Game.LogQuest(q.id) and not inLogStep then inLogStep = s end end
+      end
+      SF.UI.card:GetScript('OnMouseUp')(SF.UI.card)
+      OPENED = tostring(WorldMapFrame:IsShown()) .. '/' .. tostring(QuestLogFrame:IsShown())
+      WorldMapFrame:Hide()
+      -- a quest you have: the log opens at it
+      local qid = st.todoQuests[1].id
+      QUESTLOG[#QUESTLOG + 1] = { title = 'Have', level = 20, id = qid, objectives = {} }
+      SF.Game.ScanLog()
+      local got = SF.Game.OpenQuest(qid, nil)
+      OPENED = OPENED .. ' | ' .. table.concat(got, ',') .. '/' .. tostring(QuestLogFrame:IsShown()) .. '/' .. tostring(GetQuestLogSelection and GetQuestLogSelection() == #QUESTLOG)
+      table.remove(QUESTLOG); SF.Game.ScanLog()
+      WorldMapFrame:Hide(); QuestLogFrame:Hide()
+      local early = { guide = SF.UI.result.guides[1] }
+      EARLY_WHERE = SF.UI.WhereText(early, SF.UI.result)
+      local ag, ai = SF.AheadFrom({ guide = SF.UI.result.guides[1], current = { index = 3 },
+                                    picked = PICK, guides = SF.UI.result.guides })
+      AHEAD_FROM = ag.name .. ' #' .. ai
+      local bg, bi = SF.AheadFrom({ guide = SF.UI.result.guides[#SF.UI.result.guides], current = { index = 3 },
+                                    picked = PICK, guides = SF.UI.result.guides })
+      AHEAD_LATER = bi == 3 and bg ~= nil and bg.name ~= PICK
+      LATE_WHERE = SF.UI.WhereText({ guide = { name = PICK } }, SF.UI.result)
       MENU_CLOSED = not m:IsShown()
       SF.UI.ToggleGuideMenu()
       m.offset = 0; SF.UI.FillGuideMenu()
@@ -2102,6 +2154,16 @@ def social_group_test(tug):
     check(g.MENU_OPEN and "Automatic" in str(g.MENU_FIRST) and g.MENU_CLOSED,
           "clicking the guide line opens the list of every part")
     check(g.ORPHANS == "", "after picking a part, no step for a quest you haven't taken (%s)" % g.ORPHANS)
+    check(str(g.EARLY_WHERE) == "Taken early for " + str(g.PICK)
+          and g.LATE_WHERE == g.PICK, "a step TUG takes one part early says so on the card (%s)" % g.EARLY_WHERE)
+    check(g.AHEAD_FROM == str(g.PICK) + " #1" and g.AHEAD_LATER,
+          "levels ahead of TUG counts from the picked part, not a step taken early (%s)" % g.AHEAD_FROM)
+    check("Why this quest?" in str(g.WHY_TIP) and "in your log" in str(g.WHY_TIP) and "Click: open the map" in str(g.WHY_TIP),
+          "hovering a step shows why the quest is on the route (%s)" % str(g.WHY_TIP)[-160:])
+    check(str(g.OPENED) == "true/false | log/true/true", "clicking the Now card opens the map and the quest log (%s)" % g.OPENED)
+    check(g.DOABLE_GONE, "a Take Questie says isn't offered to you leaves the route")
+    check("not offered to you" in str(g.DOABLE_TEXT) and "QA: skip" in str(g.DOABLE_TEXT),
+          "/sf quest says why (%s)" % str(g.DOABLE_TEXT)[:160])
     check(g.PRE_EARLY == "", "after picking a part, no Take whose prerequisite is left out (%s, %d checked)"
           % (g.PRE_EARLY, g.PRE_COUNT))
     check(g.PRE_CHAIN_OK and g.PRE_EARLY2 == "",

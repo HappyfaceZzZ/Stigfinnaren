@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-03T08:10+01:00
+Updated: 2026-12-03T10:00+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: completed slice - first-time setup built + installed (uncommitted on top of 5cde9d6); user testing in WoW
 
@@ -12,7 +12,39 @@ prerequisites): Sync.Collect (1) grows neededLater with the prerequisites of kep
 the route is dropped from its step (step skipped if empty, reason "requires first: X"). Root cause: findBlocked
 runs before the picker skip, so it counted the skipped hand-in as "coming". Tests in 29: no Take with a missing
 prerequisite; a kept earlier Take keeps its prerequisite (synthetic chain). ALL TESTS OK, reinstalled.
-Uncommitted on top of 6160d89.
+08:15 everything committed locally as 5e3e0f3 (not pushed; origin is at 6160d89).
+08:20 user in game after /reload: NOW is Selling Fish (127, Dockmaster Baren, Lakeshire, no prerequisite;
+TUG takes it at the end of 20-22 and does it in 22-23). Confirmed correct, no code change.
+08:25 user: world map shows pins 2-6 but no 1. Pin 1 (Selling Fish, Dockmaster Baren) sits at the player's
+position, under the player arrow (Map.SetPins, HBD world pin). Explained; no code change.
+08:40 user: NOW "Take: A Free Lunch" under "20-22 Ruins of Lordaeron&Deadmines" - can't find it, why Deadmines?
+A Free Lunch (129): Darcy, Lakeshire inn (21.5, 44.3), handed in to Guard Parker; TUG accepts it at the end of
+20-22 and hands it in during 22-23. Built UI.WhereText: a step from a part before the picked one shows
+"Taken early for <picked part>" (tooltip keeps the source part). Test added, ALL TESTS OK, reinstalled.
+09:00 user: can't take A Free Lunch at all ("sync again"). Cause unknown in game (completed elsewhere,
+follow-up 130 done, or a Forever change). Added Game.QuestieDoable/QuestieWhy (QuestieDB.IsDoable /
+IsDoableVerbose via QuestieLoader, pcall); Sync questState skips a QA Questie says isn't doable when no
+prerequisite is missing (reason S.NOT_OFFERED). New /sf quest <id|name>: log, done, levels, missing
+prerequisites, Questie's answer, step status per TUG part. Mock QuestieDB (NOT_DOABLE), tests, README row.
+ALL TESTS OK, reinstalled. Waiting for the user's /sf quest 129 output if it still shows.
+09:15 user: "2,1 levels ahead of TUG" at level 22.4 in 22-23 Redridge. Cause: Ahead used sync.current (first
+todo step in TUG order = a step taken early in 20-22, early in that part, expected ~20.3). SF.AheadFrom(sync):
+when that step's part is before the picked part, count from the picked part's start. Test, ALL TESTS OK,
+reinstalled. User is roughly on track (~0.4 ahead).
+09:20 user asked whether to follow the route or if it adds needless quests. Answered: follow it (TUG's own
+quests; gray/slow ones skipped by Sync/Speed). No code change.
+09:25 user thinks A Free Lunch had no "!" because too low level. Answered: level 15 is green at 22 (G.IsGray:
+gray below 22-7=15), so not the client's gray rule; asked for /sf quest 129. It turns gray at 23.
+09:45 user: instead of typing /sf quest, show it on hover; clicking the Now card should open the quest log with
+the map. Built: SF.QuestInfo(id, full) (shared by /sf quest and tooltips); UI.Tooltip adds "Why this quest?"
+(log/done/level, needs first, Questie's answer when not taken); card click (when not a share card) ->
+UI.onOpenStep -> G.OpenQuest(id, point): quest log at the quest (log entries now store index;
+QuestLog_SetSelection) then world map at point.map (ToggleWorldMap + SetMapID); skipped in combat.
+Unverified in game: whether opening the Classic map closes the quest log panel. Mock: QuestLogFrame,
+WorldMapFrame, ToggleWorldMap, ShowUIPanel, tooltip lines. Tests + README. ALL TESTS OK, reinstalled.
+10:00 heading renamed "Why this quest?". README images regenerated (tools/make_readme_images.py; attune.png
+unchanged). Committed and pushed to origin/main (see git log).
+Uncommitted on top of 5e3e0f3 (Game, Sync, Main, UI, README, tests, mock, handoff).
 
 07:45 user asked whether order is right/optimized and whether quest state is read correctly. Answered from
 code (Game.ScanLog + IsQuestFlaggedCompleted/GetQuestsCompleted; Router window 25 steps, take<do<turnin,

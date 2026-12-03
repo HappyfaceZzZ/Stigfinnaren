@@ -612,7 +612,8 @@ local function draw()
 
   local ahead
   if sync.current and sync.guide then
-    ahead = SF.XP.Ahead(p, sync.guide, sync.current.index or 1)
+    local g, idx = SF.AheadFrom(sync)
+    ahead = SF.XP.Ahead(p, g, idx)
   end
   lastAhead = ahead
 
@@ -767,6 +768,50 @@ UI.onAnswer = function(id, yes)
               or "Playing as usual. Change with /sf catchup.")
   SF.Replan()
 end
+-- Why a quest is (or isn't) on the route, as lines: /sf quest and the "?" part of the tooltips.
+-- full = also the quest's steps in each TUG part.
+function SF.QuestInfo(id, full)
+  local out = {}
+  local inLog = G.LogQuest(id)
+  out[#out + 1] = string.format("%s (%d): in your log %s, done %s, level %s%s", G.QuestName(id) or "?", id,
+    inLog and "yes" or "no", G.IsCompleted(id) and "yes" or "no", tostring(G.QuestLevel(id) or "?"),
+    G.RequiredLevel(id) and (", needs level " .. G.RequiredLevel(id)) or "")
+  local miss = G.MissingPre(id)
+  if miss then
+    local names = {}
+    for _, p in ipairs(miss.any or {}) do names[#names + 1] = G.QuestName(p) .. " (" .. p .. ")" end
+    for _, p in ipairs(miss.all or {}) do names[#names + 1] = G.QuestName(p) .. " (" .. p .. ")" end
+    out[#out + 1] = "Needs first: " .. table.concat(names, (miss.any and not miss.all) and " or " or ", ")
+  end
+  if not inLog and not G.IsCompleted(id) then
+    local doable, why = G.QuestieDoable(id), G.QuestieWhy(id)
+    out[#out + 1] = "Questie: " .. (doable == nil and "can't tell" or (doable and "you can take it" or "not offered to you"))
+      .. ((why and doable == false) and (" - " .. why) or "")
+  end
+  if full then
+    local shown = 0
+    for _, gd in ipairs(SF.sync and SF.sync.guides or {}) do
+      for _, st in ipairs(gd.steps or {}) do
+        for _, q in ipairs(st.quests or {}) do
+          if q.id == id and shown < 4 then
+            shown = shown + 1
+            out[#out + 1] = string.format("%s: %s%s in %s", q.kind, st.status or "?",
+              (q.reason or st.reason) and (" (" .. (q.reason or st.reason) .. ")") or "", gd.name)
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+UI.questInfo = function(id) return SF.QuestInfo(id, false) end
+-- a click on the Now card: the map at the step, and the quest log at the quest
+UI.onOpenStep = function(step)
+  local inf = UI.extra and UI.extra.info and UI.extra.info[step]
+  local q = step.todoQuests and step.todoQuests[1]
+  G.OpenQuest(q and q.id, inf and inf.point)
+end
+
 UI.onShare = function(id)
   if G.ShareQuest(id) then SF.Print("Sharing " .. G.QuestName(id) .. " with the group.") end
 end
@@ -999,6 +1044,21 @@ SF.On("PLAYER_XP_UPDATE", function() trackXP(); queueRefresh() end)
 SF.On("PLAYER_LEVEL_UP", function() G.ClearLogXP(); grindCache = nil; queueRefresh() end)
 SF.On("GROUP_ROSTER_UPDATE", rosterChanged)
 
+-- Where in TUG you are, for "levels ahead of TUG": the first step left, except that a
+-- step from before the part you picked (one TUG takes early) doesn't pull you back there.
+function SF.AheadFrom(sync)
+  local g, idx = sync.guide, sync.current and sync.current.index or 1
+  if sync.picked and g and g.name ~= sync.picked then
+    local gi, pi
+    for i, gd in ipairs(sync.guides or {}) do
+      if gd == g then gi = i end
+      if gd.name == sync.picked then pi = i end
+    end
+    if gi and pi and gi < pi then g, idx = sync.guides[pi], 1 end
+  end
+  return g, idx
+end
+
 function SF.Session()
   local p = G.Player()
   return { secs = GetTime() - (session.start or GetTime()), xp = session.xp, levelFrom = session.level,
@@ -1080,6 +1140,21 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Addons.Open()
   elseif msg == "session" then
     SF.Print("This session: " .. SF.Chores.SessionText(SF.Session()) .. ".")
+  elseif msg:match("^quest%s") then
+    -- why a quest is or isn't on the route: /sf quest 129 or /sf quest a free lunch
+    local arg = msg:match("^quest%s+(.+)$")
+    local id = tonumber(arg)
+    if not id then
+      for _, gd in ipairs(SF.guides or {}) do
+        for _, st in ipairs(gd.steps or {}) do
+          for _, q in ipairs(st.quests or {}) do
+            if not id and (G.QuestName(q.id, q.name) or ""):lower() == arg then id = q.id end
+          end
+        end
+      end
+    end
+    if not id then SF.Print("No quest in TUG called \"" .. arg .. "\". Try its id.") return end
+    for i, line in ipairs(SF.QuestInfo(id, true)) do SF.Print((i > 1 and "  " or "") .. line) end
   elseif msg == "check" then
     -- what the arrow and the cards are doing right now (for bug reports)
     local M, db = SF.Map, StigfinnarenDB

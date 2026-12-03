@@ -311,7 +311,8 @@ function UI.Create()
   card:EnableMouse(true)
   card:SetScript("OnEnter", function(self) UI.Tooltip(self, UI.nowStep) end)
   card:SetScript("OnMouseUp", function()
-    if UI.nowShare and UI.onShare then UI.onShare(UI.nowShare) end
+    if UI.nowShare and UI.onShare then UI.onShare(UI.nowShare)
+    elseif UI.nowStep and UI.onOpenStep then GameTooltip:Hide(); UI.onOpenStep(UI.nowStep) end
   end)
   card:SetScript("OnLeave", function() GameTooltip:Hide() end)
   card.icon = card:CreateTexture(nil, "ARTWORK"); card.icon:SetSize(20, 20); card.icon:SetPoint("TOPLEFT", 8, -8)
@@ -479,11 +480,21 @@ function UI.Tooltip(owner, step)
     GameTooltip:AddLine(table.concat(inf.reasons, ", "), C.good[1], C.good[2], C.good[3], true)
   end
   for _, n in ipairs(step.notes or {}) do GameTooltip:AddLine(n, 1, 1, 1, true) end
-  if owner.grp and owner.grp:IsShown() then
+  if type(owner.grp) == "table" and owner.grp:IsShown() then
     GameTooltip:AddLine("Green line: same area as the step above.", C.good[1], C.good[2], C.good[3], true)
   end
-  if owner.meta then
+  if type(owner.meta) == "table" then
     GameTooltip:AddLine("Right: XP from the step and about how long it takes.", C.muted[1], C.muted[2], C.muted[3], true)
+  end
+  -- why this quest is on the route (the same as /sf quest)
+  local q = step.todoQuests and step.todoQuests[1]
+  if q and UI.questInfo then
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Why this quest?", C.gold[1], C.gold[2], C.gold[3])
+    for _, line in ipairs(UI.questInfo(q.id)) do GameTooltip:AddLine(line, C.muted[1], C.muted[2], C.muted[3], true) end
+  end
+  if owner == UI.card and not UI.nowShare then
+    GameTooltip:AddLine("Click: open the map here and the quest in your log.", C.muted[1], C.muted[2], C.muted[3], true)
   end
   GameTooltip:Show()
 end
@@ -594,6 +605,19 @@ function UI.ToggleGuideMenu()
   m:Show()
 end
 
+-- Which TUG part a step is for. A step from a part before the one you picked is
+-- one TUG takes early (Redridge quests at the end of 20-22): say so.
+function UI.WhereText(step, r)
+  local name = step.guide.name
+  if r and r.picked and name ~= r.picked then
+    for _, g in ipairs(r.guides or {}) do
+      if g.name == name then return "Taken early for " .. r.picked end
+      if g.name == r.picked then break end
+    end
+  end
+  return name
+end
+
 function UI.Render()
   local r, x = UI.result, UI.extra or {}
   if not (UI.frame and r) then return end
@@ -683,7 +707,7 @@ function UI.Render()
   if step then
     card.icon:SetTexture(ICONS[step.kind] or ICONS.text)
     card.title:SetText(SF.Sync.Label(step, G))
-    card.where:SetText(step.guide.name)
+    card.where:SetText(UI.WhereText(step, r))
   else
     card.icon:SetTexture(ICONS.text)
     card.title:SetText(UI.emptyTitle or "All done!")

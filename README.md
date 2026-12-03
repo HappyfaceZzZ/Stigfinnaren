@@ -108,7 +108,11 @@ Plus can gather them), and the other addons' own windows when you open them.
 the bar is the XP waiting in quests you can already hand in.
 
 **Now:** the one thing to do next, with the XP it gives, how far away it is, and why it
-was picked. Press **Later** to push it back.
+was picked. Press **Later** to push it back. Click the card to open the map at the step
+and the quest in your quest log.
+
+Hover any step for **Why this quest?**: whether it's in your log or done, what it needs
+first, and whether Questie says you can take it.
 
 **Next:** the following steps with XP and time estimates. Icons show the kind of step:
 take `!`, hand in `?`, kill, use the hearthstone, fly.
@@ -311,6 +315,7 @@ the minimap icon.
 | `/sf solo` | level on your own while in a group (a group that's only social) |
 | `/sf class` | show hidden suggestions and the dungeon run questions again |
 | `/sf check` | what the arrow and the cards are doing right now (for bug reports) |
+| `/sf quest <id or name>` | why a quest is (or isn't) on the route: your log, done, prerequisites, and Questie's answer (hovering a step shows the same under "Why this quest?") |
 | `/sf catchup` | change the group's answer to "help the one behind catch up?" |
 | `/sf auto` · `fly` · `vendor` · `buttons` · `sound` | turn each speed helper on/off |
 | `/sf abandon` · `flightpaths` · `hearth` · `trainer` · `supplies` · `questitems` · `tracker` | turn each chore on/off |

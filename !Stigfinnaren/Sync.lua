@@ -79,6 +79,9 @@ local RESCUABLE = { [OUTGROWN] = true, [GRAY] = true, valfri = true }
 local DUNGEON_RUN = "dungeon run (you haven't said yes to it)"
 S.DUNGEON_RUN = DUNGEON_RUN
 
+local NOT_OFFERED = "not offered to you (Questie: /sf quest <id> says why)"
+S.NOT_OFFERED = NOT_OFFERED
+
 local function questState(q, guide, player, Game, ctx)
   local id = q.id
   local later, skippedIds, avoid, group = ctx.later, ctx.skippedIds, ctx.avoid, ctx.group
@@ -121,6 +124,12 @@ local function questState(q, guide, player, Game, ctx)
   -- a prerequisite is neither done nor on the way: can't be taken
   if ctx.blocked[id] then return "skip", ctx.blocked[id] end
   if Game.ExclusiveDone(id) then return "skip", "you did an alternative quest" end
+  -- Questie knows more reasons a quest isn't offered (follow-up done, race, reputation...).
+  -- Missing prerequisites are left out of it: the route hands those in first.
+  if q.kind == "QA" and Game.QuestieDoable and not (Game.MissingPre and Game.MissingPre(id))
+      and Game.QuestieDoable(id) == false then
+    return "skip", NOT_OFFERED
+  end
   -- an old or gray quest that opens a better one later: do it anyway
   if ctx.rescue[id] then
     q.unlocks = ctx.rescue[id].name
