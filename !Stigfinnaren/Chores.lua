@@ -514,6 +514,39 @@ function C.Known()
   return out
 end
 
+-- The flight master to walk to on a "Fly to" step: the nearest one you've flown from (a
+-- known taxi node), else the nearest flight master Questie knows on this continent.
+function C.NearestFlightMaster(from, Dist)
+  if not from then return nil end
+  local best, bestD
+  local function try(p)
+    if p and p.wx and p.inst == from.inst then
+      local d = Dist(from, p)
+      if d and (not bestD or d < bestD) then best, bestD = p, d end
+    end
+  end
+  for _, p in ipairs(C.Known()) do try(p) end
+  if not best then
+    for _, fm in ipairs(C.FlightMasterList() or {}) do
+      for _, p in ipairs(fm.points or {}) do try(p) end
+    end
+  end
+  return best and { wx = best.wx, wy = best.wy, inst = best.inst, map = best.map, x = best.x, y = best.y, radius = 0 } or nil
+end
+
+-- A "Fly to X" step is done when you're in X: its zone (or the town in it) is where you are.
+function C.FlyArrived(dest, zone, subzone)
+  if not dest or dest == "" then return false end
+  local d = dest:lower()
+  for _, here in ipairs({ zone, subzone }) do
+    if type(here) == "string" and here ~= "" then
+      local h = here:lower()
+      if d == h or d:find(h, 1, true) or h:find((d:match("^([^,]+)") or d), 1, true) then return true end
+    end
+  end
+  return false
+end
+
 function C.FlightMasterList()
   if not C.flightMasters then return nil end
   if C.fmList then return C.fmList end

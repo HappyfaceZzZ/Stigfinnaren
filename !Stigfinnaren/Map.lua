@@ -73,16 +73,38 @@ function M.SetTarget(step, point, label)
   M.Refresh()
 end
 
+-- Dead: the arrow points at your corpse instead of the step, until you're alive again.
+M.CORPSE_LABEL = "Your corpse"
+local corpseCheck = 0
+local function corpseTarget()
+  local p = SF.Game.Corpse and SF.Game.Corpse()
+  M.corpse = p and { point = p, label = M.CORPSE_LABEL, corpse = true } or nil
+  return M.corpse
+end
+function M.Current() return M.corpse or M.target end
+
 function M.Refresh()
   local f = M.arrow
   if not f then return end
-  local show = M.target and not StigfinnarenDB.hidden and StigfinnarenDB.arrow ~= false and not SF.Game.InInstance()
+  corpseTarget()
+  local t = M.Current()
+  local show = t and not StigfinnarenDB.hidden and StigfinnarenDB.arrow ~= false and not SF.Game.InInstance()
   f:SetShown(show and true or false)
-  if show then f.name:SetText(M.target.label) end
+  if show then f.name:SetText(t.label) end
+end
+for _, ev in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "ZONE_CHANGED_NEW_AREA" }) do
+  SF.On(ev, function() M.Refresh() end)
 end
 
 function M.UpdateArrow()
-  local f, t = M.arrow, M.target
+  -- the corpse position only changes when you die again: look it up now and then
+  local now = GetTime and GetTime() or 0
+  if now - corpseCheck > 1 then
+    corpseCheck = now
+    local was = M.corpse ~= nil
+    if (corpseTarget() ~= nil) ~= was then M.Refresh() end
+  end
+  local f, t = M.arrow, M.Current()
   if not (f and t) then return end
   if not t.point then
     f.tex:Hide(); f.here:Hide()

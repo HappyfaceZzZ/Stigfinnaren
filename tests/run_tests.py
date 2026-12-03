@@ -1974,6 +1974,47 @@ def social_group_test(tug):
       -- a step without a place on the map: the arrow still shows its name, and says why
       SF.Map.SetTarget(SF.UI.result.current, nil, 'Take: Bloodied Insignia'); SF.Map.UpdateArrow()
       NOPOS = SF.Map.arrow:IsShown() and PlainText(SF.Map.arrow.name._text) .. ' / ' .. PlainText(SF.Map.arrow.dist._text)
+      -- dead: the arrow points at your corpse (here in the zone above, Eastern Kingdoms), and back
+      -- at the step once you're alive
+      local me = UnitName('player')
+      C_DeathInfo = { GetCorpseMapPosition = function(map) if map == 1415 then return { x = 0.4, y = 0.6 } end end }
+      local oldInfo = C_Map.GetMapInfo
+      C_Map.GetMapInfo = function(map) if map == 1433 then return { mapID = 1433, parentMapID = 1415 } end return { mapID = map, parentMapID = 0 } end
+      DEADUNITS[me] = true
+      FireEvent('PLAYER_ALIVE'); SF.Map.UpdateArrow()
+      local cp = SF.Map.Current()
+      CORPSE = tostring(SF.Map.arrow:IsShown()) .. ' / ' .. PlainText(SF.Map.arrow.name._text) .. ' / '
+        .. tostring(cp and cp.point and cp.point.map) .. ' / ' .. tostring(cp and cp.point and math.floor(cp.point.x + 0.5))
+      DEADUNITS[me] = nil
+      FireEvent('PLAYER_UNGHOST'); SF.Map.UpdateArrow()
+      CORPSE = CORPSE .. ' | ' .. PlainText(SF.Map.arrow.name._text)
+      C_Map.GetMapInfo, C_DeathInfo = oldInfo, nil
+      -- "Fly to": done in the destination zone (or town), the arrow goes to the nearest flight master,
+      -- and a step without a quest has a Done button
+      local CH = SF.Chores
+      FLY = tostring(CH.FlyArrived('Redridge Mountains', 'Redridge Mountains', 'Lakeshire')) .. '/'
+        .. tostring(CH.FlyArrived('Redridge Mountains', 'Elwynn Forest', 'Goldshire')) .. '/'
+        .. tostring(CH.FlyArrived('Lakeshire, Redridge', 'Redridge Mountains', 'Lakeshire'))
+      StigfinnarenChar.taxi = { ['Far'] = { wx = 5000, wy = 0, inst = 0 }, ['Near'] = { wx = 100, wy = 0, inst = 0 },
+                                ['Other continent'] = { wx = 10, wy = 0, inst = 1 } }
+      local fm = CH.NearestFlightMaster({ wx = 0, wy = 0, inst = 0 }, SF.Game.Distance)
+      FLY = FLY .. ' | ' .. tostring(fm and fm.wx)
+      local res = SF.UI.result
+      local realCur = res.current
+      local flyStep = { kind = 'fly', fly = 'Redridge Mountains', key = 'test-fly-1', quests = {}, guide = realCur.guide }
+      res.current = flyStep
+      SF.UI.Render()
+      FLY = FLY .. ' | ' .. tostring(SF.UI.card.done:IsShown()) .. '/' .. tostring(SF.UI.card.later:IsShown())
+      SF.UI.card.done:Click()
+      FLY = FLY .. ' | ' .. tostring(StigfinnarenChar.sticky['test-fly-1'])
+      StigfinnarenChar.sticky['test-fly-1'] = nil
+      -- the once-a-second check: you're in Redridge, so the step checks itself off
+      SF.result.current = flyStep
+      RunTickers(1)
+      FLY_TICK = tostring(StigfinnarenChar.sticky['test-fly-1'])
+      StigfinnarenChar.sticky['test-fly-1'] = nil
+      SF.Refresh(); RunTimers()
+      FLY = FLY .. ' | ' .. tostring(SF.UI.card.done:IsShown() == false or SF.UI.result.current.todoQuests == nil)
       SlashCmdList.STIGFINNAREN('check')
       -- the guide line opens a list of every part; picking one starts the route there
       SF.Refresh(); RunTimers()
@@ -2449,6 +2490,11 @@ def social_group_test(tug):
     check(g.WORLD_DOTS and g.WORLD_DOTS > 0, "the route line is on the world map too (%s dots)" % g.WORLD_DOTS)
     check(g.SECRET_OK, "a secret value from the client (in combat) gives no error")
     check(g.PART == "Take: Same Name (part 2)", "chain parts with the same name are numbered (%s)" % g.PART)
+    check(g.FLY_TICK == "true", "Fly to Redridge checks itself off when you are in Redridge (%s)" % g.FLY_TICK)
+    check(g.FLY == "true/false/true | 100 | true/false | true | true",
+          "Fly to: done in the destination, arrow to the nearest flight master, Done button on steps without a quest (%s)" % g.FLY)
+    check(g.CORPSE == "true / Your corpse / 1415 / 40 | Take: Bloodied Insignia",
+          "dead: the arrow points at your corpse, then back at the step (%s)" % g.CORPSE)
     check(g.NOPOS == "Take: Bloodied Insignia / no map position for this step",
           "no place on the map: the arrow says so instead of hiding (%s)" % g.NOPOS)
 

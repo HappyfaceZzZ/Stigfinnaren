@@ -554,6 +554,8 @@ local function plan(sync)
       if dungeonOf[q.id] then inf.dungeon = dungeonOf[q.id] end
     end
     if not inf.point and start then inf.point = locate(s, start) end
+    -- "Fly to": the arrow shows the way to the flight master
+    if not inf.point and start and s.kind == "fly" then inf.point = SF.Chores.NearestFlightMaster(start, G.Distance) end
     if inf.point and start and not inf.dist then
       local d = G.Distance(start, inf.point)
       inf.dist = d and math.max(0, d - (inf.point.radius or 0)) or nil
@@ -740,6 +742,13 @@ local function queueRefresh() SF.Debounce("refresh", 0.3, SF.Refresh) end
 local function queueReplan() SF.Debounce("replan", 0.5, SF.Replan) end
 
 -- "Later", "Do now", hiding a suggestion, sharing a quest
+-- "Done" on a step without a quest (fly, hearth, walk here, a note): you say it's done
+UI.onDone = function(step)
+  if not (step and step.key) then return end
+  StigfinnarenChar.sticky[step.key] = true
+  SF.Refresh()
+end
+
 UI.onLater = function(step)
   if SF.debug then SF.Print("Later: " .. #(step.todoQuests or {}) .. " quests") end
   local grouped = inParty()
@@ -921,6 +930,7 @@ end
 
 -- Once a second: arrived at a "walk here" step? Moved far enough to re-plan?
 local ticks = 0
+local wasOnTaxi = false
 local function tick()
   ticks = ticks + 1
   learnCrossing()
@@ -940,6 +950,20 @@ local function tick()
       arrived = d ~= nil and d <= 15
     end
     if arrived then
+      StigfinnarenChar.sticky[step.key] = true
+      SF.Refresh()
+      return
+    end
+  end
+
+  -- "Fly to X": done once you land, or when you're in X already
+  local onTaxi = UnitOnTaxi and UnitOnTaxi("player") or false
+  local landed = wasOnTaxi and not onTaxi
+  wasOnTaxi = onTaxi
+  if step and step.kind == "fly" and not onTaxi then
+    local zone = G.Position()
+    local sub = GetMinimapZoneText and GetMinimapZoneText() or nil
+    if landed or SF.Chores.FlyArrived(step.fly, zone, sub) then
       StigfinnarenChar.sticky[step.key] = true
       SF.Refresh()
       return

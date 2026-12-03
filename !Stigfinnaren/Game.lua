@@ -425,6 +425,28 @@ function G.World(mapID, x, y)
   return wx, wy, inst
 end
 
+-- Where your corpse is, while you're dead or a ghost (nil when alive or unknown). The game
+-- gives it per map, so the zone you're in is asked first, then the maps above it (the
+-- corpse can be in the next zone over from the graveyard).
+function G.Corpse()
+  if not (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) then return nil end
+  if not (C_DeathInfo and C_DeathInfo.GetCorpseMapPosition) then return nil end
+  local map = G.PlayerMap()
+  for _ = 1, 4 do
+    if not map then break end
+    local ok, pos = pcall(C_DeathInfo.GetCorpseMapPosition, map)
+    local x, y = ok and pos and G.Plain(pos.x), ok and pos and G.Plain(pos.y)
+    if x and y and (x > 0 or y > 0) then
+      local wx, wy, inst = G.World(map, x * 100, y * 100)
+      if wx then return { map = map, x = x * 100, y = y * 100, wx = wx, wy = wy, inst = inst, radius = 0 } end
+    end
+    local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+    map = info and info.parentMapID
+    if map == 0 then map = nil end
+  end
+  return nil
+end
+
 -- world x, y -> map x, y (0-100) on the given uiMapID
 function G.ZoneCoords(wx, wy, mapID)
   local h = hbd()

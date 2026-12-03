@@ -30,6 +30,13 @@ Status: committed and pushed (see git log for the SHA; "Route line, trails, ques
    - The real Zoram case is kept as an example test.
 3. **Trails (earlier today):** Trails.lua, Map.Path with trails, continuous dot spacing, `/sf trails [forget]`. See README.
 
+## Latest: corpse arrow (14:40, uncommitted)
+User: "when you are dead the arrow should point to the corpse". Built: Game.Corpse() (C_DeathInfo.GetCorpseMapPosition on the player's map, then parent maps up to 4 levels, like Guidelime; only while UnitIsDeadOrGhost); Map: M.corpse / M.Current() override the step target with label "Your corpse", refreshed on PLAYER_DEAD/ALIVE/UNGHOST/ZONE_CHANGED_NEW_AREA and checked once a second in UpdateArrow. Test CORPSE (parent-map lookup, back to the step after UNGHOST). README arrow line. ALL TESTS OK, installed; not seen in game. Not committed yet (ask).
+
+14:50 user asked "already back to redridge?" (Next: hearth, Fly to Redridge, Legend of Stalvan). Correct per TUG: 23-24 Ashenvale has 3 steps left, next part 24-25 Duskwood starts "Fly to Redridge Mountains" and walks into Duskwood (no Darkshire flight path yet, it's picked up in that part). No code change. 14:55 user: "leave at 23?" Answered: yes, ~23.45 after the two hand-ins (9 250 + 1 930 + 2 150 of 29 400), about half a level behind TUG; keep going, Duskwood quests fit and the gap closes; no grinding.
+
+15:30 user (screenshot in Lakeshire, Now "Fly to Redridge Mountains", "no map position", not checked off): "add a way to mark done; no arrow; not auto-checked". Built (uncommitted with the corpse arrow): Chores.FlyArrived(dest, zone, subzone) + Main tick marks a fly step sticky-done when you land (UnitOnTaxi true->false) or are in the destination zone/town; Chores.NearestFlightMaster(from, Dist) (known taxi nodes, else Questie flight masters) is the fly step's point (arrow); Now card "Done" button (green, where Later sits) on steps without a quest -> UI.onDone sets StigfinnarenChar.sticky[step.key]. Tests FLY, FLY_TICK. README. ALL TESTS OK, installed.
+
 ## Repository state
 - 14:25 user: "uppdatera readme bilder och sen commita å pusha". README images were regenerated (tests/render_ui.py now tints gray Indicator pins with the quest color), ALL TESTS OK, and everything since 39a31d2 was committed in one commit and pushed to origin/main.
 

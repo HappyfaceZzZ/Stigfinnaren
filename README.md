@@ -111,6 +111,10 @@ the bar is the XP waiting in quests you can already hand in.
 was picked. Press **Later** to push it back. Click the card to open the map at the step
 with the quest selected (not in combat or controller mode).
 
+Steps without a quest check themselves off where they can: **Fly to** when you land or are
+already in that zone (the arrow shows the way to the nearest flight master meanwhile).
+Anything else has a **Done** button on the card.
+
 Each quest has its own color, the same for taking, doing and handing it in, in the window
 and on the map pins, so you can see which pin belongs to which quest. When handing something
 in opens a quest further along (hand in the statuette, then Talen gives you Ruuzel), the card
@@ -135,7 +139,8 @@ about. **Later** hides them until `/sf class`.
   <img src="docs/images/screen.png" alt="The full screen: arrow, item button, minimap route and window" width="100%">
 </p>
 
-- **The arrow** points at the current target and shows the distance.
+- **The arrow** points at the current target and shows the distance. When you die it points
+  at your corpse until you are alive again.
 - **The item button** under it holds the quest item the step needs (here 3 left). A second
   button targets the next mob for the objective. Shift-drag to move them.
 - **Minimap and world map** get a dotted route through the next targets. The way to the

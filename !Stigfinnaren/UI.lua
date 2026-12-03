@@ -332,6 +332,10 @@ function UI.Create()
   card.flash = solid(card, "OVERLAY", C.gold, 0.35); card.flash:SetAllPoints(); card.flash:Hide()
   card.later = laterButton(card)
   card.later:SetScript("OnClick", function() if UI.onLater and UI.nowStep then UI.onLater(UI.nowStep) end end)
+  -- a step without a quest (fly, hearth, a note) can be checked off by hand
+  card.done = laterButton(card, "Done")
+  card.done.label:SetTextColor(C.good[1], C.good[2], C.good[3])
+  card.done:SetScript("OnClick", function() if UI.onDone and UI.nowStep then UI.onDone(UI.nowStep) end end)
 
   -- "Next" section
   local nx = CreateFrame("Frame", nil, f)
@@ -829,7 +833,10 @@ function UI.Render()
   card.auto:ClearAllPoints(); card.auto:SetPoint("TOPLEFT", 8, y - 3)
   card.later:ClearAllPoints(); card.later:SetPoint("TOPRIGHT", -8, y)
   card.auto:SetShown(step ~= nil)
-  card.later:SetShown(step ~= nil and step.todoQuests ~= nil and #step.todoQuests > 0)
+  local hasQuest = step ~= nil and step.todoQuests ~= nil and #step.todoQuests > 0
+  card.later:SetShown(hasQuest)
+  card.done:ClearAllPoints(); card.done:SetPoint("TOPRIGHT", -8, y)
+  card.done:SetShown(step ~= nil and not hasQuest)
   y = y - 22
   card:SetHeight(-y)
   UI.secNow:SetHeight(-y + 20 + 9)
