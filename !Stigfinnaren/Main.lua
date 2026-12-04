@@ -8,9 +8,10 @@ local DB_DEFAULTS = { compact = false, hidden = false, hideGuidelime = true, arr
                       auto = true, fly = true, vendor = true, buttons = true, sound = true, questTimes = {},
                       minimapIcon = {}, abandon = true, flightpaths = true, hearth = true, trainer = true,
                       supplies = true, questItems = true, tracker = true, session = true,
-                      dungeons = true, talents = true, rested = true, groupWait = true, solo = false }
+                      dungeons = true, talents = true, rested = true, groupWait = true, solo = false,
+                      addonPanel = true, upgrades = true }
 local CHAR_DEFAULTS = { later = {}, sticky = {}, dismissedClass = {}, pace = {}, clock = {},
-                        keepQuests = {}, keepItems = {}, fpIgnore = {}, taxi = {}, bind = {},
+                        keepQuests = {}, keepItems = {}, fpIgnore = {}, taxi = {}, bind = {}, upgradeIgnore = {},
                         dungeonIgnore = {}, dungeonRuns = {} }
 local HEARTH_SNOOZE = 600 -- seconds a dismissed "wrong hearthstone" card stays away
 local WAIT_SNOOZE = 120   -- seconds a dismissed "wait for X" card stays away
@@ -18,13 +19,14 @@ local waitSnoozed, restDismissed = 0, false
 local MEET_SNOOZE = 300  -- seconds a dismissed "meet up" card stays away
 local SPLIT_SNOOZE = 600 -- seconds a dismissed "split group" card stays away
 local splitSnoozed = 0
+local lastUpgrade        -- the bag upgrade on the card
 local PART_STEP = 45     -- seconds per step left in a part (walking and talking), plus objectives
 -- "Later" in a group: normally Later quests come back in a group (Later = with friends),
 -- but pressing Later while grouped means "not now" for this session
 local notNow = {}
 local pendingRun  -- { zone, name, part }: the dungeon run the card asks about
 
-local SHOWN = 6          -- steps shown under "Next"
+local function shownRows() return (SF.UI and SF.UI.Rows and SF.UI.Rows()) or 6 end  -- steps under "Next"
 local REPLAN_YARDS = 40  -- re-plan the route after moving this far
 local STEP_OVERHEAD = 25 -- seconds per step for talking, looting, etc. (route ETA)
 local PLAN_SEND = 10     -- planner re-sends the group route at least this often (s)
@@ -69,6 +71,7 @@ end
 
 -- state -------------------------------------------------------------------
 local lastCurrentKey, announced, lastPlanPos, lastAhead = nil, false, nil, nil
+local lastOrder          -- the route's step keys from the last plan (keeps it steady)
 local zoneCache, detourCache = {}, {}
 local decided, decidedFor = {}, nil     -- Speed decisions, kept per level + solo/group
 local stepById, inGuide = {}, {}
@@ -185,6 +188,59 @@ local function detour(id)
   return yd and yd * 2 or nil
 end
 
+-- Dungeon focus (StigfinnarenChar.focus = a dungeon's name): its quests, from Attune's chains
+-- and TUG's own dungeon quests. They're never skipped as slow, the dungeon run is on, and
+-- their steps go first in the queue the route is planned from (see focusFirst).
+local focusCache
+local function focusQuests()
+  local f = StigfinnarenChar.focus
+  if not f then return nil end
+  if focusCache and focusCache.name == f then return focusCache.ids, focusCache.zones end
+  local IN = SF.Insights
+  local key = IN.Key(f)
+  local ids, zones = {}, {}
+  local _, byQuest = IN.Attune()
+  for id, name in pairs(byQuest or {}) do if IN.Key(name) == key then ids[id] = true end end
+  for _, g in ipairs(SF.guides or {}) do
+    for _, st in ipairs(g.steps or {}) do
+      for _, q in ipairs(st.quests or {}) do
+        if q.dungeon and IN.Key(G.AreaName(q.dungeon) or "") == key then ids[q.id] = true; zones[q.dungeon] = true end
+      end
+    end
+  end
+  focusCache = { name = f, ids = ids, zones = zones }
+  return ids, zones
+end
+SF.FocusQuests = focusQuests
+
+-- The focus dungeon's steps first, in their own order (the route sees them as first in TUG's
+-- order). A quest you can't take yet - its prerequisite isn't done and isn't part of the
+-- focus - stays where it was.
+function SF.FocusFirst(queue, ids, done)
+  if not ids then return queue end
+  -- quests held back: can't be taken yet (and then neither their objectives nor hand-in)
+  local held = {}
+  for _, s in ipairs(queue) do
+    for _, q in ipairs(s.todoQuests or {}) do
+      if ids[q.id] and q.kind == "QA" then
+        for _, pre in ipairs(q.after or {}) do if not ids[pre] and not done(pre) then held[q.id] = true end end
+      end
+    end
+  end
+  local front, rest = {}, {}
+  for _, s in ipairs(queue) do
+    local hit, blocked = false, false
+    for _, q in ipairs(s.todoQuests or {}) do
+      if ids[q.id] then hit = true end
+      if held[q.id] then blocked = true end
+    end
+    if hit and not blocked then front[#front + 1] = s else rest[#rest + 1] = s end
+  end
+  if #front == 0 then return queue end
+  for _, s in ipairs(rest) do front[#front + 1] = s end
+  return front
+end
+
 -- Sync, then let Speed drop slow quests / elite-while-solo, then sync again.
 local function syncWithSpeed()
   local p = G.Player()
@@ -192,10 +248,18 @@ local function syncWithSpeed()
   local key = p.level .. ":" .. (size > 1 and "group" or "solo")
   if decidedFor ~= key then decided, decidedFor = {}, key end
 
+  local fids, fzones = focusQuests()
+  local yes = StigfinnarenChar.dungeonRuns
+  if fzones and next(fzones) then
+    yes = {}
+    for k, v in pairs(StigfinnarenChar.dungeonRuns) do yes[k] = v end
+    for z in pairs(fzones) do yes[z] = true end
+  end
   local store = { later = StigfinnarenChar.later, sticky = StigfinnarenChar.sticky,
                   group = size > 1, notNow = notNow, avoid = SF.Speed.Avoid(decided),
-                  dungeonYes = StigfinnarenChar.dungeonRuns, guideFrom = StigfinnarenChar.guideFrom }
+                  dungeonYes = yes, guideFrom = StigfinnarenChar.guideFrom }
   for id in pairs(SF.Insights.Gear()) do decided[id] = false end
+  for id in pairs(fids or {}) do decided[id] = false end
   store.avoid = SF.Speed.Avoid(decided)
   local sync = SF.Sync.Run(SF.guides, G, store)
   local rate = xpRate()
@@ -230,6 +294,7 @@ local function syncWithSpeed()
       measured = function(id) return SF.Clock.Measured(StigfinnarenDB.questTimes, id) end,
     })
     for id in pairs(SF.Insights.Gear()) do decided[id] = false end
+    for id in pairs(fids or {}) do decided[id] = false end
     local avoid = SF.Speed.Avoid(decided)
     local after = 0
     for _ in pairs(avoid) do after = after + 1 end
@@ -374,6 +439,17 @@ local function suggestions(player, routed)
     }
   end
   local IN, db, ch = SF.Insights, StigfinnarenDB, StigfinnarenChar
+  -- gear in your bags that beats what you wear (GearQuest's score for your spec)
+  lastUpgrade = nil
+  if db.upgrades then
+    local u = IN.Upgrades(ch.upgradeIgnore, SF.Chores.BagItems())[1]
+    if u then
+      u.name = u.link
+      local worn = u.vs and GetItemInfo(u.vs)
+      local card = IN.UpgradeCard(u, IN.ClassPlanSpec(), worn)
+      if card then lastUpgrade = u; out[#out + 1] = card end
+    end
+  end
   -- TUG's next part is a dungeon run: ask before the route sends you in
   pendingRun = nil
   for _, sk in ipairs((SF.sync and SF.sync.skipped) or {}) do
@@ -445,8 +521,14 @@ local function suggestions(player, routed)
     extra.dungeon = IN.DungeonNow(player.level, player.groupSize or 1, ignore,
       function(id) return G.IsCompleted(id) end, function(id) return G.LogQuest(id) ~= nil end, prefer)
     chores.dungeon = extra.dungeon
+    -- solo: the same dungeon as a line in the addons panel (a card only with a group for it)
+    chores.dungeonInfo = (not extra.dungeon and db.addonPanel) and IN.DungeonNow(player.level, IN.DUNGEON_GROUP, ignore,
+      function(id) return G.IsCompleted(id) end, function(id) return G.LogQuest(id) ~= nil end, prefer) or nil
+  else
+    chores.dungeonInfo = nil
   end
-  if db.talents and not SF.Partners.By("talents") and ch.talentsDismissed ~= player.level then
+  -- unspent talent points: a line in the addons panel when it's on, otherwise a card
+  if db.talents and not db.addonPanel and not SF.Partners.By("talents") and ch.talentsDismissed ~= player.level then
     extra.talents = IN.Talents()
   end
   if db.rested and not restDismissed and IsResting and IsResting()
@@ -542,6 +624,7 @@ local function plan(sync)
       function(id) return G.LogQuest(id) ~= nil end)
   end
   if #queue == 0 then queue, extras = extras, {} end
+  queue = SF.FocusFirst(queue, focusQuests(), function(id) return G.IsCompleted(id) end)
 
   local planner = view and GP.Planner(me, G.LeaderName())
   local behind, gap, catchup, behindQuests
@@ -583,11 +666,12 @@ local function plan(sync)
   else
     local ok, r = pcall(SF.Router.Plan, {
       queue = queue, extras = extras, start = start,
-      point = locate, dist = G.Distance, prevFirst = lastCurrentKey,
+      point = locate, dist = G.Distance, prevFirst = lastCurrentKey, prevOrder = lastOrder,
       penalty = penalty,
     })
     if not ok or not r then r = { route = queue, info = {} } end
     route, info, switched = r.route, r.info or {}, r.switched
+    lastOrder = r.keys
     if view and planner == me then
       local first = {}
       for i = 1, math.min(12, #route) do first[i] = route[i] end
@@ -599,7 +683,7 @@ local function plan(sync)
 
   local current = route[1]
   local upcoming = {}
-  for i = 2, math.min(#route, SHOWN + 1) do upcoming[#upcoming + 1] = route[i] end
+  for i = 2, math.min(#route, shownRows() + 1) do upcoming[#upcoming + 1] = route[i] end
 
   -- XP per shown step, distances, time, grind spots, group notes
   local speed = G.Speed()
@@ -746,6 +830,67 @@ local function plan(sync)
   }
 end
 
+-- The "From your addons" panel: GearQuest hunts (is their quest on the route?), the dungeon
+-- for your level, talent points with AllClassPlan's plan.
+local function addonPanel(sync, routed)
+  local db = StigfinnarenDB
+  if not db.addonPanel then return nil end
+  local IN = SF.Insights
+  -- where each quest is: next few steps, further on the route, or skipped (and why)
+  local next, onRoute, skipped = {}, {}, {}
+  local function mark(t, s, v)
+    for _, q in ipairs(s and (s.todoQuests or s.quests) or {}) do if t[q.id] == nil then t[q.id] = v or true end end
+  end
+  mark(next, routed.current)
+  for _, s in ipairs(routed.upcoming or {}) do mark(next, s) end
+  for _, s in ipairs(sync.queue or {}) do mark(onRoute, s) end
+  for _, sk in ipairs(sync.skipped or {}) do
+    if sk.quest and skipped[sk.quest.id] == nil then skipped[sk.quest.id] = sk.reason or "skipped" end
+  end
+  local hunts = {}
+  for _, h in ipairs(IN.OpenHunts()) do
+    local where
+    if h.quest then
+      where = next[h.quest] and "next" or onRoute[h.quest] and "route"
+           or (G.IsCompleted(h.quest) and "quest already done")
+           or (skipped[h.quest] and ("skipped: " .. skipped[h.quest])) or nil
+    end
+    hunts[#hunts + 1] = { name = h.name, item = h.item, slot = h.slot, quest = h.quest, where = where }
+  end
+  local talents = db.talents and IN.Talents() or nil
+  -- the dungeon you focus on: how far you are with its quests (Attune's pick-ups)
+  local focus
+  if StigfinnarenChar.focus then
+    local key = IN.Key(StigfinnarenChar.focus)
+    focus = { name = StigfinnarenChar.focus }
+    for _, d in ipairs(IN.Attune()) do
+      if d.key == key then
+        focus.total = #d.quests
+        focus.status = IN.QuestStatus(d.quests, function(id) return G.IsCompleted(id) end,
+                                      function(id) return G.LogQuest(id) ~= nil end)
+      end
+    end
+    local ids = focusQuests() or {}
+    local n = 0
+    for _, s in ipairs(sync.queue or {}) do
+      for _, q in ipairs(s.todoQuests or {}) do if ids[q.id] then n = n + 1 break end end
+    end
+    focus.steps = n
+  end
+  return IN.Panel({ hunts = hunts, dungeon = chores.dungeonInfo, talents = talents, focus = focus })
+end
+
+-- a click on a line in the addons panel
+UI.onAddonLine = function(line)
+  if line.id == "dungeon" and chores.dungeonInfo then
+    SF.SetFocus(chores.dungeonInfo.name)
+  elseif line.id == "focus" then
+    SF.SetFocus(nil)
+  elseif line.tip and line.tip[#line.tip] then
+    SF.Print(line.tip[#line.tip])
+  end
+end
+
 -- Draw the window from the last sync + a fresh route.
 local function draw()
   local sync = SF.sync
@@ -795,6 +940,7 @@ local function draw()
     rate = rate, routeRate = (not rate) and routed.routeRate or nil, eta = eta,
     info = routed.info, projected = routed.projected, ahead = ahead,
     suggestions = suggestions(p, routed), members = routed.members,
+    addons = addonPanel(sync, routed),
   })
 
   -- quiet confirmation in the middle of the screen when a step gets done
@@ -867,6 +1013,16 @@ UI.onLater = function(step)
   end
   SF.Refresh()
 end
+-- focus the route on one dungeon's quests (nil = off)
+function SF.SetFocus(name)
+  StigfinnarenChar.focus = name
+  focusCache = nil
+  decided, decidedFor = {}, nil
+  SF.Print(name and ("Focus: " .. name .. ". Its quests go first and are never skipped. /sf focus off to stop.")
+                 or "No dungeon focus: the route follows TUG again.")
+  SF.Refresh()
+end
+
 -- pick the TUG part the route starts from (nil = automatic: TUG's order)
 function SF.PickGuide(name)
   StigfinnarenChar.guideFrom = name
@@ -875,6 +1031,7 @@ function SF.PickGuide(name)
   SF.Refresh()
 end
 UI.onPickGuide = SF.PickGuide
+UI.onResize = function() SF.Replan() end
 UI.onBringBack = function(id)
   StigfinnarenChar.later[id] = nil
   notNow[id] = nil
@@ -929,6 +1086,22 @@ UI.onAnswer = function(id, yes)
     if yes then SF.Chores.DeleteItems(chores.items or {})
     else for _, it in ipairs(chores.items or {}) do StigfinnarenChar.keepItems[it.id] = true end end
     SF.Chores.dirty = true
+    return SF.Replan()
+  end
+  if id == "upgrade" then
+    local u = lastUpgrade
+    if u and yes then
+      if InCombatLockdown and InCombatLockdown() then
+        SF.Print("Not in combat - equip it after the fight.")
+        return
+      end
+      EquipItemByName(u.link, u.inv)
+      SF.Print("Equipped " .. (u.link or "the upgrade") .. ".")
+    elseif u then
+      StigfinnarenChar.upgradeIgnore[u.id] = true
+      SF.Print("Not suggesting " .. (u.link or "it") .. " again. /sf upgrades turns these cards off.")
+    end
+    SF.Insights.upgradesDirty = true
     return SF.Replan()
   end
   if id == "splitwait" then
@@ -1286,7 +1459,12 @@ local TOGGLES = {
   abandon = "abandon", flightpaths = "flightpaths", hearth = "hearth", trainer = "trainer",
   supplies = "supplies", questitems = "questItems", tracker = "tracker",
   dungeons = "dungeons", talents = "talents", rested = "rested", wait = "groupWait", solo = "solo",
+  panel = "addonPanel", upgrades = "upgrades",
 }
+
+-- bags or gear changed: look for upgrades again
+SF.On("BAG_UPDATE_DELAYED", function() SF.Insights.upgradesDirty = true end)
+SF.On("PLAYER_EQUIPMENT_CHANGED", function() SF.Insights.upgradesDirty = true end)
 
 SLASH_STIGFINNAREN1 = "/sf"
 SLASH_STIGFINNAREN2 = "/stigfinnaren"
@@ -1301,7 +1479,24 @@ SlashCmdList.STIGFINNAREN = function(msg)
     local key = TOGGLES[msg]
     SF.SetOption(key, not SF.Options.Get(key))
     if key ~= "compact" then SF.Print(SF.Options.Label(key) .. ": " .. onOff(SF.Options.Get(key))) end
+  elseif msg == "focus" or msg:match("^focus ") then
+    local want = msg:match("^focus%s+(.+)$")
+    local IN = SF.Insights
+    if not want then
+      SF.Print(StigfinnarenChar.focus and ("Focus: " .. StigfinnarenChar.focus .. ". /sf focus off to stop.")
+                                     or "No dungeon focus. /sf focus <dungeon>, e.g. /sf focus deadmines")
+    elseif want == "off" or want == "none" then
+      SF.SetFocus(nil)
+    else
+      local key, hit = IN.Key(want), nil
+      for _, d in ipairs(IN.Attune()) do
+        if d.key == key or d.key:find(key, 1, true) then hit = hit or d.name end
+      end
+      if hit then SF.SetFocus(hit) else SF.Print("No dungeon called \"" .. want .. "\" (Attune's list).") end
+    end
   elseif msg == "reset" then
+    StigfinnarenDB.width, StigfinnarenDB.rows, StigfinnarenDB.scale = nil, nil, nil
+    UI.ApplySize()
     StigfinnarenDB.point, StigfinnarenDB.arrowPoint = nil, nil
     UI.frame:ClearAllPoints(); UI.frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -16, -220)
     UI.compact:ClearAllPoints(); UI.compact:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -16, -220)
@@ -1406,7 +1601,7 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Print("Debug: " .. onOff(SF.debug))
   else
     SF.Print("/sf - show/hide   |   /sf options - all settings   |   /sf compact - one line   |   /sf arrow   |   /sf map   |   /sf minimap")
-    SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf hold   |   /sf guidelime   |   /sf trails")
+    SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf hold   |   /sf focus <dungeon>   |   /sf guidelime   |   /sf trails")
     SF.Print("/sf auto   |   /sf fly   |   /sf vendor   |   /sf buttons   |   /sf sound   (each turns that part on/off)")
     SF.Print("/sf abandon | flightpaths | hearth | trainer | supplies | questitems | tracker (on/off)   |   /sf session")
     SF.Print("/sf dungeons | talents | rested | wait (on/off)   |   /sf addons - who does what (your other addons)")

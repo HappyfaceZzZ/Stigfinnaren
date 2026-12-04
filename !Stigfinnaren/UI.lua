@@ -6,7 +6,14 @@ local UI = {}
 SF.UI = UI
 local C = SF.color
 
-local W, PAD = 300, 10
+local W, PAD = 300, 10          -- W: the window's width (drag the corner to change it)
+UI.MIN_W, UI.MAX_W = 280, 600
+UI.MIN_ROWS, UI.MAX_ROWS = 3, 10  -- steps under "Next" (drag the corner down for more)
+UI.ROW_H = 21
+function UI.Rows()
+  local n = StigfinnarenDB and StigfinnarenDB.rows or 6
+  return math.max(UI.MIN_ROWS, math.min(UI.MAX_ROWS, n))
+end
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 local MEDIA = "Interface\\AddOns\\!Stigfinnaren\\media\\"
 UI.MEDIA = MEDIA
@@ -182,6 +189,45 @@ function UI.Create()
   title:RegisterForDrag("LeftButton")
   title:SetScript("OnDragStart", function() f:StartMoving() end)
   title:SetScript("OnDragStop", function() savePos(f) end)
+  -- Ctrl + mouse wheel on the title bar: the whole window bigger or smaller
+  title:EnableMouseWheel(true)
+  title:SetScript("OnMouseWheel", function(_, delta)
+    if not (IsControlKeyDown and IsControlKeyDown()) then return end
+    db.scale = math.max(0.7, math.min(1.5, (db.scale or 1) + 0.05 * delta))
+    UI.ApplySize()
+  end)
+
+  -- the corner: drag sideways for width, down for more steps under "Next"
+  local grip = CreateFrame("Button", nil, f)
+  UI.grip = grip
+  grip:SetSize(14, 14); grip:SetPoint("BOTTOMRIGHT", -1, 1)
+  grip:SetFrameLevel((f:GetFrameLevel() or 0) + 10)
+  grip.t = grip:CreateTexture(nil, "OVERLAY"); grip.t:SetAllPoints()
+  grip.t:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  grip:SetScript("OnEnter", function(self)
+    self.t:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Resize")
+    GameTooltip:AddLine("Drag sideways: wider or narrower. Down: more steps under Next.", 1, 1, 1, true)
+    GameTooltip:AddLine("Ctrl + mouse wheel on the title: the whole window bigger or smaller.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  grip:SetScript("OnLeave", function(self)
+    self.t:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"); GameTooltip:Hide()
+  end)
+  grip:SetScript("OnMouseDown", function()
+    -- keep the top-left corner where it is while the size changes
+    local l, t = f:GetLeft(), f:GetTop()
+    if l and t then f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", l, t) end
+    local sc = f:GetEffectiveScale() or 1
+    local x, y = GetCursorPosition()
+    UI.sizing = { x = x / sc, y = y / sc, w = W, rows = UI.Rows(), sc = sc }
+    grip:SetScript("OnUpdate", function() UI.ResizeTo(GetCursorPosition()) end)
+  end)
+  grip:SetScript("OnMouseUp", function()
+    grip:SetScript("OnUpdate", nil)
+    if UI.sizing then UI.sizing = nil; savePos(f) end
+  end)
 
   local name = text(title, 14, C.gold, "GameFontNormal")
   name:SetFont("Fonts\\MORPHEUS.TTF", 15, "")
@@ -343,7 +389,7 @@ function UI.Create()
   separator(nx)
   local sl = sectionLabel(nx, "Next"); sl:SetPoint("TOPLEFT", PAD, -7)
   UI.rows = {}
-  for i = 1, 6 do
+  for i = 1, UI.MAX_ROWS do
     local r = CreateFrame("Button", nil, nx)
     r:SetHeight(20)
     r:SetPoint("TOPLEFT", PAD - 4, -20 - (i - 1) * 21); r:SetPoint("TOPRIGHT", -PAD + 4, -20 - (i - 1) * 21)
@@ -387,6 +433,41 @@ function UI.Create()
     c.yes = laterButton(c, "Yes"); c.yes:SetPoint("RIGHT", c.no, "LEFT", -4, 0)
     c.yes:SetScript("OnClick", function() if UI.onAnswer and c.id then UI.onAnswer(c.id, true) end end)
     UI.suggCards[i] = c
+  end
+
+  -- from your other addons: one line each (GearQuest, Attune/OneForAll, AllClassPlan...)
+  local ad = CreateFrame("Frame", nil, f)
+  UI.secAddons = ad
+  separator(ad)
+  local head = CreateFrame("Button", nil, ad)
+  head:SetPoint("TOPLEFT", PAD, -4); head:SetPoint("TOPRIGHT", -PAD, -4); head:SetHeight(14)
+  UI.addonsLabel = sectionLabel(head, "From your addons"); UI.addonsLabel:SetPoint("LEFT")
+  UI.addonsCount = text(head, 9, C.muted); UI.addonsCount:SetPoint("RIGHT"); UI.addonsCount:SetJustifyH("RIGHT")
+  head:SetScript("OnClick", function()
+    StigfinnarenDB.addonsCollapsed = not StigfinnarenDB.addonsCollapsed
+    UI.Render()
+  end)
+  UI.addonsHead = head
+  UI.addonRows = {}
+  for i = 1, 6 do
+    local r = CreateFrame("Button", nil, ad)
+    r:SetHeight(17)
+    r:SetPoint("TOPLEFT", PAD - 4, -20 - (i - 1) * 17); r:SetPoint("TOPRIGHT", -PAD + 4, -20 - (i - 1) * 17)
+    local hl = solid(r, "HIGHLIGHT", { 1, 1, 1 }, 0.05); hl:SetAllPoints()
+    r.label = text(r, 10, C.gold); r.label:SetPoint("LEFT", 4, 0); r.label:SetWidth(58)
+    r.text = text(r, 11, C.text); r.text:SetPoint("LEFT", r.label, "RIGHT", 4, 0); r.text:SetPoint("RIGHT", -4, 0)
+    r:SetScript("OnEnter", function(self)
+      if not self.line then return end
+      GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+      GameTooltip:AddLine(self.line.label)
+      for _, l in ipairs(self.line.tip or {}) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+      GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(self)
+      if self.line and UI.onAddonLine then GameTooltip:Hide(); UI.onAddonLine(self.line) end
+    end)
+    UI.addonRows[i] = r
   end
 
   -- footer + drawer
@@ -442,8 +523,43 @@ function UI.Create()
     GameTooltip:Show()
   end)
   cp:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  UI.ApplySize()
 
   UI.SetCompact(db.compact)
+end
+
+-- the width and the number of "Next" rows from the saved settings
+function UI.ApplySize()
+  local db = StigfinnarenDB or {}
+  W = math.max(UI.MIN_W, math.min(UI.MAX_W, math.floor(db.width or 300)))
+  if not UI.frame then return end
+  UI.frame:SetWidth(W)
+  UI.compact:SetWidth(W)
+  if UI.guideMenu then UI.guideMenu:SetWidth(W) end
+  local sw = (W - 2 * PAD - 8) / 3
+  for i, st in ipairs(UI.stats) do
+    st:SetWidth(sw)
+    st:ClearAllPoints(); st:SetPoint("TOPLEFT", PAD + (i - 1) * (sw + 4), -34)
+  end
+  UI.card.title:SetWidth(W - 2 * PAD - 43)
+  for _, c in ipairs(UI.suggCards) do c.body:SetWidth(W - 2 * PAD - 80) end
+  local sc = db.scale or 1
+  UI.frame:SetScale(sc); UI.compact:SetScale(sc)
+end
+
+-- while dragging the corner: cursor position (screen pixels) -> width and rows
+function UI.ResizeTo(cx, cy)
+  local z = UI.sizing
+  if not z then return end
+  local db = StigfinnarenDB
+  cx, cy = cx / z.sc, cy / z.sc
+  local w = math.max(UI.MIN_W, math.min(UI.MAX_W, math.floor(z.w + (cx - z.x) + 0.5)))
+  local rows = math.max(UI.MIN_ROWS, math.min(UI.MAX_ROWS, z.rows + math.floor((z.y - cy) / UI.ROW_H + 0.5)))
+  local moreRows = rows ~= UI.Rows()
+  if w == W and not moreRows then return end
+  db.width, db.rows = w, rows
+  UI.ApplySize()
+  if moreRows and UI.onResize then UI.onResize() else UI.Render() end
 end
 
 function UI.SetCompact(on)
@@ -877,7 +993,7 @@ function UI.Render()
     end
   end
   UI.secNext:SetShown(shown > 0)
-  UI.secNext:SetHeight(20 + shown * 21 + 6)
+  UI.secNext:SetHeight(20 + shown * UI.ROW_H + 6)
 
   -- suggestions
   local sugg = x.suggestions or {}
@@ -904,6 +1020,28 @@ function UI.Render()
   local ns = math.min(#sugg, #UI.suggCards)
   UI.secSugg:SetShown(ns > 0)
   UI.secSugg:SetHeight(sy + 4)
+
+  -- from your addons
+  local lines = x.addons or {}
+  local collapsed = StigfinnarenDB.addonsCollapsed
+  local ay = 20
+  for i, row in ipairs(UI.addonRows) do
+    local l = (not collapsed) and lines[i]
+    row.line = l or nil
+    if l then
+      row.label:SetText(l.label or "")
+      row.text:SetText(l.text or "")
+      local c = l.color or C.text
+      row.text:SetTextColor(c[1], c[2], c[3])
+      row:Show()
+      ay = ay + 17
+    else
+      row:Hide()
+    end
+  end
+  UI.addonsCount:SetText(collapsed and (#lines .. " - click to show") or "")
+  UI.secAddons:SetShown(#lines > 0)
+  UI.secAddons:SetHeight(collapsed and 22 or (ay + 4))
 
   -- footer
   local counts = { skipped = #r.skipped, behind = #r.behind, later = #(UI.laterList or {}) }
@@ -958,7 +1096,7 @@ function UI.Render()
 
   -- stack sections
   local top = -25
-  for _, sec in ipairs({ UI.secLevel, UI.secGroup, UI.secNow, UI.secNext, UI.secSugg, UI.secFoot }) do
+  for _, sec in ipairs({ UI.secLevel, UI.secGroup, UI.secNow, UI.secNext, UI.secSugg, UI.secAddons, UI.secFoot }) do
     if sec:IsShown() then
       sec:ClearAllPoints()
       sec:SetPoint("TOPLEFT", UI.frame, "TOPLEFT", 1, top)

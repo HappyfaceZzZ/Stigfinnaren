@@ -24,8 +24,9 @@ the same way, but treats it as a **map of what is left** instead of a checklist:
 
 - **It follows you.** Quests you take, finish or hand in are checked off automatically,
   in any order. Walk off-route and it simply picks the nearest thing worth doing.
-- **It picks the order.** Among the steps that are open right now, the closest and most
-  rewarding one comes first, so you stop running back and forth.
+- **It picks the order.** It keeps to TUG's order and only leaves it where that saves a
+  real run, so you stop running back and forth. The Now step stays while you're at it or on
+  your way to it; it only changes when you clearly head somewhere else.
 - **It skips slow quests.** Every quest gets an XP-per-minute value for its whole chain,
   learned from *your* pace. Quests far below the route's normal rate are skipped, and it
   tells you why.
@@ -127,7 +128,12 @@ first, and whether Questie says you can take it.
 take `!`, hand in `?`, kill, use the hearthstone, fly.
 
 **Suggestions:** class quests and grind spots that are not in TUG but are worth knowing
-about. **Later** hides them until `/sf class`.
+about. **Later** hides them until `/sf class`. A better item in your bags shows up here too
+(see below).
+
+**Size:** drag the bottom-right corner to make the window wider and show more steps under
+Next (3 to 10). Ctrl + mouse wheel on the title makes it bigger or smaller. `/sf reset` puts
+it all back.
 
 </td>
 </tr>
@@ -228,7 +234,7 @@ Cards too, for things only Stigfinnaren can see. Each can be turned off.
 | 📚 | **Guide part** | Under the XP bar: the TUG part the step is from. Click it for every part and pick where the route starts (*Automatic* follows TUG's order again). Quests already in your log from earlier parts stay in the route. |
 | 🗝️ | **Dungeon runs** | Some TUG parts are dungeon runs (like *Ruins of Lordaeron & Deadmines*). Their quests stay out of the route until a card asks "Run Ruins of Lordaeron?": **Yes** puts them in, **No** keeps the route around it, solo or in a group. `/sf class` asks again. |
 | 🏰 | **Dungeon for your group** | 3+ in the group and a dungeon fits your level and side (from OneForAll or Attune; the one the next steps lead to comes first), with its quests: how many are in your log and where to pick up the rest (Attune). |
-| ⭐ | **Talent points** | You have unspent points; the card says where your talent plan is (OneForAll). |
+| ⭐ | **Talent points** | You have unspent points; the card says where your talent plan is (AllClassPlan or OneForAll). With *From your addons* on, it's a line there instead. |
 | 🛏️ | **A good place to stop** | After 45 minutes, when you are resting in an inn or a city: logging out here earns rested XP. |
 
 ## Works with your other addons
@@ -261,6 +267,34 @@ who does it now, and marks it red when two addons do the same thing. **Use Stigf
 asks first, then turns the job off in the other addons and on in Stigfinnaren. Where that
 can't be done from outside, it says where to turn it off. At login one chat line says who
 does what and warns about conflicts.
+
+**From your addons:** a small section under Suggestions (`/sf panel`) with one line per addon.
+Click its header to fold it away.
+
+<table>
+<tr>
+<td width="340" valign="top"><img src="docs/images/addons.png" alt="An upgrade in the bags and the From your addons section" width="332"></td>
+<td valign="top">
+
+- **Gear** (GearQuestForever): the items you hunt that are still missing, and where their
+  quest is: *next on your route*, *on your route*, *skipped* (and why), or *not in TUG*.
+  Hover for the whole list.
+- **Dungeon** (OneForAll, Attune): the dungeon that fits your level. Click it to **focus** on
+  it: that dungeon's quests (from Attune, and TUG's quests for it) move to the front of the
+  route, and the line shows how far you are (*2 of 5 done, 1 in log, 2 on your route*). Click
+  again, or `/sf focus off`, to stop. `/sf focus deadmines` does the same by name. A quest
+  whose earlier quest isn't done stays where it is.
+- **Talents** (AllClassPlan, OneForAll): points to spend, and your plan's spec.
+
+**Upgrade in your bags:** when an item in your bags is at least 3 % better than what you wear
+in that slot (GearQuestForever's score for your AllClassPlan spec, or OneForAll's stat weights),
+a card names it and how much better. **Yes** puts it on (never in combat), **No** never asks
+about that item again. Rings and trinkets are checked against your weaker one, and a two-hander
+against main hand + off hand together. `/sf upgrades` turns it off.
+
+</td>
+</tr>
+</table>
 
 **Pulled in from other addons:**
 
@@ -336,7 +370,10 @@ the minimap icon.
 | `/sf compact` | switch to/from one-line mode |
 | `/sf arrow` | arrow to the next target on/off |
 | `/sf map` | dots on the minimap and world map on/off |
-| `/sf reset` | move the window and arrow back |
+| `/sf reset` | move the window and arrow back, and its size |
+| `/sf focus <dungeon>` · `focus off` | put one dungeon's quests first (Attune) / stop |
+| `/sf panel` | the *From your addons* section on/off |
+| `/sf upgrades` | the "upgrade in your bags" card on/off |
 | `/sf guidelime` | keep Guidelime's own window / hide it |
 | `/sf pace` | your measured pace and how many quests are timed |
 | `/sf group` | who in the group has Stigfinnaren, and who leads the route |

@@ -167,6 +167,39 @@ def main():
         w, h = int(rect["r"] - rect["l"]) + 40, int(rect["t"] - rect["b"]) + 40
         photo(shot_html(cap, x, y, w, h, icon=False), os.path.join(OUT, name), w, h)
 
+    # your other addons: a gear hunt on the route, a better chest in the bags, talent points to spend
+    s.execute("""
+      SF.Setup.frame:Hide()
+      for _, n in ipairs({ 'GearQuestForever', 'OneForAll', 'AllClassPlan', 'Attune' }) do LOADED[n] = true end
+      OneForAll = OneForAll or {}; OneForAllDB = OneForAllDB or { qol = {} }
+      OneForAll.DUNGEONS = { { name = 'The Deadmines', level = '17-26', territory = 'Alliance' } }
+      AllClassPlanDB = { plan = 'prot' }
+      OLD = '|cffffffff|Hitem:7001::::|h[Rough Leather Vest]|h|r'
+      NEW = '|cff1eff00|Hitem:7002::::|h[Stitched Vest]|h|r'
+      local q = SF.result.upcoming[2] and SF.result.upcoming[2].quests[1]
+      GQ = { Data = { GetEntryById = function(self, id) return id == 5 and { itemName = 'Sturdy Belt', quest = q and q.id } or nil end,
+                      RewardQuestId = function(self, e) return e.quest end },
+             Compare = { ScoreItemLinkStats = function(self, l) return ({ [OLD] = 10, [NEW] = 13 })[l] or 0 end },
+             Equip = { CanPlayerEquipNow = function() return true end } }
+      GearQuestForeverCharDB = { hunts = { [5] = {} } }
+      ITEMINFO[OLD] = { name = 'Rough Leather Vest', equipLoc = 'INVTYPE_CHEST' }
+      ITEMINFO[NEW] = { name = 'Stitched Vest', equipLoc = 'INVTYPE_CHEST' }
+      EQUIPPED = { [5] = OLD }
+      BAGS[0][3] = { 2, NEW, 1 }
+      TALENTPOINTS = 1
+      SF.Insights.upgradesDirty = true
+      NOW = NOW + 60
+      SF.Game.ClearQuestieCache(); SF.Replan(); RunTimers()
+      SF.UI.frame:ClearAllPoints(); SF.UI.frame:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', 40, -20)
+    """)
+    cap = R.capture(s)
+    r = cap["win"]
+    x, y = max(0, int(r["l"]) - 16), max(0, int(R.SCREEN_H - r["t"]) - 16)
+    w, h = int(r["r"] - r["l"]) + 32, int(r["t"] - r["b"]) + 32
+    photo(shot_html(cap, x, y, w, h), os.path.join(OUT, "addons.png"), w, h)
+    if "Upgrade in your bags" not in cap["screen"] or "Gear" not in cap["screen"]:
+        print("note: the upgrade card or the addons panel did not show in addons.png")
+
     # group: the catch-up question, then the route after "Yes"
     asked, ras_after, kal_after, players = R.group(tug)
     for name, cap in (("group-question.png", asked), ("group-catchup.png", ras_after)):

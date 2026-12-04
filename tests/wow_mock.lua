@@ -34,7 +34,7 @@ end
 function Methods:GetFont() return "Fonts\\FRIZQT__.TTF", self._size or 12, "" end
 function Methods:SetText(t) self._text = t and tostring(t) or "" end
 function Methods:GetText() return self._text end
-function PlainText(t) return ((t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+function PlainText(t) return ((t or ""):gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 function Methods:GetStringWidth()
   local n = 0
   for _ in PlainText(self._text):gmatch("[^\128-\191]") do n = n + 1 end   -- UTF-8 characters
@@ -585,7 +585,16 @@ function Methods:SetChecked(v) self._checked = v and true or false end
 function Methods:GetChecked() return self._checked end
 function Methods:Click(button) local fn = self._scripts.OnClick; if fn then fn(self, button or "LeftButton") end end
 Minimap = CreateFrame("Frame", "Minimap", UIParent)
-function GetCursorPosition() return 0, 0 end
+CURSOR = { 0, 0 }
+function GetCursorPosition() return CURSOR[1], CURSOR[2] end
+function IsControlKeyDown() return CTRL or false end
+-- edges in UIParent coordinates (bottom-left origin), scale
+function Methods:GetLeft() local l = Rect(self); return l end
+function Methods:GetTop() local _, _, _, t = Rect(self); return t end
+function Methods:SetScale(s) self._scale = s end
+function Methods:GetScale() return self._scale or 1 end
+function Methods:GetEffectiveScale() return self._scale or 1 end
+function EquipItemByName(item, slot) DID[#DID + 1] = 'equip:' .. tostring(item) .. ':' .. tostring(slot) end
 SETTINGS = { categories = {}, opened = nil }
 Settings = {
   RegisterCanvasLayoutCategory = function(frame, name)

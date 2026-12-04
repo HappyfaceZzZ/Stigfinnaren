@@ -4,9 +4,12 @@
 --    stay where TUG put them, because they move you or need a vendor.
 --  * A quest is always taken before its objectives, and done before it is handed in.
 --  * Quests you already have from an older part are pulled in when they are close.
---  * The "now" step only changes if the new order saves a real amount of running,
---    so the window doesn't flicker while you move.
+--  * TUG's order counts: every pair of steps out of TUG's order costs R.TUG_YARDS, so
+--    the route only leaves TUG's order where that saves a real run.
+--  * The "now" step only changes if the new order saves a real amount of running, and
+--    never while you're at it, so the window doesn't flicker while you move.
 --  * In a group, `o.penalty(step)` (yards) makes steps fewer people need come later.
+-- `o.prevFirst` / `o.prevOrder` (the last plan's `keys`) keep the route steady between re-plans.
 -- Pure Lua: positions and distances come in through `o.point` and `o.dist`.
 local _, SF = ...
 SF = SF or {}
@@ -15,7 +18,9 @@ SF.Router = R
 
 R.WINDOW = 25      -- steps looked at in one go
 R.DETOUR = 250     -- yards: old quests this close to the route are added
-R.SWITCH = 100     -- yards saved before the current step is replaced
+R.SWITCH = 400     -- yards saved before the current step is replaced
+R.TUG_YARDS = 75   -- yards each pair of steps out of TUG's order costs
+R.AT = 100         -- yards: you're at the now step (doing it) - it stays
 R.NEAR = 60        -- yards: "same area as next"
 
 local MOVABLE = { accept = true, ["do"] = true, turnin = true, ["goto"] = true }
@@ -181,37 +186,64 @@ function R.Plan(o)
 
   -- 3. nearest next step that is allowed, small nudge towards TUG's own order
   local penalty = o.penalty or function() return 0 end
-  -- running, plus the group penalty weighted so early places cost the most
+  -- steps out of TUG's order (extras have no place in it)
+  local function inversions(order)
+    local n = 0
+    for k = 1, #order do
+      local a = info[order[k]]
+      if not a.extra then
+        for m = k + 1, #order do
+          local b = info[order[m]]
+          if not b.extra and b.order < a.order then n = n + 1 end
+        end
+      end
+    end
+    return n
+  end
+  -- running, the group penalty weighted so early places cost the most, and leaving TUG's order
   local function total(order)
     local sum, cur, n = 0, start, #order
     for k, s in ipairs(order) do
       sum = sum + cost(cur, info[s].point) + penalty(s) * (n - k + 1) / n
       cur = info[s].point
     end
-    return sum
+    return sum + inversions(order) * R.TUG_YARDS
   end
 
   local rules = pairsOf(seg)
   local function valid(order) return validWith(order, rules) end
 
-  local remaining, order, cur = {}, {}, start
-  for _, s in ipairs(seg) do remaining[#remaining + 1] = s end
-  while #remaining > 0 do
-    local best, bestC
-    for k, s in ipairs(remaining) do
-      local free = true
-      for _, t in ipairs(remaining) do
-        if t ~= s and needs(s, t) then free = false break end
+  -- nearest allowed step first, from `cur` (the first steps of `order` already placed)
+  local function greedy(order, cur)
+    local remaining, placed = {}, {}
+    for _, s in ipairs(order) do placed[s] = true end
+    for _, s in ipairs(seg) do if not placed[s] then remaining[#remaining + 1] = s end end
+    while #remaining > 0 do
+      local best, bestC
+      for k, s in ipairs(remaining) do
+        local free = true
+        for _, t in ipairs(remaining) do
+          if t ~= s and needs(s, t) then free = false break end
+        end
+        if free then
+          -- each step TUG has before this one, still left, is a step out of TUG's order
+          local skips = 0
+          if not info[s].extra then
+            for _, t in ipairs(remaining) do
+              if not info[t].extra and info[t].order < info[s].order then skips = skips + 1 end
+            end
+          end
+          local c = cost(cur, info[s].point) + skips * R.TUG_YARDS + penalty(s)
+          if not bestC or c < bestC then best, bestC = k, c end
+        end
       end
-      if free then
-        local c = cost(cur, info[s].point) + math.min(info[s].order, 100) * 0.5 + penalty(s)
-        if not bestC or c < bestC then best, bestC = k, c end
-      end
+      local s = table.remove(remaining, best or 1)
+      order[#order + 1] = s
+      cur = info[s].point
     end
-    local s = table.remove(remaining, best or 1)
-    order[#order + 1] = s
-    cur = info[s].point
+    return order
   end
+  local order = greedy({}, start)
 
   -- 4. improve: move single steps to another place, and reverse pieces of the route (2-opt),
   -- while that makes it shorter. Greedy "nearest first" alone gets stuck: a step that is
@@ -296,12 +328,41 @@ function R.Plan(o)
   if o.prevFirst and order[1] and order[1].key ~= o.prevFirst then
     local keepIdx
     for k, s in ipairs(order) do if s.key == o.prevFirst then keepIdx = k end end
+    -- you're at it (in its area, or by its NPC): it stays until it's done
+    local at = keepIdx and cost(start, info[order[keepIdx]].point) <= R.AT
     if keepIdx then
-      local keep = { order[keepIdx] }
+      local first = order[keepIdx]
+      local keep = { first }
       for k, s in ipairs(order) do if k ~= keepIdx then keep[#keep + 1] = s end end
       if valid(keep) then
+        -- the best route that starts with it, from the same kinds of start as the free one (one
+        -- start alone gets stuck and makes a switch look better than it is)
         local kept, keptTotal = improve(keep, 2)
-        if keptTotal <= bestTotal + R.SWITCH then
+        local seeds = { greedy({ first }, info[first].point) }
+        local tugKeep = { first }
+        for _, s in ipairs(seg) do if s ~= first then tugKeep[#tugKeep + 1] = s end end
+        seeds[#seeds + 1] = tugKeep
+        -- the route shown last time (it started with this step): what's still in it, in its
+        -- order, the rest after - so staying is never priced worse than what you were following
+        if o.prevOrder then
+          local byKey, used, prevSeed = {}, {}, {}
+          for _, s in ipairs(seg) do byKey[s.key] = s end
+          for _, k in ipairs(o.prevOrder) do
+            local s = byKey[k]
+            if s and not used[s] then used[s] = true; prevSeed[#prevSeed + 1] = s end
+          end
+          if prevSeed[1] == first then
+            for _, s in ipairs(seg) do if not used[s] then prevSeed[#prevSeed + 1] = s end end
+            seeds[#seeds + 1] = prevSeed
+          end
+        end
+        for _, sd in ipairs(seeds) do
+          if valid(sd) then
+            local o2, t2 = improve(sd, 2)
+            if t2 < keptTotal then kept, keptTotal = o2, t2 end
+          end
+        end
+        if at or keptTotal <= bestTotal + R.SWITCH then
           order, bestTotal = kept, keptTotal
         else
           switched = true
@@ -339,7 +400,9 @@ function R.Plan(o)
   local route = {}
   for _, s in ipairs(order) do route[#route + 1] = s end
   for _, s in ipairs(rest) do route[#route + 1] = s end
-  return { route = route, info = info, switched = switched, yards = bestTotal }
+  local keys = {}
+  for k = 1, math.min(#order, R.WINDOW) do keys[k] = order[k].key end
+  return { route = route, info = info, switched = switched, yards = bestTotal, keys = keys }
 end
 
 -- What handing in `step` opens further along the route: quests taken later whose prerequisite

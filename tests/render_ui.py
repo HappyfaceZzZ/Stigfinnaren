@@ -62,7 +62,7 @@ def rgba(c, alpha=1.0):
 def wow_text(s):
     """|cAARRGGBB...|r color codes -> spans."""
     out, pos = [], 0
-    s = s or ""
+    s = re.sub(r"\|H[^|]*\|h(.*?)\|h", r"\1", s or "")   # item links show their [name]
     for m in re.finditer(r"\|c([0-9a-fA-F]{2})([0-9a-fA-F]{6})(.*?)(\|r|$)", s):
         out.append(html.escape(s[pos:m.start()]))
         out.append('<span style="color:#%s">%s</span>' % (m.group(2), html.escape(m.group(3))))

@@ -123,8 +123,8 @@ function S(key, kind, qs, x, y)
   if x then s.pt = P(x, y) end
   return s
 end
-function Plan(queue, extras, start, prev)
-  return SF.Router.Plan({ queue = queue, extras = extras, start = start, prevFirst = prev,
+function Plan(queue, extras, start, prev, prevOrder)
+  return SF.Router.Plan({ queue = queue, extras = extras, start = start, prevFirst = prev, prevOrder = prevOrder,
                           point = function(s) return s.pt end, dist = Dist })
 end
 function Keys(route)
@@ -1151,7 +1151,7 @@ def options_test(tug):
       SlashCmdList.STIGFINNAREN('minimap')
     """)
     check(g.CAT is not None and g.CAT.name == "Stigfinnaren", "options page is registered under AddOns")
-    check(g.NCHECK == 24, "options page has a switch for every setting (%d)" % g.NCHECK)
+    check(g.NCHECK == 26, "options page has a switch for every setting (%d)" % g.NCHECK)
     check(g.AUTO_OFF is False and g.ARROW_OFF is False, "unticking a switch turns that part off")
     check(g.AUTO_BOX is True, "a /sf command updates the switch on the page")
     check(g.SETTINGS.opened == "Stigfinnaren", "/sf options opens the page")
@@ -1717,7 +1717,7 @@ def insights_test(tug):
       SF.Refresh(); RunTimers()
       local function chipText()
         local t = {}
-        for _, r in ipairs(REGIONS) do if r._text and r._text:find('gear:') and r._shown ~= false then t[#t + 1] = PlainText(r._text) end end
+        for _, r in ipairs(REGIONS) do if r._text and r._text:find('gear:') and r:IsVisible() then t[#t + 1] = PlainText(r._text) end end
         return table.concat(t, ' | ')
       end
       CHIP = chipText()
@@ -1727,6 +1727,14 @@ def insights_test(tug):
         return table.concat(t, ' | ')
       end
       SOLO = cards()
+      local function panel()
+        local t = {}
+        for _, r in ipairs(SF.UI.addonRows) do
+          if r._shown and SF.UI.secAddons._shown then t[#t + 1] = PlainText(r.label._text) .. ': ' .. PlainText(r.text._text) end
+        end
+        return table.concat(t, ' | ')
+      end
+      PANEL_SOLO = panel()
       -- a group of three, one dead
       PARTY = { 'Kalle', 'Olle' }; DEADUNITS['Kalle'] = true
       FireEvent('GROUP_ROSTER_UPDATE'); RunTimers(); SF.Replan(); RunTimers()
@@ -1740,6 +1748,20 @@ def insights_test(tug):
       -- talents and rest
       TALENTPOINTS = 3; SF.Replan(); RunTimers()
       TALENTS = cards()
+      PANEL_TALENTS = panel()
+      -- without the panel: a card, as before
+      SlashCmdList.STIGFINNAREN('panel'); RunTimers()
+      TALENTS_CARD = cards()
+      PANEL_OFF = SF.UI.secAddons._shown
+      SlashCmdList.STIGFINNAREN('panel'); RunTimers()
+      -- collapsed: only the header, with how many lines there are
+      StigfinnarenDB.addonsCollapsed = true; SF.UI.Render()
+      COLLAPSED = PlainText(SF.UI.addonsCount._text or '') .. '|' .. tostring(SF.UI.addonRows[1]._shown)
+      StigfinnarenDB.addonsCollapsed = false; SF.UI.Render()
+      -- a finished hunt is no longer a hunt
+      GearQuestForeverCharDB.hunts[5] = { status = 'completed', obtained = true }
+      NOW = NOW + 60; SF.Refresh(); RunTimers()
+      CHIP_DONE = chipText(); PANEL_DONE = panel()
       SF.UI.onDismiss('talents')
       RESTING = true; NOW = NOW + 3600; SF.Replan(); RunTimers()
       REST = cards()
@@ -1752,8 +1774,192 @@ def insights_test(tug):
     check("Wait for Kalle" in g.GROUP and "Dungeon for your group: Deadmines" in g.GROUP, "group of 3 with someone dead: wait + dungeon")
     check("Wait for" not in g.AFTER_WAIT and "Dungeon" not in g.AFTER_DUNGEON, "Later hides them")
     print("        talents: %s | rest: %s" % (g.TALENTS, g.REST))
-    check("3 unspent talent points" in g.TALENTS, "unspent talent points get a card")
+    print("        panel solo: %s" % g.PANEL_SOLO)
+    check("Gear: Sturdy Belt - next on your route" in g.PANEL_SOLO and "Dungeon: Deadmines, levels 18-23" in g.PANEL_SOLO,
+          "the addons panel: the hunt (its quest is next) and the dungeon for your level, solo")
+    print("        panel talents: %s" % g.PANEL_TALENTS)
+    check("Talents: 3 points to spend" in g.PANEL_TALENTS and "talent" not in g.TALENTS,
+          "unspent talent points are a line in the panel, not a card")
+    check("3 unspent talent points" in g.TALENTS_CARD and not g.PANEL_OFF, "/sf panel off: no panel, talent points get a card again")
+    check(g.COLLAPSED.startswith("%d - click to show" % len(g.PANEL_TALENTS.split(" | "))) and g.COLLAPSED.endswith("false"),
+          "the panel folds to its header (%s)" % g.COLLAPSED)
+    print("        after the hunt is done: chip [%s] panel [%s]" % (g.CHIP_DONE, g.PANEL_DONE))
+    check("gear:" not in g.CHIP_DONE and "Gear:" not in g.PANEL_DONE, "a completed hunt gives no chip and no line")
     check("A good place to stop" in g.REST and "talent" not in g.REST, "resting after 45 min: a good place to stop")
+
+
+def addons_more_test(tug):
+    print("\n24b) Upgrades in your bags, dungeon focus, resizing the window")
+    lua = new_lua()
+    load_addon_file(lua, "Insights.lua")
+    lua.execute("""
+      local I = SF.Insights
+      -- scores by link (GearQuest); 0 = not loaded yet
+      local SC = { chest10 = 10, chest12 = 12, chest102 = 10.2, chestNew = 7, ring10 = 10, ring5 = 5, ring8 = 8,
+                   mh10 = 10, oh6 = 6, two15 = 15, two18 = 18, unknown = 0, legsA = 9, legsB = 11 }
+      local function run(items, worn, extra)
+        local o = { worn = function(s) return worn[s] end, score = function(l) return SC[l] end,
+                    canEquip = function(id) return id ~= 99 end, ignore = { [98] = true } }
+        for k, v in pairs(extra or {}) do o[k] = v end
+        return I.BagUpgrades(items, o)
+      end
+      local function it(id, link, loc) return { bag = 0, slot = id, id = id, link = link, equipLoc = loc } end
+      R = {}
+      local u = run({ it(1, 'chest12', 'INVTYPE_CHEST') }, { [5] = 'chest10' })
+      R.better = #u == 1 and math.floor(u[1].pct + 0.5) == 20 and u[1].inv == 5 and u[1].source == 'GearQuest'
+      R.small = #run({ it(1, 'chest102', 'INVTYPE_CHEST') }, { [5] = 'chest10' }) == 0
+      u = run({ it(1, 'chestNew', 'INVTYPE_ROBE') }, {})
+      R.empty = #u == 1 and u[1].new
+      R.notLoaded = #run({ it(1, 'chest12', 'INVTYPE_CHEST') }, { [5] = 'unknown' }) == 0
+      R.cantWear = #run({ it(99, 'chest12', 'INVTYPE_CHEST') }, { [5] = 'chest10' }) == 0
+      R.ignored = #run({ it(98, 'chest12', 'INVTYPE_CHEST') }, { [5] = 'chest10' }) == 0
+      u = run({ it(1, 'ring8', 'INVTYPE_FINGER') }, { [11] = 'ring10', [12] = 'ring5' })
+      R.ring = #u == 1 and u[1].inv == 12 and math.floor(u[1].pct + 0.5) == 60
+      R.twoNo = #run({ it(1, 'two15', 'INVTYPE_2HWEAPON') }, { [16] = 'mh10', [17] = 'oh6' }) == 0
+      u = run({ it(1, 'two18', 'INVTYPE_2HWEAPON') }, { [16] = 'mh10', [17] = 'oh6' })
+      R.twoYes = #u == 1 and math.floor(u[1].pct + 0.5) == 13
+      R.notGear = #run({ it(1, 'chest12', 'INVTYPE_BAG') }, {}) == 0
+      -- best per slot, biggest first
+      u = run({ it(1, 'chest12', 'INVTYPE_CHEST'), it(2, 'legsB', 'INVTYPE_LEGS'), it(3, 'chest102', 'INVTYPE_CHEST') },
+              { [5] = 'chest10', [7] = 'legsA' })
+      R.order = #u == 2 and u[1].slotName == 'Legs' and u[2].slotName == 'Chest' and u[2].link == 'chest12'
+      -- no GearQuest score: OneForAll's gear value decides
+      u = run({ it(1, 'ofa', 'INVTYPE_HEAD') }, { [1] = 'oldhat' },
+              { score = function() return nil end, change = function() return { kind = 'up', pct = 1.2 } end })
+      R.ofa = #u == 1 and u[1].source == 'OneForAll' and u[1].whole
+      local card = I.UpgradeCard({ link = 'chest12', name = '[Mail Vest]', slotName = 'Chest', pct = 20, source = 'GearQuest' }, 'Protection', 'Rusty Vest')
+      CARD = card.title .. ' / ' .. card.text
+    """)
+    g = lua.globals()
+    bad = [k for k, v in g.R.items() if not v]
+    check(not bad and len(list(g.R.items())) == 12, "bag upgrades: better, too small, empty slot, not loaded, can't wear, said No, rings, two-handers, not gear, per slot, OneForAll (failed: %s)" % (bad or "none"))
+    print("        " + g.CARD)
+    check(g.CARD.startswith("Upgrade in your bags: [Mail Vest] / +20% over your Rusty Vest by GearQuest (Protection)."), "the upgrade card reads well")
+
+    # in the game: GearQuest scores, the card, Yes equips, No hides it for good
+    lua = make_player(tug, """
+      LOADED['GearQuestForever'] = true; LOADED['AllClassPlan'] = true
+      AllClassPlanDB = { plan = 'prot' }
+      GearQuestForeverCharDB = { hunts = {} }
+      GQ = { Data = { GetEntryById = function() return nil end, RewardQuestId = function() return nil end },
+             Compare = { ScoreItemLinkStats = function(self, link) return ({ ['item:7001'] = 10, ['item:7002'] = 14 })[link] or 0 end },
+             Equip = { CanPlayerEquipNow = function() return true end } }
+      ITEMINFO['item:7001'] = { name = 'Old Vest', equipLoc = 'INVTYPE_CHEST' }
+      ITEMINFO['item:7002'] = { name = 'Better Vest', equipLoc = 'INVTYPE_CHEST' }
+      EQUIPPED = { [5] = 'item:7001' }
+      BAGS[0][3] = { 2, 'item:7002', 1 }
+    """)
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      local function card()
+        for _, c in ipairs(SF.UI.suggCards) do if c._shown and c.id == 'upgrade' then return PlainText(c.title._text) .. ' / ' .. PlainText(c.body._text) end end
+        return ''
+      end
+      UP = card()
+      DID = {}
+      SF.UI.onAnswer('upgrade', true); RunTimers()
+      EQUIP = table.concat(DID, ',')
+      -- No: never again for that item
+      SF.UI.onAnswer('upgrade', false); RunTimers()
+      FireEvent('BAG_UPDATE_DELAYED'); SF.Replan(); RunTimers()
+      AFTER_NO = card()
+    """)
+    g = lua.globals()
+    print("        " + g.UP)
+    check(g.UP.startswith("Upgrade in your bags: item:7002 / +40% over your Old Vest by GearQuest (Protection)"),
+          "a better chest in the bags gets a card (GearQuest's score, AllClassPlan's plan)")
+    check(g.EQUIP == "equip:item:7002:5", "Yes equips it in the right slot (%s)" % g.EQUIP)
+    check(g.AFTER_NO == "", "No: that item is not suggested again")
+
+    # dungeon focus: a quest far down the queue becomes Attune's dungeon quest
+    lua = make_player(tug, """
+      LOADED['Attune'] = true
+      AttuneLang = { DUNGEONS = 'Dungeons' }
+      Attune_Data = { attunes = { { ID = 1, NAME = 'Deadmines', GROUP = 'Dungeons', FACTION = 'Alliance', LEVELS = '17-26' } },
+                      steps = {} }
+    """)
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      local function shown()
+        local t = { SF.result.current }
+        for _, s in ipairs(SF.result.upcoming) do t[#t + 1] = s end
+        return t
+      end
+      local seen = {}
+      for _, s in ipairs(shown()) do for _, q in ipairs(s.todoQuests or {}) do seen[q.id] = true end end
+      -- the last quest taken in the queue that isn't shown and has no prerequisite
+      for _, s in ipairs(SF.sync.queue) do
+        if s.kind == 'accept' then
+          for _, q in ipairs(s.todoQuests or {}) do
+            if not seen[q.id] and not (q.after and #q.after > 0) then FQ = q.id end
+          end
+        end
+      end
+      table.insert(Attune_Data.steps, { ID_ATTUNE = 1, ID_WOWHEAD = FQ, TYPE = 'Pick Up', LOCATION = 'Westfall' })
+      SF.Insights.ResetAttune()
+      SlashCmdList.STIGFINNAREN('focus dead'); RunTimers()
+      FOCUS = StigfinnarenChar.focus
+      FIRST = nil
+      for _, s in ipairs(shown()) do for _, q in ipairs(s.todoQuests or {}) do if q.id == FQ then FIRST = true end end end
+      local t = {}
+      for _, r in ipairs(SF.UI.addonRows) do if r._shown then t[#t + 1] = PlainText(r.label._text) .. ': ' .. PlainText(r.text._text) end end
+      PANEL = table.concat(t, ' | ')
+      SlashCmdList.STIGFINNAREN('focus off'); RunTimers()
+      OFF = StigfinnarenChar.focus == nil
+    """)
+    g = lua.globals()
+    check(g.FOCUS == "Deadmines" and g.FIRST, "/sf focus dead: Deadmines, and its quest (far down the queue) is now in the first steps")
+    print("        panel: " + g.PANEL)
+    check("Focus: Deadmines - 0 of 1 done, 1 on your route" in g.PANEL, "the panel shows the focus and how far you are")
+    check(g.OFF, "/sf focus off stops it")
+    # the focus never pulls a quest whose prerequisite isn't done (and isn't part of the focus)
+    lua.execute("""
+      local function S(key, kind, q, after) return { key = key, kind = kind, todoQuests = { { id = q, kind = kind == 'accept' and 'QA' or 'QT', after = after } } } end
+      local Q = { S('a', 'accept', 1), S('b', 'accept', 2, { 50 }), S('c', 'turnin', 2), S('d', 'accept', 3, { 60 }), S('e', 'turnin', 1) }
+      local out = SF.FocusFirst(Q, { [2] = true, [3] = true, [60] = true }, function(id) return false end)
+      local t = {}
+      for _, s in ipairs(out) do t[#t + 1] = s.key end
+      FF = table.concat(t, ',')
+    """)
+    check(g.FF == "d,a,b,c,e", "focus first: a quest whose prerequisite is in the focus goes first, one waiting on another quest stays (%s)" % g.FF)
+
+    # resizing: drag the corner right and down
+    lua.execute("""
+      local f = SF.UI.frame
+      W0 = f:GetWidth()
+      ROWS0 = SF.UI.Rows()
+      CURSOR = { 1000, 400 }
+      f.__grip = SF.UI.grip
+      SF.UI.grip:GetScript('OnMouseDown')(SF.UI.grip)
+      CURSOR = { 1100, 400 - 3 * SF.UI.ROW_H }
+      SF.UI.grip:GetScript('OnUpdate')(SF.UI.grip)
+      SF.UI.grip:GetScript('OnMouseUp')(SF.UI.grip)
+      RunTimers()
+      W1, ROWS1, SAVED = f:GetWidth(), SF.UI.Rows(), StigfinnarenDB.point and StigfinnarenDB.point[1]
+      NUP = #SF.result.upcoming
+      local n = 0
+      for _, r in ipairs(SF.UI.rows) do if r._shown then n = n + 1 end end
+      ROWSHOWN = n
+      -- too far: stops at the limits
+      SF.UI.grip:GetScript('OnMouseDown')(SF.UI.grip)
+      CURSOR = { 5000, -5000 }
+      SF.UI.grip:GetScript('OnUpdate')(SF.UI.grip)
+      SF.UI.grip:GetScript('OnMouseUp')(SF.UI.grip)
+      W2, ROWS2 = f:GetWidth(), SF.UI.Rows()
+      CTRL = true
+      local title = SF.UI.frame
+      SlashCmdList.STIGFINNAREN('reset'); RunTimers()
+      W3, ROWS3 = f:GetWidth(), SF.UI.Rows()
+      ERRS = 0
+      for _, m in pairs(PRINTED) do if m:find('Error in') then ERRS = ERRS + 1 end end
+    """)
+    print("        width %d -> %d (max %d, reset %d), Next rows %d -> %d (max %d, reset %d), %d shown"
+          % (g.W0, g.W1, g.W2, g.W3, g.ROWS0, g.ROWS1, g.ROWS2, g.ROWS3, g.ROWSHOWN))
+    check(g.W1 == g.W0 + 100 and g.ROWS1 == g.ROWS0 + 3 and g.ROWSHOWN == g.ROWS1 and g.NUP == g.ROWS1,
+          "dragging the corner: 100 px wider, 3 more steps under Next (and the route shows them)")
+    check(g.SAVED == "TOPLEFT", "the top-left corner stays put and the place is saved")
+    check(g.W2 == 600 and g.ROWS2 == 10 and g.W3 == 300 and g.ROWS3 == 6, "limits (600 px, 10 rows) and /sf reset puts the size back")
+    check(g.ERRS == 0, "no errors")
 
 
 def setup_test(tug):
@@ -2894,6 +3100,77 @@ def main():
           "150 random routes: never longer than TUG's order, close to the best order there is (avg %.1f%%, worst %.1f%%, longer than TUG: %d)"
           % ((avg - 1) * 100, (worst - 1) * 100, lua.globals().WORSE_THAN_TUG))
     check(lua.globals().BIG_MS < 60, "a full window plans fast (%.0f ms)" % lua.globals().BIG_MS)
+    # the now step holds still: walk towards it in 40 yd steps (a re-plan each time, like in
+    # game), with every "do" area's point jumping up to 80 yd per re-plan (nearest spawn moves);
+    # and TUG's order counts: compare with the order that only counts yards
+    lua.execute("""
+      math.randomseed(11)
+      local R = SF.Router
+      local function inv(route)
+        local n = 0
+        for k = 1, #route do for m = k + 1, #route do
+          if route[m].tug < route[k].tug then n = n + 1 end
+        end end
+        return n
+      end
+      JUMPS, WALKS, AT_JUMPS, INV_TUG, INV_YARDS, YARDS_TUG, YARDS_ONLY = 0, 0, 0, 0, 0, 0, 0
+      for run = 1, 150 do
+        local function r() return math.random(0, 1500) end
+        local st = {}
+        for q = 1, 4 do
+          st[#st + 1] = S('A' .. q, 'accept', {{'QA', q}}, r(), r())
+          st[#st + 1] = S('D' .. q, 'do', {{'QC', q}}, r(), r()); st[#st].pt.radius = 80
+          st[#st + 1] = S('T' .. q, 'turnin', {{'QT', q}}, r(), r())
+        end
+        for k, x in ipairs(st) do x.tug = k; x.home = { wx = x.pt.wx, wy = x.pt.wy } end
+        local function jiggle()
+          for _, x in ipairs(st) do
+            if x.kind == 'do' then
+              x.pt = P(x.home.wx + math.random(-80, 80), x.home.wy + math.random(-80, 80)); x.pt.radius = 80
+            end
+          end
+        end
+        local me = P(r(), r())
+        local plan = Plan(st, {}, me)
+        -- TUG's order vs only yards, on the same places
+        local keep = R.TUG_YARDS
+        R.TUG_YARDS = 0
+        local only = Plan(st, {}, me)
+        R.TUG_YARDS = keep
+        INV_TUG, INV_YARDS = INV_TUG + inv(plan.route), INV_YARDS + inv(only.route)
+        YARDS_TUG, YARDS_ONLY = YARDS_TUG + Yards(plan.route, me), YARDS_ONLY + Yards(only.route, me)
+        -- walk to the now step
+        local now = plan.route[1]
+        local target = now.pt
+        for _ = 1, 60 do
+          local dx, dy = target.wx - me.wx, target.wy - me.wy
+          local d = math.sqrt(dx * dx + dy * dy)
+          if d <= (target.radius or 0) + 5 then break end
+          local stepLen = math.min(40, d)
+          me = P(me.wx + dx / d * stepLen, me.wy + dy / d * stepLen)
+          jiggle()
+          local p2 = Plan(st, {}, me, now.key, plan.keys)
+          plan = p2
+          WALKS = WALKS + 1
+          if p2.route[1] ~= now then JUMPS = JUMPS + 1 break end
+        end
+        -- at it: a much better start appears right next to you, the now step still stays
+        local lure = S('L', 'accept', {{'QA', 99}}, me.wx + 30, me.wy)
+        lure.tug = 0
+        local all = { lure }
+        for _, x in ipairs(st) do all[#all + 1] = x end
+        local p3 = Plan(all, {}, P(now.pt.wx, now.pt.wy), now.key)
+        if p3.route[1] ~= now then AT_JUMPS = AT_JUMPS + 1 end
+      end
+    """)
+    g = lua.globals()
+    print("        walking to the now step: %d re-plans, %d jumps; out of TUG's order: %.1f pairs per route (only yards: %.1f), %+.1f%% yards"
+          % (g.WALKS, g.JUMPS, g.INV_TUG / 150, g.INV_YARDS / 150, (g.YARDS_TUG / g.YARDS_ONLY - 1) * 100))
+    check(g.JUMPS == 0, "walking towards the now step, it never changes (%d re-plans, area points moving)" % g.WALKS)
+    check(g.AT_JUMPS == 0, "at the now step, it stays even when something closer turns up (%d of 150 jumped)" % g.AT_JUMPS)
+    check(g.INV_TUG < g.INV_YARDS * 0.6 and g.YARDS_TUG <= g.YARDS_ONLY * 1.1,
+          "the route keeps closer to TUG's order (%.1f vs %.1f pairs out of order) for at most 10%% more running (%+.1f%%)"
+          % (g.INV_TUG / 150, g.INV_YARDS / 150, (g.YARDS_TUG / g.YARDS_ONLY - 1) * 100))
     check(lua.eval("Keys(Plan({A, B}, {}, nil).route)") == "A,B", "without a position (e.g. in an instance) TUG's order applies")
 
     print("\n10) The route on real guide steps")
@@ -3017,6 +3294,7 @@ def main():
     chores_game_test(files)
     partners_test(files)
     insights_test(files)
+    addons_more_test(files)
     setup_test(files)
     guidelime_questie_test(files)
     reward_weights_test(files)
