@@ -26,7 +26,9 @@ the same way, but treats it as a **map of what is left** instead of a checklist:
   in any order. Walk off-route and it simply picks the nearest thing worth doing.
 - **It picks the order.** It keeps to TUG's order and only leaves it where that saves a
   real run, so you stop running back and forth. The Now step stays while you're at it or on
-  your way to it; it only changes when you clearly head somewhere else.
+  your way to it; it only changes when you clearly head somewhere else. A quest that is
+  ready to hand in and whose NPC is near you or the route is handed in on the way, even when
+  TUG has it later (a quest never gives more XP for waiting; what it opens still waits for TUG).
 - **It skips slow quests.** Every quest gets an XP-per-minute value for its whole chain,
   learned from *your* pace. Quests far below the route's normal rate are skipped, and it
   tells you why.
@@ -55,7 +57,8 @@ the same way, but treats it as a **map of what is left** instead of a checklist:
 5. **Use the buttons.** When a step needs a quest item, it appears under the arrow; the
    button next to it targets the mob you need. Both can be put on keys
    (Esc > Key Bindings > AddOns > Stigfinnaren).
-6. **Skip what you don't want.** Press **Later** on any step or suggestion to push it back.
+6. **Skip what you don't want.** Press **Later** on any step or suggestion: it asks first and
+   says what happens (see *Later* below).
    Right-click the minimap icon for the options.
 7. **Bring friends.** If everyone in the party has Stigfinnaren, you share one route
    automatically. Nothing to set up.
@@ -109,8 +112,24 @@ Plus can gather them), and the other addons' own windows when you open them.
 the bar is the XP waiting in quests you can already hand in.
 
 **Now:** the one thing to do next, with the XP it gives, how far away it is, and why it
-was picked. Press **Later** to push it back. Click the card to open the map at the step
+was picked. Click the card to open the map at the step
 with the quest selected (not in combat or controller mode).
+
+**Later** never moves a quest without saying where it goes. It opens a small question under Now
+(on a Next row: hover it, then Later):
+- **Skip for now**: the quest leaves the route and comes back by itself at a good time: when the
+  route passes near it again (at least a few steps on), or else at the end of the TUG part it's
+  in. The question names that step, e.g. *Back when the route passes it again, after Turn in:
+  Encroaching Gnolls (~17 steps).*
+- The second choice depends on the quest: **Save for a group** (solo: out of your route until you
+  group up), **Not today** (in a group: out for this session), **Remove it** (a quest you added)
+  or **Out of the focus** (on the focus tab).
+- **Cancel** leaves everything as it was.
+
+Every quest you put off is listed under **Later** at the bottom, with *back in 3 steps*, *for a
+group* or *not today*; **Do now** brings it back at once.
+
+<p><img src="docs/images/later.png" width="45%" alt="Later asks: skip for now or save for a group"></p>
 
 Steps without a quest check themselves off where they can: **Fly to** when you land or are
 already in that zone (the arrow shows the way to the nearest flight master meanwhile).
@@ -129,7 +148,34 @@ take `!`, hand in `?`, kill, use the hearthstone, fly.
 
 **Suggestions:** class quests and grind spots that are not in TUG but are worth knowing
 about. **Later** hides them until `/sf class`. A better item in your bags shows up here too
-(see below).
+(see below). The most important cards come first (the group, then what costs you time now),
+three at a time; **+2 more** shows the rest. Cards with a place say how far it is
+("705 yd, ~2 min"), and **Go** points the arrow there until you arrive or press it again.
+**Add to route** on a class quest puts its take, do and hand-in steps into your route, wherever
+they fit best ("you added it"); **Later** on one of those steps takes it out again.
+
+**Find a quest:** the magnifier next to the title opens a search box over the window. Type part of any
+quest's name (or its id): also quests TUG doesn't have, like Attune's dungeon quests or class
+quests. Each result says whether it's done, in your log, on your route or added, and
+*inside Deadmines* when it's done in a dungeon. Click one to add it to your route, together
+with the quests you need before it, in the right order (the box closes), or press **Focus** on it (below). A step done inside a dungeon has no
+arrow; it waits at the end of your route (and comes first while you're inside), with an
+"inside …" chip. **Later** on one of its steps takes the quest out again.
+
+**Focus on a dungeon:** click the dungeon line under *Good to know* (or `/sf focus deadmines`).
+Two tabs show up over Now: **TUG** and **The Deadmines 2/5**. The tab you pick is the route:
+Now, Next and the arrow below it follow either TUG or only that dungeon's quests (from Attune
+and TUG, also the ones TUG doesn't have, with the quests they need first). A step done inside
+the dungeon says *inside The Deadmines* in Next. Hover the dungeon's tab for all its quests
+(done, *needs X first*, *inside …*); **x** stops the focus and the tabs go away.
+**Later** on a step while the focus tab is on takes that quest out of the focus (TUG keeps it);
+focus again to get it back.
+
+**Focus on any quest:** **Focus** on a search result (or `/sf focus <quest name>`) does the same
+for one quest: its tab is the quest and the quests you still have to do before it, and the route
+is only those until it's handed in. Then the focus ends by itself and you're back on TUG.
+
+<p><img src="docs/images/focus.png" width="45%" alt="The TUG and dungeon tabs over Now"></p>
 
 **Size:** drag the bottom-right corner to make the window wider and show more steps under
 Next (3 to 10). Ctrl + mouse wheel on the title makes it bigger or smaller. `/sf reset` puts
@@ -185,6 +231,14 @@ Everyone in the party who runs Stigfinnaren shares progress through addon messag
 window lists each member with their level, XP and distance, or the zone they are in when
 it differs from yours. Elite quests are only kept while you are in a group.
 
+**Handed yours in?** When you stand at a hand-in (or pick-up) that only a friend still needs,
+it is no longer your Now step: you get your next step, with a gray chip
+"Kalle still hands in *quest* (yours is done)". The shared order doesn't change, so your
+friend still has it as theirs. Further away it stays on your route, marked "for Kalle", since
+that is where the group goes. The same goes for a **Fly to** you already landed from, a step
+you pressed **Done** on, and a quest you pressed **Later** on: they leave your Now even while a
+friend still has them ("Kalle still has: Fly to Redridge Mountains").
+
 **On different parts?** When you are on different TUG parts and far apart (another
 continent, or more than 1 500 yards), there is no shared route: everyone follows their own
 part. The group rows show each friend's part and about how long it has left
@@ -234,7 +288,7 @@ Cards too, for things only Stigfinnaren can see. Each can be turned off.
 | 📚 | **Guide part** | Under the XP bar: the TUG part the step is from. Click it for every part and pick where the route starts (*Automatic* follows TUG's order again). Quests already in your log from earlier parts stay in the route. |
 | 🗝️ | **Dungeon runs** | Some TUG parts are dungeon runs (like *Ruins of Lordaeron & Deadmines*). Their quests stay out of the route until a card asks "Run Ruins of Lordaeron?": **Yes** puts them in, **No** keeps the route around it, solo or in a group. `/sf class` asks again. |
 | 🏰 | **Dungeon for your group** | 3+ in the group and a dungeon fits your level and side (from OneForAll or Attune; the one the next steps lead to comes first), with its quests: how many are in your log and where to pick up the rest (Attune). |
-| ⭐ | **Talent points** | You have unspent points; the card says where your talent plan is (AllClassPlan or OneForAll). With *From your addons* on, it's a line there instead. |
+| ⭐ | **Talent points** | You have unspent points; the card says where your talent plan is (AllClassPlan or OneForAll). With *Good to know* on, it's a line there instead. |
 | 🛏️ | **A good place to stop** | After 45 minutes, when you are resting in an inn or a city: logging out here earns rested XP. |
 
 ## Works with your other addons
@@ -268,22 +322,20 @@ asks first, then turns the job off in the other addons and on in Stigfinnaren. W
 can't be done from outside, it says where to turn it off. At login one chat line says who
 does what and warns about conflicts.
 
-**From your addons:** a small section under Suggestions (`/sf panel`) with one line per addon.
+**Good to know:** a small section under Suggestions (`/sf panel`): one line each from your other addons.
+It starts folded; click its header to open it.
 Click its header to fold it away.
 
 <table>
 <tr>
-<td width="340" valign="top"><img src="docs/images/addons.png" alt="An upgrade in the bags and the From your addons section" width="332"></td>
+<td width="340" valign="top"><img src="docs/images/addons.png" alt="An upgrade in the bags and the Good to know section" width="332"></td>
 <td valign="top">
 
 - **Gear** (GearQuestForever): the items you hunt that are still missing, and where their
   quest is: *next on your route*, *on your route*, *skipped* (and why), or *not in TUG*.
   Hover for the whole list.
 - **Dungeon** (OneForAll, Attune): the dungeon that fits your level. Click it to **focus** on
-  it: that dungeon's quests (from Attune, and TUG's quests for it) move to the front of the
-  route, and the line shows how far you are (*2 of 5 done, 1 in log, 2 on your route*). Click
-  again, or `/sf focus off`, to stop. `/sf focus deadmines` does the same by name. A quest
-  whose earlier quest isn't done stays where it is.
+  it (or `/sf focus deadmines`).
 - **Talents** (AllClassPlan, OneForAll): points to spend, and your plan's spec.
 
 **Upgrade in your bags:** when an item in your bags is at least 3 % better than what you wear
@@ -371,8 +423,9 @@ the minimap icon.
 | `/sf arrow` | arrow to the next target on/off |
 | `/sf map` | dots on the minimap and world map on/off |
 | `/sf reset` | move the window and arrow back, and its size |
-| `/sf focus <dungeon>` · `focus off` | put one dungeon's quests first (Attune) / stop |
-| `/sf panel` | the *From your addons* section on/off |
+| `/sf focus <dungeon or quest>` · `focus off` | focus on one dungeon's quests (Attune), or one quest and the ones before it / stop |
+| `/sf add <quest name or id>` | add any quest to your route (the magnifier in the title does the same) |
+| `/sf panel` | the *Good to know* section on/off |
 | `/sf upgrades` | the "upgrade in your bags" card on/off |
 | `/sf guidelime` | keep Guidelime's own window / hide it |
 | `/sf pace` | your measured pace and how many quests are timed |

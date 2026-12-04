@@ -488,6 +488,7 @@ LibQuestieDB = {
       if field == "spawns" then return spot(id, 0) end
       if field == "maxLevel" or field == "minLevel" then return 21 end
       if field == "npcFlags" then return 2 end
+      if field == "name" then return ({ "Foreman Oslow", "Marshal Marris", "Magistrate Solomon", "Darcy Parker" })[id % 4 + 1] end
     end,
     GetAllIds = function() return { 90001, 90002, 90003, 90004, 90005, 12345 } end,
   },

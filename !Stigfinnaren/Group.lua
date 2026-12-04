@@ -336,6 +336,24 @@ function GP.Annotate(step, view, me, Game)
   return a
 end
 
+-- A step only the others still need and nothing for you to do there: their hand-in or
+-- pick-up, a flight or hearth you already did ("Done", or you landed). A quest you have and
+-- they lack is yours to share, and kills you can help with stay yours too, unless you said
+-- Later to that quest (later = { [questId] = true }).
+function GP.OnlyTheirs(step, view, me, Game, later)
+  local names = view.needers[step]
+  if not names or #names == 0 then return false end
+  for _, n in ipairs(names) do if n == me then return false end end
+  if step.kind == "do" then
+    for _, q in ipairs(step.quests or {}) do if later and later[q.id] then return true end end
+    return false
+  end
+  for _, q in ipairs(step.quests or {}) do
+    if q.kind == "QA" and Game.LogQuest(q.id) then return false end
+  end
+  return true
+end
+
 -- Shared quests first, and "help the one behind catch up" ---------------------------
 GP.SHARED_PENALTY = 150   -- yards per member who doesn't need a step
 GP.CATCHUP_GAP = 1.5      -- levels between lowest and highest before we ask

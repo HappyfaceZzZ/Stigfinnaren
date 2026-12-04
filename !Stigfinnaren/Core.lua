@@ -11,17 +11,17 @@ SF.version = GetMeta and GetMeta(ADDON, "Version") or "?"
 
 -- Colors used across the UI (r, g, b) - same palette as the mockup.
 SF.color = {
-  gold  = { 0.89, 0.71, 0.29 },
-  text  = { 0.93, 0.89, 0.83 },
-  muted = { 0.64, 0.60, 0.53 },
+  gold  = { 0.96, 0.77, 0.33 },
+  text  = { 0.93, 0.94, 0.96 },
+  muted = { 0.57, 0.59, 0.65 },
   good  = { 0.44, 0.77, 0.42 },
   info  = { 0.35, 0.66, 0.90 },
   xp    = { 0.61, 0.42, 0.94 },
   later = { 0.77, 0.55, 0.91 },
   unlock= { 0.36, 0.84, 0.86 },   -- a quest the Now step opens (card, Next list, map pins)
   warn  = { 0.91, 0.57, 0.23 },
-  line  = { 0.23, 0.20, 0.17 },
-  border= { 0.54, 0.43, 0.16 },
+  line  = { 0.17, 0.18, 0.21 },
+  border= { 0.25, 0.26, 0.30 },
 }
 
 -- Key bindings (Bindings.xml): names shown in the game's Key Bindings window.

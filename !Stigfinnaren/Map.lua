@@ -81,7 +81,12 @@ local function corpseTarget()
   M.corpse = p and { point = p, label = M.CORPSE_LABEL, corpse = true } or nil
   return M.corpse
 end
-function M.Current() return M.corpse or M.target end
+-- "Go" on a suggestion: the arrow shows the way there instead, until you arrive or press it again
+function M.SetGoal(id, point, label)
+  M.goal = (id and point) and { id = id, point = point, label = label, goal = true } or nil
+  M.Refresh()
+end
+function M.Current() return M.corpse or M.goal or M.target end
 
 function M.Refresh()
   local f = M.arrow
@@ -118,6 +123,13 @@ function M.UpdateArrow()
     return
   end
   local left = math.max(0, dist - (t.point.radius or 0))
+  if t.goal and left <= 12 then
+    -- arrived at the suggestion: back to the route
+    M.goal = nil
+    M.Refresh()
+    if M.onGoalReached then M.onGoalReached(t.id) end
+    return
+  end
   if left <= 12 then
     f.tex:Hide(); f.here:Show()
     f.dist:SetText((t.point.radius or 0) > 0 and "in the area" or "arrived")

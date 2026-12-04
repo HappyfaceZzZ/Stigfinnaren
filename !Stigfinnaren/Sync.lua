@@ -98,6 +98,8 @@ local function questState(q, guide, player, Game, ctx)
   end
   -- Later pressed while grouped: not now, even in the group (this session)
   if ctx.notNow and ctx.notNow[id] and not Game.IsCompleted(id) then return "skip", "Later" end
+  -- "Skip N steps": out of the route until you've done that many steps
+  if ctx.postpone and ctx.postpone[id] and not Game.IsCompleted(id) then return "skip", "Later" end
   local inLog = Game.LogQuest(id)
   -- too slow for the XP, or elite while solo (decided by Speed); only before you take it
   if avoid[id] and not inLog and not Game.IsCompleted(id) then return "skip", avoid[id] end
@@ -222,7 +224,7 @@ function S.Run(guides, Game, store)
   local avoid = store.avoid or {}
   local group = store.group and true or false
   local selected = S.SelectGuides(guides, player, Game)
-  local ctx = { later = later, avoid = avoid, group = group, notNow = store.notNow,
+  local ctx = { later = later, avoid = avoid, group = group, notNow = store.notNow, postpone = store.postpone,
                 dungeonYes = store.dungeonYes, blocked = {}, rescue = {} }
 
   -- pass 1: quest steps and checkable steps. Run again when prerequisites change

@@ -150,12 +150,43 @@ function R.Plan(o)
     local p = o.point(s, ref)
     if not p or (start and not dist(start, p)) then break end
     info[s] = { point = p, order = i, reasons = {} }
+    if o.ready and s.kind == "turnin" and o.ready(s) then
+      info[s].ready = true
+      info[s].reasons[1] = "ready to hand in"
+    end
     seg[#seg + 1] = s
     ref = p
     i = i + 1
   end
   local rest = {}
   for j = i, #queue do rest[#rest + 1] = queue[j] end
+
+  -- 1b. a quest that's ready to hand in, further down TUG's list, with its NPC near you or
+  -- near the route: hand it in on the way. TUG's order doesn't hold it back (a quest gives
+  -- the same XP or more the sooner you hand it in), and what it opens still waits for TUG.
+  if start and o.ready and #seg > 0 then
+    local keep = {}
+    for j, s in ipairs(rest) do
+      local took = false
+      if s.kind == "turnin" and o.ready(s) then
+        local p = o.point(s, start)
+        if p and dist(start, p) then
+          local close = cost(start, p) <= R.DETOUR
+          for _, t in ipairs(seg) do
+            if close then break end
+            close = cost(info[t].point, p) <= R.DETOUR
+          end
+          if close then
+            info[s] = { point = p, order = i + j - 1, reasons = { "ready to hand in" }, ready = true }
+            seg[#seg + 1] = s
+            took = true
+          end
+        end
+      end
+      if not took then keep[#keep + 1] = s end
+    end
+    rest = keep
+  end
 
   if not start or #seg == 0 then
     local route = {}
@@ -175,9 +206,10 @@ function R.Plan(o)
           local d = dist(info[s].point, p)
           if d and d <= R.DETOUR then close = true break end
         end
-        if close then
+        -- a quest you added from a suggestion always comes along, wherever it is best
+        if close or e.always then
           extraCount = extraCount + 1
-          info[e] = { point = p, order = 1000 + extraCount, reasons = { "on the way" }, extra = true }
+          info[e] = { point = p, order = 1000 + extraCount, reasons = { e.always and "you added it" or "on the way" }, extra = true }
           seg[#seg + 1] = e
         end
       end
@@ -191,10 +223,10 @@ function R.Plan(o)
     local n = 0
     for k = 1, #order do
       local a = info[order[k]]
-      if not a.extra then
+      if not (a.extra or a.ready) then
         for m = k + 1, #order do
           local b = info[order[m]]
-          if not b.extra and b.order < a.order then n = n + 1 end
+          if not (b.extra or b.ready) and b.order < a.order then n = n + 1 end
         end
       end
     end
@@ -228,9 +260,9 @@ function R.Plan(o)
         if free then
           -- each step TUG has before this one, still left, is a step out of TUG's order
           local skips = 0
-          if not info[s].extra then
+          if not (info[s].extra or info[s].ready) then
             for _, t in ipairs(remaining) do
-              if not info[t].extra and info[t].order < info[s].order then skips = skips + 1 end
+              if not (info[t].extra or info[t].ready) and info[t].order < info[s].order then skips = skips + 1 end
             end
           end
           local c = cost(cur, info[s].point) + skips * R.TUG_YARDS + penalty(s)
@@ -379,10 +411,10 @@ function R.Plan(o)
     local inf = info[s]
     inf.dist = cost(prev, inf.point)
     prev = inf.point
-    if not inf.extra then
+    if not (inf.extra or inf.ready) then
       local tugRank = 0
       for _, t in ipairs(order) do
-        if not info[t].extra and info[t].order < inf.order then tugRank = tugRank + 1 end
+        if not (info[t].extra or info[t].ready) and info[t].order < inf.order then tugRank = tugRank + 1 end
       end
       if k == 1 and inf.order > 1 then
         inf.reasons[#inf.reasons + 1] = switched and "you took another path" or "closest right now"

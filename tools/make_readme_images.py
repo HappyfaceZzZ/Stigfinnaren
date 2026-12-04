@@ -200,6 +200,54 @@ def main():
     if "Upgrade in your bags" not in cap["screen"] or "Gear" not in cap["screen"]:
         print("note: the upgrade card or the addons panel did not show in addons.png")
 
+    # dungeon focus (Attune) with its own route, and the quest search open
+    s.execute("""
+      TALENTPOINTS = 0
+      BAGS[0][3] = nil; SF.Insights.upgradesDirty = true
+      local ids = {}
+      for _, st in ipairs(SF.sync.queue) do
+        for _, q in ipairs(st.todoQuests or {}) do
+          if st.kind == 'accept' and #ids < 3 and not (q.after and #q.after > 0) then ids[#ids + 1] = q.id end
+        end
+      end
+      QFIELDS[40610] = { name = 'Oh Brother. . .', questLevel = 20, zoneOrSort = 1581, objectives = { {} } }
+      QFIELDS[40611] = { name = 'Underground Assault', questLevel = 20 }
+      local steps = {}
+      for _, id in ipairs(ids) do steps[#steps + 1] = { ID_ATTUNE = 1, ID_WOWHEAD = id, TYPE = 'Pick Up', LOCATION = 'Westfall' } end
+      steps[#steps + 1] = { ID_ATTUNE = 1, ID_WOWHEAD = 40610, TYPE = 'Pick Up', LOCATION = 'Westfall' }
+      steps[#steps + 1] = { ID_ATTUNE = 1, ID_WOWHEAD = 40611, TYPE = 'Pick Up', LOCATION = 'Westfall' }
+      AttuneLang = { DUNGEONS = 'Dungeons' }
+      Attune_Data = { attunes = { { ID = 1, NAME = 'The Deadmines', GROUP = 'Dungeons', FACTION = 'Alliance', LEVELS = '17-26' } },
+                      steps = steps }
+      SF.Insights.ResetAttune()
+      SF.UI.onDismiss(40500)                -- no class quest card here
+      StigfinnarenDB.rows = 4
+      SF.SetFocus('The Deadmines'); RunTimers()
+      SF.Search.index = nil
+      RunTimers()
+    """)
+    cap = R.capture(s)
+    r = cap["win"]
+    x, y = max(0, int(r["l"]) - 16), max(0, int(R.SCREEN_H - r["t"]) - 16)
+    w, h = int(r["r"] - r["l"]) + 32, int(r["t"] - r["b"]) + 32
+    photo(shot_html(cap, x, y, w, h), os.path.join(OUT, "focus.png"), w, h)
+    if "Deadmines" not in cap["screen"]:
+        print("note: the route tabs did not show in focus.png")
+    s.execute("SF.UI.CloseSearch(); SF.SetFocus(nil); StigfinnarenDB.rows = nil; RunTimers()")
+
+    # Later asks first: when the quest comes back, or save it for a group
+    s.execute("""
+      StigfinnarenDB.rows = 4
+      SF.Refresh(); RunTimers()
+      SF.UI.card.later:GetScript('OnClick')(SF.UI.card.later)
+    """)
+    cap = R.capture(s)
+    r = cap["win"]
+    x, y = max(0, int(r["l"]) - 16), max(0, int(R.SCREEN_H - r["t"]) - 16)
+    w, h = int(r["r"] - r["l"]) + 32, int(r["t"] - r["b"]) + 32
+    photo(shot_html(cap, x, y, w, h), os.path.join(OUT, "later.png"), w, h)
+    s.execute("SF.UI.CloseAsk(); StigfinnarenDB.rows = nil; RunTimers()")
+
     # group: the catch-up question, then the route after "Yes"
     asked, ras_after, kal_after, players = R.group(tug)
     for name, cap in (("group-question.png", asked), ("group-catchup.png", ras_after)):

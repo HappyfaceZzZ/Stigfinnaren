@@ -24,6 +24,7 @@ Clock.lua
 Grind.lua
 Sync.lua
 ClassQuests.lua
+Search.lua
 Group.lua
 UI.lua
 Trails.lua

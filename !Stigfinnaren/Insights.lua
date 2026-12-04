@@ -8,7 +8,7 @@
 --  * unspent talent points (and where your talent plan is: AllClassPlan / OneForAll)
 --  * rested XP: a good place to stop when you are resting after a long session
 --  * the group: wait for someone who is dead or offline
---  * the "From your addons" panel under Suggestions: your GearQuest hunts (and whether their
+--  * the "Good to know" panel under Suggestions: your GearQuest hunts (and whether their
 --    quest is on the route), the dungeon for your level, talent points and AllClassPlan's plan
 -- Pure helpers are tested offline; the WoW side reads the other addons' globals.
 local _, SF = ...
@@ -153,7 +153,7 @@ function I.UpgradeCard(u, spec, wornName)
            text = how .. " Equip it? No: not this one." }
 end
 
--- The "From your addons" panel: one line per addon that has something for you now.
+-- The "Good to know" panel: one line per addon that has something for you now.
 -- o = { hunts = { { name, slot, quest, where } }   where: "next" / "route" / "skipped: why" / "not in TUG"
 --       dungeon = I.Dungeon result (+ status), talents = { points, plan, spec } }
 -- Returns { { id, label, text, tip = { lines } } }

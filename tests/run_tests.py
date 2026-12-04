@@ -247,7 +247,13 @@ def smoke_test(tug):
     check(chip_n >= 2, "the now card has %d chips as pills" % chip_n)
     chips = "   ".join(c.text._text for c in ui.card.chipPool.values() if c._shown)
     print("        now card: " + re.sub(r"\|c\w{8}|\|r", "", chips))
-    check(" yd away" in chips or "here" in chips, "the now card shows the distance")
+    dist = ui.card.dist._text or ""
+    check(dist.endswith(" yd") or dist == "here", "the now card shows the distance (%s)" % dist)
+    check(ui.card.verb._text in ("TAKE QUEST", "HAND IN", "DO QUEST", "NEXT STEP"),
+          "the now card says what to do above the quest (%s: %s)" % (ui.card.verb._text, ui.card.title._text))
+    where = re.sub(r"\|c\w{8}|\|r", "", ui.card.where._text or "")
+    print("        now where: " + where)
+    check(where != "", "the now card says who and where")
     check("XP" in chips, "the now card shows XP")
     check(ui.stats[1].value._text not in ("", "-"), "XP / hour has an estimate from the route (%s)" % ui.stats[1].value._text)
     check(g.SUGG._shown and "Warrior Training" in g.SUGG.title._text, "class quest is suggested: " + str(g.SUGG.title._text))
@@ -469,6 +475,130 @@ def group_test(tug):
     check(ras.globals().IN_GROUP and not ras.globals().SOLO, "Later quests come back in a group, go away solo again")
     check(ras.eval("SF.Group.Active()") is False and ras.eval("SF.UI.statusText") in ("following you", "new path")
           and not ras.eval("SF.UI.secGroup._shown"), "leaving the group: back to own route")
+
+
+def group_theirs_test(tug):
+    print("\n15c) Group: you handed in, your friend hasn't yet")
+    ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    kal = make_player(tug, "PLAYER_NAME = 'Kalle'")
+    players = {"Rasmus": ras, "Kalle": kal}
+    for lua in players.values():
+        lua.execute(LEVEL21 + "SF.Refresh(); RunTimers()")
+    # the first hand-in on the route: its giver stands right where both of you are, the rest is far
+    ras.execute("""
+      for _, s in ipairs(SF.sync.queue) do
+        if s.kind == 'turnin' and not TQ then
+          for _, q in ipairs(s.todoQuests or {}) do if q.kind == 'QT' then TQ = q.id end end
+        end
+      end
+    """)
+    tq = ras.globals().TQ
+    here = """
+      local orig = SF.Locate.Point
+      local px, py, inst = SF.Game.PlayerWorld()
+      SF.Locate.Point = function(step, ref, G)
+        for _, q in ipairs(step.quests or {}) do
+          if q.id == %d and q.kind == 'QT' then return { wx = px, wy = py, inst = inst, radius = 0 } end
+        end
+        return { wx = px + 2000, wy = py, inst = inst, radius = 0 }   -- everything else is far away
+      end
+    """ % tq
+    ras.execute(here + "COMPLETED[%d] = true; SF.Game.LoadCompleted()" % tq)
+    kal.execute(here + "QUESTLOG = { { title = 'Done', level = 21, id = %d, complete = true, objectives = {} } }" % tq)
+    for lua in players.values():
+        lua.execute("PARTY = { '%s' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()"
+                    % ("Kalle" if lua is ras else "Rasmus"))
+    for _ in range(3):
+        pump(players)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    pump(players)
+    for lua in players.values():
+        lua.execute("SF.Replan(); RunTimers()")
+    def now_quests(lua):
+        return lua.eval("""(function()
+          local t = {}
+          for _, q in ipairs(SF.result.current and SF.result.current.quests or {}) do t[#t + 1] = q.kind .. q.id end
+          return table.concat(t, ',') end)()""")
+    chips = ras.eval("""(function()
+      local t = {}
+      for _, r in ipairs(REGIONS) do if r._text and r._text:find('still hands in') and r:IsVisible() then t[#t + 1] = PlainText(r._text) end end
+      return table.concat(t, ' | ') end)()""")
+    print("        Rasmus now: %s, chip: %s / Kalle now: %s" % (now_quests(ras), chips, now_quests(kal)))
+    check(("QT%d" % tq) not in now_quests(ras), "Rasmus (handed in) gets his next step, not Kalle's hand-in")
+    check(chips.startswith("Kalle still hands in") and "(yours is done)" in chips, "the card says Kalle is still handing it in")
+    check(("QT%d" % tq) in now_quests(kal), "Kalle still has the hand-in as his now step")
+    # "Done" on a flight (or landing) while your friend hasn't flown yet: your Now goes on
+    for lua in players.values():
+        lua.execute("""
+          FLY = nil
+          for _, s in ipairs(SF.sync.queue) do if s.kind == 'fly' and not FLY then FLY = s end end
+          -- everything before the flight is done (a flight is never moved before earlier steps)
+          for _, s in ipairs(SF.sync.queue) do
+            if s == FLY then break end
+            for _, q in ipairs(s.quests or {}) do COMPLETED[q.id] = true end
+            StigfinnarenChar.sticky[s.key] = true
+          end
+          QUESTLOG = {}
+          SF.Game.LoadCompleted()
+          if FLY then
+            local orig = SF.Locate.Point
+            local px, py, inst = SF.Game.PlayerWorld()
+            SF.Locate.Point = function(step, ref, G)
+              if step.key == FLY.key then return { wx = px + 5, wy = py, inst = inst, radius = 0 } end
+              return orig(step, ref, G)
+            end
+          end
+          SF.Refresh(); RunTimers()
+        """)
+    for _ in range(2):
+        pump(players)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    fly_now = ras.eval("SF.result.current and SF.result.current.kind")
+    ras.execute("if SF.result.current and SF.result.current.kind == 'fly' then SF.UI.onDone(SF.result.current) end; RunTimers()")
+    for _ in range(2):
+        pump(players)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    chips = ras.eval("""(function()
+      local t = {}
+      for _, r in ipairs(REGIONS) do if r._text and r._text:find('still has:') and r:IsVisible() then t[#t + 1] = PlainText(r._text) end end
+      return table.concat(t, ' | ') end)()""")
+    print("        before Done: %s; after: Rasmus %s, chip: %s / Kalle %s"
+          % (fly_now, ras.eval("SF.result.current.kind"), chips, kal.eval("SF.result.current.kind")))
+    check(fly_now == "fly" and ras.eval("SF.result.current.kind") != "fly" and kal.eval("SF.result.current.kind") == "fly"
+          and chips.startswith("Kalle still has: Fly to"), "Done on Fly to: your Now goes on, Kalle still has his flight")
+    # Later on a quest you both need: it leaves your Now (Kalle keeps it)
+    ras.execute("""
+      LATER_KEY = SF.result.current.key
+      SF.UI.onLater(SF.result.current); RunTimers()
+    """)
+    for _ in range(2):
+        pump(players)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    check(ras.eval("SF.result.current.key") != ras.globals().LATER_KEY, "Later in a group: that step leaves your Now")
+
+    # pure: a quest you have and they don't is yours to share; kills you can help with stay yours
+    ras.execute("""
+      local GP = SF.Group
+      local view = { needers = {} }
+      local function st(kind, qk, id) local s = { kind = kind, quests = { { kind = qk, id = id } } }; view.needers[s] = { 'Kalle' }; return s end
+      local G = { LogQuest = function(id) return id == 5 and {} or nil end }
+      OT = { GP.OnlyTheirs(st('turnin', 'QT', 4), view, 'Rasmus', G), GP.OnlyTheirs(st('accept', 'QA', 5), view, 'Rasmus', G),
+             GP.OnlyTheirs(st('accept', 'QA', 6), view, 'Rasmus', G), GP.OnlyTheirs(st('do', 'QC', 7), view, 'Rasmus', G) }
+      local both = st('turnin', 'QT', 8); view.needers[both] = { 'Kalle', 'Rasmus' }
+      OT[5] = GP.OnlyTheirs(both, view, 'Rasmus', G)
+      OT[6] = GP.OnlyTheirs(st('do', 'QC', 9), view, 'Rasmus', G, { [9] = true })
+      OT[7] = GP.OnlyTheirs(st('fly', nil, nil), view, 'Rasmus', G)
+    """)
+    ot = [ras.globals().OT[i] for i in range(1, 8)]
+    check(ot == [True, False, True, False, False, True, True],
+          "only theirs: their hand-in / pick-up / flight, kills you said Later to: yes; one you can share, kills, a shared hand-in: no (%s)" % ot)
+    for name, lua in players.items():
+        errors = [m for m in lua.globals().PRINTED.values() if "Error in" in m]
+        check(not errors, name + ": no errors" + ("" if not errors else ": " + errors[0]))
 
 
 def split_group_test(tug):
@@ -1727,6 +1857,9 @@ def insights_test(tug):
         return table.concat(t, ' | ')
       end
       SOLO = cards()
+      -- folded at first: only the header; open it for the rest of the test
+      FOLDED_FIRST = SF.UI.secAddons._shown and not SF.UI.addonRows[1]._shown
+      StigfinnarenDB.addonsCollapsed = false; SF.UI.Render()
       local function panel()
         local t = {}
         for _, r in ipairs(SF.UI.addonRows) do
@@ -1766,6 +1899,7 @@ def insights_test(tug):
       RESTING = true; NOW = NOW + 3600; SF.Replan(); RunTimers()
       REST = cards()
     """)
+    check(g.FOLDED_FIRST, "Good to know starts folded (just its header)")
     print("        chip: %s" % g.CHIP)
     check("gear: Sturdy Belt" in g.CHIP, "a quest that rewards a hunted upgrade (GearQuestForever) gets a gear chip")
     print("        solo: %s" % g.SOLO)
@@ -1901,16 +2035,49 @@ def addons_more_test(tug):
       FOCUS = StigfinnarenChar.focus
       FIRST = nil
       for _, s in ipairs(shown()) do for _, q in ipairs(s.todoQuests or {}) do if q.id == FQ then FIRST = true end end end
-      local t = {}
-      for _, r in ipairs(SF.UI.addonRows) do if r._shown then t[#t + 1] = PlainText(r.label._text) .. ': ' .. PlainText(r.text._text) end end
-      PANEL = table.concat(t, ' | ')
+      -- the tabs: TUG | Deadmines 0/1, Deadmines picked
+      local function tabs()
+        if not SF.UI.secTabs._shown then return '' end
+        local t = {}
+        for _, b in ipairs({ SF.UI.tabTug, SF.UI.tabFocus }) do
+          t[#t + 1] = PlainText(b.label._text) .. (b.bar._shown and '*' or '')
+        end
+        return table.concat(t, ' | ')
+      end
+      PANEL = tabs()
+      ON_FOCUS = SF.FocusRoute()
+      -- Focus route: every step shown is a focus quest
+      local function onlyFocus()
+        for _, s in ipairs(shown()) do
+          local hit = false
+          for _, q in ipairs(s.todoQuests or {}) do if q.id == FQ then hit = true end end
+          if not hit then return false end
+        end
+        return true
+      end
+      ONLY_FOCUS = onlyFocus()
+      -- the TUG tab
+      SF.UI.tabTug:GetScript('OnClick')(SF.UI.tabTug); RunTimers()
+      ON_TUG = SF.FocusRoute()
+      TUG_MIXED = not onlyFocus() and tabs() == 'TUG* | Deadmines  0/1'
+      SF.UI.tabFocus:GetScript('OnClick')(SF.UI.tabFocus); RunTimers()
+      BACK_FOCUS = SF.FocusRoute() == 'focus' and onlyFocus()
+      -- the tooltip on the focus tab lists the dungeon's quests
+      SF.UI.tabFocus:GetScript('OnEnter')(SF.UI.tabFocus)
+      COLLAPSED = true
+      SF.UI.focusStop:GetScript('OnClick')(SF.UI.focusStop); RunTimers()
+      STOPPED = StigfinnarenChar.focus == nil and not SF.UI.secTabs._shown
+      SlashCmdList.STIGFINNAREN('focus dead'); RunTimers()
       SlashCmdList.STIGFINNAREN('focus off'); RunTimers()
       OFF = StigfinnarenChar.focus == nil
     """)
     g = lua.globals()
     check(g.FOCUS == "Deadmines" and g.FIRST, "/sf focus dead: Deadmines, and its quest (far down the queue) is now in the first steps")
-    print("        panel: " + g.PANEL)
-    check("Focus: Deadmines - 0 of 1 done, 1 on your route" in g.PANEL, "the panel shows the focus and how far you are")
+    print("        tabs: " + g.PANEL)
+    check(g.PANEL == "TUG | Deadmines  0/1*", "tabs over Now: TUG | Deadmines 0/1, the dungeon's tab picked")
+    check(g.ON_FOCUS == "focus" and g.ONLY_FOCUS, "the dungeon's tab: Now and Next are only its quests")
+    check(g.ON_TUG == "tug" and g.TUG_MIXED and g.BACK_FOCUS, "the TUG tab follows TUG; back to the dungeon's tab")
+    check(g.STOPPED, "x stops the focus and the tabs go away")
     check(g.OFF, "/sf focus off stops it")
     # the focus never pulls a quest whose prerequisite isn't done (and isn't part of the focus)
     lua.execute("""
@@ -1959,6 +2126,306 @@ def addons_more_test(tug):
           "dragging the corner: 100 px wider, 3 more steps under Next (and the route shows them)")
     check(g.SAVED == "TOPLEFT", "the top-left corner stays put and the place is saved")
     check(g.W2 == 600 and g.ROWS2 == 10 and g.W3 == 300 and g.ROWS3 == 6, "limits (600 px, 10 rows) and /sf reset puts the size back")
+    check(g.ERRS == 0, "no errors")
+
+
+def suggestions_test(tug):
+    print("\n24c) Suggestions: most important first, how far, Go, Add to route, +N more")
+    lua = make_player(tug, "")
+    lua.execute("""
+      SF = ADDON_NS
+      local cards = { { id = 4711, title = 'Class quest' }, { id = 'rest', title = 'Rest' }, { id = 'catchup', title = 'Catch up' },
+                      { id = 'upgrade', title = 'Upgrade' }, { id = 'grind', title = 'Grind', text = 'Kill boars.',
+                        point = { wx = 300, wy = 0, inst = 0, radius = 50 } },
+                      { id = 'fp', title = 'Far', text = 'x', point = { wx = 0, wy = 0, inst = 1 } } }
+      local out = SF.RankSuggestions(cards, { wx = 0, wy = 0, inst = 0 }, function(a, b)
+        if a.inst ~= b.inst then return nil end
+        return math.sqrt((a.wx - b.wx) ^ 2 + (a.wy - b.wy) ^ 2) end, 7)
+      local t = {}
+      for _, c in ipairs(out) do t[#t + 1] = c.title end
+      ORDER = table.concat(t, ',')
+      for _, c in ipairs(out) do if c.id == 'grind' then GRIND = c.text end; if c.id == 'fp' then FAR = c.text end end
+    """)
+    g = lua.globals()
+    check(g.ORDER == "Catch up,Upgrade,Far,Class quest,Grind,Rest", "most important first, same rank keeps its order (%s)" % g.ORDER)
+    check(g.GRIND == "250 yd, ~1 min. Kill boars." and g.FAR.startswith("Another continent."), "how far, minus the area's size: %s / %s" % (g.GRIND, g.FAR))
+
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      RunTickers(4); SF.Replan(); RunTimers()   -- the class quest scan runs in the background
+      local function find(pat)
+        for _, c in ipairs(SF.UI.suggCards) do if c._shown and (c.title._text or ''):find(pat) then return c end end
+      end
+      local c = find('Warrior Training')
+      CQ_ID = c and c.id
+      BODY = c and PlainText(c.body._text) or ''
+      BTN = c and ((c.go._shown and 'Go ' or '') .. (c.add._shown and 'Add ' or '') .. (c.later._shown and 'Later' or '')) or ''
+      -- Go: the arrow points there, the button says Stop; Go again: back to the route
+      ROUTE_LABEL = SF.Map.Current() and SF.Map.Current().label
+      SF.UI.onGo(CQ_ID); RunTimers()
+      GOAL = SF.Map.Current() and SF.Map.Current().label
+      STOP = find('Warrior Training').go.label._text
+      SF.UI.onGo(CQ_ID); RunTimers()
+      BACK = SF.Map.Current() and SF.Map.Current().label
+      -- Go, then walk there: the arrow is back on the route by itself
+      SF.UI.onGo(CQ_ID)
+      local p = SF.Map.goal.point
+      local px, py = SF.Game.PlayerWorld()
+      SF.Locate_test_offset = { p.wx - px, p.wy - py }
+      local orig = SF.Game.PlayerWorld
+      SF.Game.PlayerWorld = function() local x, y, i = orig(); return x + SF.Locate_test_offset[1], y + SF.Locate_test_offset[2], i end
+      SF.Map.UpdateArrow(); RunTimers()
+      ARRIVED = SF.Map.goal == nil and SF.Map.Current() and SF.Map.Current().label
+      SF.Game.PlayerWorld = orig
+      SF.Replan(); RunTimers()
+      -- Add to route: its take step is planned in, the card goes away
+      SF.UI.onAdd(CQ_ID); RunTimers()
+      ADDED = StigfinnarenChar.added[CQ_ID] == true and not find('Warrior Training')
+      local steps = SF.AddedSteps()
+      ADD_STEPS = #steps
+      local inf = steps[1] and SF.UI.extra.info[steps[1]]
+      PLANNED = inf and inf.reasons[1]
+      -- Later on the added step takes it out again
+      SF.UI.onLater(steps[1]); RunTimers()
+      REMOVED = StigfinnarenChar.added[CQ_ID] == nil and find('Warrior Training') ~= nil
+      -- more cards than fit: 3, and "+N more"
+      local orig = SF.RankSuggestions
+      SF.RankSuggestions = function(cards, ...)
+        for i = 1, 4 do cards[#cards + 1] = { id = 'x' .. i, title = 'Extra ' .. i, text = 'Something.' } end
+        return orig(cards, ...)
+      end
+      SF.Replan(); RunTimers()
+      local function n() local k = 0 for _, c in ipairs(SF.UI.suggCards) do if c._shown then k = k + 1 end end return k end
+      SHOWN, MORE = n(), SF.UI.suggMore._shown and SF.UI.suggMore.label._text
+      SF.UI.suggMore:GetScript('OnClick')(SF.UI.suggMore)
+      OPEN, LESS = n(), SF.UI.suggMore.label._text
+      SF.RankSuggestions = orig
+      ERRS = 0
+      for _, m in pairs(PRINTED) do if m:find('Error in') then ERRS = ERRS + 1 end end
+    """)
+    print("        class quest card: %s [%s]" % (g.BODY, g.BTN))
+    check(re.match(r"[\d ]+ yd, ~\d+ min\. ", g.BODY or "") and g.BTN == "Go Add Later", "the class quest card says how far, with Go, Add to route and Later")
+    print("        arrow: %s -> Go: %s (button %s) -> Go again: %s, walked there: %s" % (g.ROUTE_LABEL, g.GOAL, g.STOP, g.BACK, g.ARRIVED))
+    check(g.GOAL and g.GOAL.startswith("Take: Warrior Training") and g.STOP == "Stop" and g.BACK == g.ROUTE_LABEL,
+          "Go: the arrow shows the way there; Go again: back to the route")
+    check(g.ARRIVED == g.ROUTE_LABEL, "arriving puts the arrow back on the route")
+    check(g.ADDED and g.ADD_STEPS >= 2 and g.PLANNED == "you added it", "Add to route: its steps are planned in (%s steps, %s)" % (g.ADD_STEPS, g.PLANNED))
+    check(g.REMOVED, "Later on an added step takes the quest out again")
+    check(g.SHOWN == 3 and g.MORE and g.MORE.startswith("+") and g.OPEN > 3 and g.LESS == "Show less",
+          "3 cards, \"%s\" opens the rest (%s), \"Show less\"" % (g.MORE, g.OPEN))
+    check(g.ERRS == 0, "no errors")
+
+
+def quest_search_test(tug):
+    print("\n24d) Find any quest and add it to the route (with the quests before it), dungeon focus brings Attune's quests")
+    lua = make_player(tug, "")
+    lua.execute("""
+      SF = ADDON_NS
+      local S = SF.Search
+      local Q = { [1] = { name = 'Gnoll Hunt', questLevel = 22 }, [2] = { name = 'The Gnoll Leader', questLevel = 24, preQuestSingle = { 1 } },
+                  [3] = { name = 'Bad Gnolls', questLevel = 30 }, [4] = { name = 'Gnolls for the Horde', questLevel = 22, requiredRaces = 2 },
+                  [5] = { name = 'Kill the Gnoll King', questLevel = 25, preQuestGroup = { 2, 6 } }, [6] = { name = 'Gnoll Scouts', questLevel = 24 },
+                  [7] = { name = 'Old Gnolls', questLevel = 22 } }
+      local done = { [7] = true }
+      local G = {
+        AllQuestIds = function() return { 1, 2, 3, 4, 5, 6, 7 } end,
+        Questie = function(id, f) return Q[id] and Q[id][f] end,
+        IsCompleted = function(id) return done[id] end, LogQuest = function() return nil end,
+      }
+      G.MissingPre = function(id)
+        local miss
+        local single = Q[id].preQuestSingle
+        if single then
+          local ok = false
+          for _, p in ipairs(single) do if done[p] then ok = true end end
+          if not ok then miss = { any = single } end
+        end
+        if Q[id].preQuestGroup then
+          local all = {}
+          for _, p in ipairs(Q[id].preQuestGroup) do if not done[p] then all[#all + 1] = p end end
+          if #all > 0 then miss = miss or {}; miss.all = all end
+        end
+        return miss
+      end
+      local player = { level = 22, race = 'human', class = 'warrior' }
+      local function names(t) local o = {} for _, r in ipairs(t) do o[#o + 1] = r.id end return table.concat(o, ',') end
+      FIND = names(S.Find('gnoll', G, { player = player }))
+      START = names(S.Find('Gnoll', G, { player = player, limit = 2 }))
+      BYID = names(S.Find('5', G, { player = player }))
+      NONE = #S.Find('troll', G, { player = player })
+      CHAIN = table.concat(S.Chain(5, G), ',')
+      AFTER = table.concat(S.After(2, G) or {}, ',')
+    """)
+    g = lua.globals()
+    check(g.FIND == "1,6,7,2,5,3", "part of the name: starting with it first, then closest to your level, not the Horde's (%s)" % g.FIND)
+    check(g.START == "1,6" and g.BYID == "5" and g.NONE == 0, "limit, by id, nothing found")
+    check(g.CHAIN == "1,2,6,5" and g.AFTER == "1", "a quest comes with the ones before it, first to last (%s)" % g.CHAIN)
+
+    lua.execute(LEVEL21 + """
+      QFIELDS[40601] = { name = 'Gnoll Hunt', questLevel = 21 }
+      QFIELDS[40600] = { name = 'The Gnoll Leader', questLevel = 22, preQuestSingle = { 40601 } }
+      QFIELDS[40602] = { name = 'Into the Ruins', questLevel = 22, zoneOrSort = 1581, objectives = { {} } }
+      QFIELDS[40603] = { name = 'Gnolls for the Horde', questLevel = 21, requiredRaces = 2 }
+      QFIELDS[40604] = { name = 'Deadmines Extra', questLevel = 22 }
+      SF.Search.index = nil   -- the names above are new
+      SF.Refresh(); RunTimers()
+      -- the magnifier opens the search; typing finds them
+      SF.UI.searchBtn:GetScript('OnClick')(SF.UI.searchBtn)
+      OPEN = SF.UI.secSearch._shown
+      SF.UI.searchBox:SetText('gnoll'); SF.UI.searchBox:GetScript('OnTextChanged')(SF.UI.searchBox)
+      local function rows()
+        local t = {}
+        for _, r in ipairs(SF.UI.searchRows) do if r._shown then t[#t + 1] = PlainText(r.text._text) .. (r.note._text ~= '' and (' [' .. r.note._text .. ']') or '') end end
+        return table.concat(t, ' | ')
+      end
+      ROWS = rows()
+      -- click the leader: it and the hunt before it go into the route
+      for _, r in ipairs(SF.UI.searchRows) do if r._shown and r.res.id == 40600 then r:GetScript('OnClick')(r) end end
+      RunTimers()
+      ADDED = (StigfinnarenChar.added[40600] and StigfinnarenChar.added[40601]) and true or false
+      PICK_CLOSES = not SF.UI.secSearch._shown
+      SF.UI.OpenSearch('gnoll')
+      AFTER_CLICK = rows()
+      local leaderTake
+      for _, s in ipairs(SF.AddedSteps()) do if s.key == 'add:QA:40600' then leaderTake = s end end
+      AFTER_Q = leaderTake and leaderTake.quests[1].after and leaderTake.quests[1].after[1]
+      SF.UI.searchBox:GetScript('OnEscapePressed')(SF.UI.searchBox)
+      CLOSED = not SF.UI.secSearch._shown
+      -- /sf add: a dungeon quest whose objective is inside: last on the route, says where
+      SlashCmdList.STIGFINNAREN('add into the ruins'); RunTimers()
+      local inf, last = SF.UI.extra.info
+      for _, s in ipairs(SF.AddedSteps()) do
+        if s.key == 'add:QC:40602' then DUNGEON = inf[s] and inf[s].reasons[1] end
+      end
+      -- its hand-in waits for the dungeon part
+      local order = {}
+      SF.Replan(); RunTimers()
+      SLASH_NONE = nil
+      SlashCmdList.STIGFINNAREN('add zzzz'); RunTimers()
+      for _, m in pairs(PRINTED) do if m:find('No quest called') then SLASH_NONE = true end end
+      -- dungeon focus: Attune's quest that TUG doesn't have joins the route
+      LOADED['Attune'] = true
+      AttuneLang = { DUNGEONS = 'Dungeons' }
+      Attune_Data = { attunes = { { ID = 1, NAME = 'Deadmines', GROUP = 'Dungeons', FACTION = 'Alliance', LEVELS = '17-26' } },
+                      steps = { { ID_ATTUNE = 1, ID_WOWHEAD = 40604, TYPE = 'Pick Up', LOCATION = 'Westfall' } } }
+      SF.Insights.ResetAttune()
+      SF.SetFocus('Deadmines'); RunTimers()
+      FOCUS_ADDED = false
+      for _, s in ipairs(SF.AddedSteps()) do if s.key == 'add:QA:40604' and s.focus then FOCUS_ADDED = true end end
+      FOCUS_NOW = SF.result.current and SF.result.current.key
+      -- Later on the focus tab: the quest leaves the focus, not TUG
+      SF.UI.card.later:GetScript('OnClick')(SF.UI.card.later)
+      ASK_FOCUS = PlainText(SF.UI.laterAsk.other.label._text)
+      SF.UI.laterAsk.other:GetScript('OnClick')(SF.UI.laterAsk.other); RunTimers()
+      SKIP_OUT = not (SF.FocusQuests() or {})[40604] and StigfinnarenChar.later[40604] == nil
+        and StigfinnarenChar.focus == 'Deadmines'
+      for _, m in pairs(PRINTED) do if m:find('out of the focus') then SKIP_SAID = true end end
+      SKIP_NOW = SF.result.current and SF.result.current.key
+      SF.SetFocus('Deadmines'); RunTimers()
+      SKIP_BACK = (SF.FocusQuests() or {})[40604] and true or false
+      SF.SetFocus(nil); RunTimers()
+      FOCUS_GONE = true
+      for _, s in ipairs(SF.AddedSteps()) do if s.quests[1].id == 40604 then FOCUS_GONE = false end end
+      -- focus on any quest: Focus on a search row; the route is that quest and the one before it
+      StigfinnarenChar.added = {}
+      SF.UI.OpenSearch('gnoll leader')
+      for _, r in ipairs(SF.UI.searchRows) do
+        if r._shown and r.res.id == 40600 then QF_BUTTON = r.focus:IsShown(); r.focus:GetScript('OnClick')(r.focus) end
+      end
+      RunTimers()
+      QF_ID = StigfinnarenChar.focusQuest
+      QF_TAB = SF.UI.secTabs._shown and PlainText(SF.UI.tabFocus.label._text)
+      local ids = SF.FocusQuests() or {}
+      QF_IDS = (ids[40600] and ids[40601]) and true or false
+      QF_NOW = SF.result.current and SF.result.current.todoQuests[1].id
+      QF_ONLY = true
+      for _, s in ipairs(SF.result.upcoming or {}) do
+        local q = s.todoQuests and s.todoQuests[1]
+        if not (q and ids[q.id]) then QF_ONLY = false end
+      end
+      -- the quest is done: the focus ends by itself
+      COMPLETED[40600] = true; COMPLETED[40601] = true; SF.Game.LoadCompleted()
+      SF.Refresh(); RunTimers()
+      QF_END = StigfinnarenChar.focus == nil and StigfinnarenChar.focusQuest == nil
+      for _, m in pairs(PRINTED) do if m:find('Focus done: The Gnoll Leader') then QF_SAID = true end end
+      -- /sf focus with a quest name
+      SlashCmdList.STIGFINNAREN('focus into the ruins'); RunTimers()
+      QF_SLASH = StigfinnarenChar.focusQuest
+      SF.SetFocus(nil); RunTimers()
+      ERRS = 0
+      for _, m in pairs(PRINTED) do if m:find('Error in') then ERRS = ERRS + 1 end end
+    """)
+    print("        search 'gnoll': " + str(g.ROWS))
+    check(g.OPEN and "The Gnoll Leader" in g.ROWS and "Gnoll Hunt" in g.ROWS and "Horde" not in g.ROWS,
+          "the magnifier opens the search, typing lists your quests (not the Horde's)")
+    print("        after the click: " + str(g.AFTER_CLICK))
+    check(g.ADDED and g.PICK_CLOSES and "The Gnoll Leader" in g.AFTER_CLICK and "[added]" in g.AFTER_CLICK and g.AFTER_Q == 40601,
+          "a click adds it and the quest before it (the dropdown closes); it's taken after that one is handed in")
+    check(g.CLOSED, "Esc closes the search")
+    check(g.DUNGEON == "inside Ruins of Lordaeron", "/sf add: a quest done inside a dungeon says so (%s)" % g.DUNGEON)
+    check(g.SLASH_NONE, "/sf add with no match says so")
+    check(g.FOCUS_ADDED and g.FOCUS_GONE and g.FOCUS_NOW == "add:QA:40604", "focus on Deadmines brings its quest TUG doesn't have (it is Now: %s); focus off takes it out" % g.FOCUS_NOW)
+    check(g.ASK_FOCUS == "Out of the focus", "Later on the focus tab asks first: %s" % g.ASK_FOCUS)
+    check(g.SKIP_OUT and g.SKIP_SAID and g.SKIP_NOW != "add:QA:40604" and g.SKIP_BACK,
+          "Later on the focus tab takes the quest out of the focus (not TUG); focusing again brings it back")
+    check(g.QF_BUTTON and g.QF_ID == 40600 and g.QF_IDS and g.QF_TAB and "The Gnoll Leader" in g.QF_TAB,
+          "Focus on a search row: the route tab is the quest and the one before it (%s)" % g.QF_TAB)
+    check(g.QF_NOW in (40600, 40601) and g.QF_ONLY, "Now and Next are only the focus quests (Now: %s)" % g.QF_NOW)
+    check(g.QF_END and g.QF_SAID, "the focus ends by itself when the quest is done")
+    check(g.QF_SLASH == 40602, "/sf focus <quest name> focuses that quest (%s)" % g.QF_SLASH)
+    check(g.ERRS == 0, "no errors")
+
+
+def later_ask_test(tug):
+    print("\n24e) Later asks first: skip for now (back when the route comes near it again) or the other choice")
+    lua = make_player(tug, "")
+    lua.execute(LEVEL21 + """
+      SF = ADDON_NS
+      SF.Refresh(); RunTimers()
+      local cur = SF.result.current
+      local q = cur and cur.todoQuests and cur.todoQuests[1]
+      QID = q and q.id
+      -- Later only asks; nothing moves yet
+      SF.UI.card.later:GetScript('OnClick')(SF.UI.card.later)
+      local ask = SF.UI.laterAsk
+      ASK = SF.UI.secAsk:IsShown() and PlainText(ask.title._text) .. ' | ' .. PlainText(ask.skip.label._text) .. ' | '
+        .. PlainText(ask.skip.desc._text) .. ' | ' .. PlainText(ask.other.label._text)
+      STILL = SF.result.current == cur
+      BACK = SF.UI.laterBack
+      -- the comeback step is further on the route, never this quest's own step
+      BACK_OK = true
+      if BACK then
+        BACK_OK = BACK.steps > SF.COMEBACK_GAP and (BACK.why == 'near' or BACK.why == 'part')
+      end
+      -- Cancel: nothing happens
+      ask.cancel:GetScript('OnClick')(ask.cancel)
+      CANCEL = not SF.UI.secAsk:IsShown() and SF.result.current == cur and StigfinnarenChar.postpone[QID] == nil
+      -- Skip for now: out of the route, in the Later list with when it's back
+      SF.UI.card.later:GetScript('OnClick')(SF.UI.card.later)
+      ask.skip:GetScript('OnClick')(ask.skip); RunTimers()
+      GONE = true
+      for _, s in ipairs({ SF.result.current, unpack(SF.result.upcoming or {}) }) do
+        for _, x in ipairs(s.todoQuests or {}) do if x.id == QID then GONE = false end end
+      end
+      LIST = ''
+      for _, l in ipairs(SF.UI.laterList or {}) do if l.id == QID then LIST = l.note end end
+      -- the step it waits for gets done: it's back on the route
+      local doneKey
+      for _, g in ipairs(SF.sync.guides) do for _, st in ipairs(g.steps) do if st.status == 'done' then doneKey = doneKey or st.key end end end
+      StigfinnarenChar.postpone[QID].after = doneKey
+      SF.Refresh(); RunTimers()
+      BACK_AGAIN = StigfinnarenChar.postpone[QID] == nil
+      ERRS = 0
+      for _, m in pairs(PRINTED) do if m:find('Error in') then ERRS = ERRS + 1 end end
+    """)
+    g = lua.globals()
+    print("        ask: " + str(g.ASK))
+    check(g.ASK and g.ASK.startswith("Later: ") and "Skip for now" in g.ASK and "Back " in g.ASK and g.STILL,
+          "Later opens a question that says when the quest comes back; nothing moves yet")
+    check(g.BACK_OK, "the comeback is a step further on (near the quest again, or the part's end)")
+    check(g.CANCEL, "Cancel leaves everything as it was")
+    check(g.GONE and str(g.LIST).startswith("back"), "Skip for now: out of the route, under Later with when it's back (%s)" % g.LIST)
+    check(g.BACK_AGAIN, "when the step it waits for is done, the quest is back")
     check(g.ERRS == 0, "no errors")
 
 
@@ -2592,7 +3059,7 @@ def social_group_test(tug):
         for _, row in ipairs(SF.UI.rows) do
           local id = row:IsShown() and SF.StepQuest(row.step)
           if id then
-            local c = row.name._color
+            local c = row.dot:IsShown() and row.dot._color or nil
             if c and c[1] ~= SF.color.text[1] then colored = colored + 1 end
             if byQuest[id] and byQuest[id] ~= (c and c[1] .. ',' .. c[2]) then ok = false end
             byQuest[id] = c and c[1] .. ',' .. c[2]
@@ -2619,13 +3086,13 @@ def social_group_test(tug):
         inf[nxt].unlocked, inf[nxt].color = true, SF.QUEST_COLORS[5]
         SF.UI.Render()
         local card, row = SF.UI.card, SF.UI.rows[1]
-        local c = row.name._color or {}
+        local c = row.dot._color or {}
         local u = SF.QUEST_COLORS[5]
         UNLOCK_UI = tostring(card.unlock:IsShown()) .. ' | ' .. PlainText(card.unlock:GetText() or '') .. ' | '
           .. tostring(c[1] == u[1] and c[3] == u[3])
         inf[cur].unlocks, inf[nxt].unlocked, inf[nxt].color = nil, nil, nil
         SF.UI.Render()
-        UNLOCK_UI = UNLOCK_UI .. ' | ' .. tostring(card.unlock:IsShown()) .. '/' .. tostring((row.name._color or {})[1] == SF.color.text[1])
+        UNLOCK_UI = UNLOCK_UI .. ' | ' .. tostring(card.unlock:IsShown()) .. '/' .. tostring(not row.dot:IsShown() or (row.dot._color or {})[1] ~= u[1])
         local pinsSeen = {}
         SF.Map.SetPins({ { step = cur, point = { map = 1429, x = 50, y = 50 }, label = 'a' },
                          { step = nxt, point = { map = 1429, x = 51, y = 50 }, label = 'b', unlocked = true } })
@@ -2982,6 +3449,41 @@ def main():
     load_addon_file(lua, "Router.lua")
     load_addon_file(lua, "XP.lua")
     lua.execute(ROUTER_HELPERS)
+    # a quest ready to hand in, far down TUG's list, with its NPC near the route: handed in on the way
+    lua.execute("""
+      math.randomseed(7)
+      READY = { early = 0, kept = 0, follow = 0, reason = 0, n = 120 }
+      for trial = 1, READY.n do
+        local q = {}
+        for k = 1, 34 do
+          q[k] = S('s' .. k, k % 2 == 0 and 'turnin' or 'accept', { { k % 2 == 0 and 'QT' or 'QA', 100 + k } },
+                   math.random(0, 2000), math.random(0, 2000))
+        end
+        -- the ready hand-in is TUG's 32nd step; its NPC is near one of the first steps
+        local near = q[math.random(1, 20)].pt
+        local R = S('ready', 'turnin', { { 'QT', 999 } }, near.wx + math.random(-80, 80), near.wy + math.random(-80, 80))
+        table.insert(q, 32, R)
+        -- a follow-up TUG takes early, after the ready quest is handed in
+        local F = S('follow', 'accept', { { 'QA', 998 } }, near.wx, near.wy)
+        F.quests[1].after = { 999 }
+        table.insert(q, 3, F)
+        local function pos(route, s) for k, t in ipairs(route) do if t == s then return k end end end
+        local start = P(1000, 1000)
+        local yes = SF.Router.Plan({ queue = q, start = start, point = function(s) return s.pt end, dist = Dist,
+                                     ready = function(s) return s == R end })
+        local no = SF.Router.Plan({ queue = q, start = start, point = function(s) return s.pt end, dist = Dist,
+                                    ready = function() return false end })
+        if pos(yes.route, R) <= 27 then READY.early = READY.early + 1 end
+        if pos(no.route, R) > 27 then READY.kept = READY.kept + 1 end
+        if pos(yes.route, R) < pos(yes.route, F) then READY.follow = READY.follow + 1 end
+        if yes.info[R] and yes.info[R].reasons[1] == 'ready to hand in' then READY.reason = READY.reason + 1 end
+      end
+    """)
+    rd = lua.globals().READY
+    check(rd.early == rd.n and rd.kept == rd.n and rd.reason == rd.n,
+          "a quest ready to hand in near the route is handed in on the way, not later in TUG's order (%d/%d; not ready: stays %d/%d)"
+          % (rd.early, rd.n, rd.kept, rd.n))
+    check(rd.follow == rd.n, "what it opens still comes after it (%d/%d)" % (rd.follow, rd.n))
     lua.execute("""
       -- TUG order: take q1 (0), take q2 (500), do q1 (480), turn in q1 (10), turn in q2 (505)
       A = S('A', 'accept', {{'QA', 1}}, 0, 0)
@@ -3284,6 +3786,7 @@ def main():
 
     smoke_test(files)
     group_test(files)
+    group_theirs_test(files)
     split_group_test(files)
     prereq_test(files)
     group_prereq_test(files)
@@ -3295,6 +3798,9 @@ def main():
     partners_test(files)
     insights_test(files)
     addons_more_test(files)
+    suggestions_test(files)
+    quest_search_test(files)
+    later_ask_test(files)
     setup_test(files)
     guidelime_questie_test(files)
     reward_weights_test(files)

@@ -87,6 +87,7 @@ ICON = {
     "Ability_Hunter_SniperShot": ("#ff7a66", "◎", "#3a1512"),   # target button
     "134400": ("#a8e07a", "⚗", "#1f3317"),                       # quest item (GetItemIcon in the mock)
     "INV_Misc_Bag_08": ("#a8e07a", "⚗", "#1f3317"),
+    "UI-Searchbox-Icon": ("#b9a77a", "⌕", None),                 # the quest search in the title
 }
 # button frames drawn as a plain dark rim instead of a stand-in icon
 RIMS = {"UI-Quickslot2"}
@@ -239,6 +240,8 @@ def screen_html(elems, skip=()):
     for e in draw_order(elems):
         if e["id"] in skip:
             continue
+        if e.get("layer") == "HIGHLIGHT":   # only shown under the mouse
+            continue
         l, w = e["l"], e["r"] - e["l"]
         top, h = SCREEN_H - e["t"], e["t"] - e["b"]
         if e["kind"] == "Texture":
@@ -288,6 +291,7 @@ def minimap_html(pins, facing, zone):
 
 
 def capture(lua, zone="Redridge Mountains"):
+    lua.execute("RunTickers(20)")   # let the done-flash on the Now card fade
     elems = to_py(lua.eval("DumpUI()"))
     pins, facing = lua.eval("DumpMinimap()")
     win = lua.eval("SF.UI.frame and SF.UI.frame._id")
