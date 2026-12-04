@@ -1,9 +1,19 @@
 # Handoff
-Updated: 2026-12-05T02:50+01:00
+Updated: 2026-12-05T03:20+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main, code commit 91b4301 pushed)
-Status: all work since 91b4301 committed and pushed on user request (02:50); ALL TESTS OK, installed; not seen in game
+Status: b14ce9e pushed (all work); clean tree; ALL TESTS OK; not seen in game
 
 ## Latest request and current task
+03:05 user: how to test really well without playing WoW, and what about releasing on
+CurseForge? Answered (no code). Proposed, awaiting go-ahead: (1) static checks in CI - Lua 5.4
+parse / luacheck with WoW globals (catches bad escapes like the logo bug), every API call and
+texture path checked against Classic Era lists, strict mock (unknown fields error); (2) a
+full-guide simulation bot (level 1->60 in the mock, invariants, timing); (3) in-game
+`/sf selftest` + ~15 min smoke checklist; (4) release: LICENSE, .pkgmeta (exclude tests/tools/
+docs/mockup/handoff/memory/PLAN), BigWigs packager GitHub Action on tags -> CurseForge (+Wago),
+TOC fields (X-Curse-Project-ID, @project-version@), beta channel first. Repo has none of these yet.
+Caveats: depends on TUG + Guidelime (never bundle TUG text; check TUG's terms).
+
 02:40 user: Later is a black box; make it two-step with an explanation; and "skip 5 steps is
 just an example - the addon must work out when it's good to do it again". Built (uncommitted,
 ALL TESTS OK, installed, not seen in game):
