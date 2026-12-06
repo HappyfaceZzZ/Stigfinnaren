@@ -128,6 +128,18 @@ function G.OpenQuest(id, point)
   return opened
 end
 function G.LogQuests() return log end
+-- how many quests the log holds, and how many it can hold (20 in classic)
+function G.LogCount()
+  local n = 0
+  for _ in pairs(log) do n = n + 1 end
+  return n
+end
+function G.LogMax()
+  local f = C_QuestLog and C_QuestLog.GetMaxNumQuestsCanAccept
+  local ok, n = false, nil
+  if f then ok, n = pcall(f) end
+  return (ok and type(n) == "number" and n > 0) and n or 20
+end
 
 -- Questie database (optional) ----------------------------------------------
 -- QuestieDB exposes LibQuestieDB.<Quest|Npc|Object|Item>.Get(id, field).

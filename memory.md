@@ -16,6 +16,8 @@ EgnaWowAddons: the user's own WoW addons. Current project: "Stigfinnaren"
   private). Game.lua = all WoW API access; Parser, Sync, Router, XP are pure Lua
   and tested by `tests/run_tests.py` (lupa, Lua 5.1) against the real TUG files;
   `tests/wow_mock.lua` fakes the WoW API + Questie to smoke-test the whole addon.
+  `tests/playthrough.py` levels a bot 1-60 through the whole addon on the user's real
+  QuestieDB (`--quick` is in the suite); use it to find route bugs without playing.
 - Flow: Sync.Run (from game state) -> queue -> Router.Plan (Locate points:
   TUG [G] first, else Questie spawns) -> UI + Map (arrow, HBD pins). Main.lua
   re-syncs on quest/XP events and only re-plans the route when you move 40 yd.

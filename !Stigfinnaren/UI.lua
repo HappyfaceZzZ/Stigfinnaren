@@ -1144,6 +1144,19 @@ function UI.WhereText(step, r)
   return name
 end
 
+
+-- "Quest log full (20/20): new quests wait. Not on the route: X, Y"
+function UI.LogFullText(full, G)
+  local t = string.format("Quest log full (%d/%d): new quests wait until you hand in.", full.count, full.max)
+  local names = {}
+  for i, id in ipairs(full.idle or {}) do
+    if i > 3 then names[#names + 1] = "+" .. (#full.idle - 3) .. " more"; break end
+    names[#names + 1] = G.QuestName(id)
+  end
+  if #names > 0 then t = t .. " Not on the route, safe to drop: " .. table.concat(names, ", ") end
+  return t
+end
+
 function UI.Render()
   local r, x = UI.result, UI.extra or {}
   if not (UI.frame and r) then return end
@@ -1273,9 +1286,10 @@ function UI.Render()
     if card.SetBackdropBorderColor then card:SetBackdropBorderColor(C.line[1], C.line[2], C.line[3], 1) end
     card.verb:SetText("")
     card.dist:SetText("")
-    card.title:SetText(UI.emptyTitle or "All done!")
+    local full = r.logFull
+    card.title:SetText(full and "Quest log full" or UI.emptyTitle or "All done!")
     card.title:SetTextColor(C.text[1], C.text[2], C.text[3])
-    card.where:SetText(UI.emptyText or "No steps left in the guide.")
+    card.where:SetText(full and UI.LogFullText(full, G) or UI.emptyText or "No steps left in the guide.")
   end
   y = -42 - 17
 
@@ -1294,6 +1308,10 @@ function UI.Render()
   end
 
   local tip = step and step.notes and step.notes[#step.notes]
+  -- a full log holds back new quests: say so, and which quests are only taking room
+  if step and r.logFull then
+    tip = SF.Colorize(UI.LogFullText(r.logFull, G), C.gold) .. ((tip and tip ~= "") and ("\n" .. tip) or "")
+  end
   if tip and tip ~= "" then
     card.tip:SetText(tip)
     card.tip:ClearAllPoints(); card.tip:SetPoint("TOPLEFT", 8, y); card.tip:SetPoint("TOPRIGHT", -8, y)

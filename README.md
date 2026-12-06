@@ -459,6 +459,18 @@ TUG files, and the whole addon on a fake WoW (`tests/wow_mock.lua`): events, fra
 dialogs, flight masters, vendors, secure buttons and the options page.
 
 ```powershell
+python tests\playthrough.py            # level 1 to 60 (about 90 s)
+python tests\playthrough.py --quick    # level 1 to 6, also part of run_tests
+```
+
+The play-through bot levels a human warrior through the whole addon, on a world built from
+your installed QuestieDB: it walks to each Now step, takes, kills and hands in, gains real
+quest XP, and sometimes presses Later. The quest log holds 20 quests, like the game. The
+report covers stuck steps, errors, a full quest log, quests left in the log, steps with no
+place on the map, Later outcomes and refresh times. It passes when nothing broke; TUG
+running out of solo steps before 60 (dungeons, elites, slow chains) is reported, not failed.
+
+```powershell
 python tests\render_ui.py
 python tools\make_readme_images.py
 ```

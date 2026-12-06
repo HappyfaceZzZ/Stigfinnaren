@@ -79,6 +79,9 @@ local RESCUABLE = { [OUTGROWN] = true, [GRAY] = true, valfri = true }
 local DUNGEON_RUN = "dungeon run (you haven't said yes to it)"
 S.DUNGEON_RUN = DUNGEON_RUN
 
+-- a full quest log: new quests wait until you hand something in (not a real skip)
+local LOG_FULL = "quest log full"
+S.LOG_FULL = LOG_FULL
 local NOT_OFFERED = "not offered to you (Questie: /sf quest <id> says why)"
 S.NOT_OFFERED = NOT_OFFERED
 
@@ -117,6 +120,7 @@ local function questState(q, guide, player, Game, ctx)
     end
   else -- QA
     if Game.IsCompleted(id) or inLog then return "done" end
+    if ctx.logFull then return "skip", LOG_FULL end
   end
 
   if inLog then
@@ -226,6 +230,9 @@ function S.Run(guides, Game, store)
   local selected = S.SelectGuides(guides, player, Game)
   local ctx = { later = later, avoid = avoid, group = group, notNow = store.notNow, postpone = store.postpone,
                 dungeonYes = store.dungeonYes, blocked = {}, rescue = {} }
+  local logN = Game.LogCount and Game.LogCount() or 0
+  local logMax = Game.LogMax and Game.LogMax() or 20
+  ctx.logFull = logN >= logMax
 
   -- pass 1: quest steps and checkable steps. Run again when prerequisites change
   -- the picture (a follow-up you can't reach, or an old quest that opens a good one).
@@ -254,6 +261,23 @@ function S.Run(guides, Game, store)
   S.Pass2(selected)
   local result = S.Collect(selected, player, Game, store.guideFrom)
   result.rescue = ctx.rescue
+  if ctx.logFull then
+    -- quests in your log that no step left in the route does anything with: the ones to drop
+    local used = {}
+    for _, g in ipairs(selected) do
+      for _, step in ipairs(g.steps) do
+        if step.status == "todo" then
+          for _, q in ipairs(step.todoQuests or {}) do used[q.id] = true end
+        end
+      end
+    end
+    local idle = {}
+    for id in pairs(Game.LogQuests and Game.LogQuests() or {}) do
+      if not used[id] then idle[#idle + 1] = id end
+    end
+    table.sort(idle)
+    result.logFull = { count = logN, max = logMax, idle = idle }
+  end
   return result
 end
 
@@ -482,7 +506,18 @@ function S.Collect(selected, player, Game, from)
       end
     end
   end
+  -- the Take is only held back by a full log: its steps wait too (not a skip)
+  local held = {}
+  for _, g in ipairs(selected) do
+    for _, step in ipairs(g.steps) do
+      for _, q in ipairs(step.quests) do
+        if q.kind == "QA" and q.reason == LOG_FULL and notHad[q.id] then held[q.id] = true; notHad[q.id] = nil end
+      end
+    end
+  end
+  dropOrphans(held, LOG_FULL)
   dropOrphans(notHad, "not in your quest log")
+  local ordered, firstGi = {}, nil
   for gi, g in ipairs(selected) do
     for _, step in ipairs(g.steps) do
       if step.status ~= "na" then
@@ -498,23 +533,54 @@ function S.Collect(selected, player, Game, from)
           end
         end
       elseif step.status == "todo" then
-        if #result.queue < 60 then result.queue[#result.queue + 1] = step end
-        if not result.current then
-          result.current = step
-          result.guide = g
-          result.guideIndex = gi
-        elseif #result.upcoming < 8 then
-          result.upcoming[#result.upcoming + 1] = step
-        end
-      elseif step.status == "skip" and #step.quests > 0 and step.reason ~= "Later"
-          and (not result.guideIndex or gi <= result.guideIndex) then
+        ordered[#ordered + 1] = { step = step, g = g, gi = gi }
+        firstGi = firstGi or gi
+      elseif step.status == "skip" and #step.quests > 0 and step.reason ~= "Later" and step.reason ~= LOG_FULL
+          and (not firstGi or gi <= firstGi) then
         for _, q in ipairs(step.quests) do
-          if q.state == "skip" and q.reason ~= "optional" and not seenSkip[q.id] then
+          if q.state == "skip" and q.reason ~= "optional" and q.reason ~= LOG_FULL and not seenSkip[q.id] then
             seenSkip[q.id] = true
             result.skipped[#result.skipped + 1] = { step = step, quest = q, reason = q.reason }
           end
         end
       end
+    end
+  end
+
+  -- a Do or Turn-in for a quest you don't have yet waits for its Take (TUG hands in a
+  -- quest or two a part before it takes them); the router only keeps that order nearby
+  local takeAt = {}
+  for i, o in ipairs(ordered) do
+    for _, q in ipairs(o.step.todoQuests or {}) do
+      if q.kind == "QA" and not takeAt[q.id] then takeAt[q.id] = i end
+    end
+  end
+  local waitFor = {}
+  for i, o in ipairs(ordered) do
+    local at
+    for _, q in ipairs(o.step.todoQuests or {}) do
+      local t = q.kind ~= "QA" and takeAt[q.id]
+      if t and t > i and not Game.LogQuest(q.id) and not Game.IsCompleted(q.id) then
+        at = math.max(at or 0, t)
+      end
+    end
+    if at then
+      waitFor[at] = waitFor[at] or {}
+      table.insert(waitFor[at], o)
+      o.moved = true
+    end
+  end
+  local final = {}
+  for i, o in ipairs(ordered) do
+    if not o.moved then final[#final + 1] = o end
+    for _, w in ipairs(waitFor[i] or {}) do final[#final + 1] = w end
+  end
+  for _, o in ipairs(final) do
+    if #result.queue < 60 then result.queue[#result.queue + 1] = o.step end
+    if not result.current then
+      result.current, result.guide, result.guideIndex = o.step, o.g, o.gi
+    elseif #result.upcoming < 8 then
+      result.upcoming[#result.upcoming + 1] = o.step
     end
   end
 

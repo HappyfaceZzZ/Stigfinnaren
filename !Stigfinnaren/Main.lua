@@ -274,6 +274,26 @@ local function addedSteps(sync)
     if not from[id] then ids[#ids + 1] = id end
     from[id] = "focus"   -- added by you and part of the focus: it's on the Focus route
   end
+  -- finished quests in your log that no step in the guide hands in (TUG takes a few and
+  -- hands them in only in the other faction's files): a hand-in of their own, or they
+  -- sit in the log for good. Later works on them like on any TUG step.
+  if sync and sync.guides then
+    local inGuide = {}
+    for _, g in ipairs(sync.guides) do
+      for _, st in ipairs(g.steps) do
+        if st.status == "todo" then
+          for _, q in ipairs(st.todoQuests or {}) do inGuide[q.id] = true end
+        end
+      end
+    end
+    local wait = StigfinnarenChar.postpone or {}
+    for id, lq in pairs(G.LogQuests() or {}) do
+      if lq.complete and not from[id] and not inGuide[id] and not StigfinnarenChar.later[id]
+          and not notNow[id] and not wait[id] then
+        ids[#ids + 1] = id; from[id] = "log"
+      end
+    end
+  end
   table.sort(ids)
   for _, id in ipairs(ids) do
     if G.IsCompleted(id) then
@@ -297,6 +317,7 @@ local function addedSteps(sync)
             addedCache[key] = s
           end
           s.focus = from[id] == "focus"
+          s.fromLog = from[id] == "log"
           out[#out + 1] = s
         end
       end
@@ -867,6 +888,8 @@ local function plan(sync)
     for _, s in ipairs(extras) do e[#e + 1] = s end
     for _, s in ipairs(added) do e[#e + 1] = s end
     extras = e
+    -- TUG has nothing left: your own steps are the route
+    if #queue == 0 then queue, extras = extras, {} end
   end
 
   local planner = view and GP.Planner(me, G.LeaderName())
@@ -1447,7 +1470,7 @@ UI.onLater = function(step)
       return SF.Refresh()
     end
   end
-  if step.added then
+  if step.added and not step.fromLog then
     -- a quest you added: Later takes it out of the route again
     for _, q in ipairs(step.todoQuests or {}) do StigfinnarenChar.added[q.id] = nil end
     return SF.Refresh()
@@ -1467,7 +1490,7 @@ UI.laterKind = function(step)
   if fids then
     for _, q in ipairs(step.todoQuests or {}) do if fids[q.id] then return "focus" end end
   end
-  if step.added then return "added" end
+  if step.added and not step.fromLog then return "added" end
   return inParty() and "session" or "group"
 end
 -- Later -> "Skip for now": when is it good to do this quest after all? When the route comes

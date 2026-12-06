@@ -2429,6 +2429,78 @@ def later_ask_test(tug):
     check(g.ERRS == 0, "no errors")
 
 
+def log_full_test():
+    print("\n24f) A full quest log holds new quests back; a hand-in waits for its Take")
+    lua = new_lua()
+    load_addon_file(lua, "Parser.lua")
+    load_addon_file(lua, "Sync.lua")
+    lua.execute(FAKE_GAME)
+    lua.execute("""
+      local text = '[N 20-22 Test]\\n[QA101] Take one\\n[QT102] Hand in two\\n[QA102] Take two\\n'
+        .. '[QC101] Do one\\n[QT101] Hand in one\\n'
+      G1 = { SF.Parser.ParseGuide(text, 1) }
+      local function game(n, extra)
+        local log = {}
+        for i = 1, n do log[900 + i] = { complete = false, objectives = {} } end
+        for id, q in pairs(extra or {}) do log[id] = q end
+        local G = MakeGame({ level = 20, log = log })
+        G.LogQuests = function() return log end
+        G.LogCount = function() local c = 0; for _ in pairs(log) do c = c + 1 end; return c end
+        G.LogMax = function() return 20 end
+        return G
+      end
+      local function order(r)
+        local out = {}
+        for _, s in ipairs(r.queue) do out[#out + 1] = SF.Sync.Label(s, GAME) end
+        return table.concat(out, ' / ')
+      end
+      GAME = game(0)
+      local r = SF.Sync.Run(G1, GAME, { later = {}, sticky = {} })
+      ROOM = order(r); ROOM_FULL = r.logFull
+      GAME = game(20)
+      r = SF.Sync.Run(G1, GAME, { later = {}, sticky = {} })
+      FULL = order(r); FULL_INFO = r.logFull
+      FULL_SKIPPED = #r.skipped
+      -- full, but quest 101 is already in the log: its own steps go on
+      GAME = game(19, { [101] = { complete = false, objectives = {} } })
+      r = SF.Sync.Run(G1, GAME, { later = {}, sticky = {} })
+      HAS = order(r); HAS_IDLE = #r.logFull.idle
+    """)
+    g = lua.globals()
+    print("        room: " + str(g.ROOM))
+    print("        full: " + str(g.FULL))
+    print("        full, 101 in log: " + str(g.HAS))
+    check(str(g.ROOM).index("Take: Quest 102") < str(g.ROOM).index("Turn in: Quest 102") and g.ROOM_FULL is None,
+          "a hand-in TUG puts before its Take waits until the quest is taken")
+    check("Take" not in str(g.FULL) and g.FULL_INFO.count == 20 and g.FULL_INFO.max == 20,
+          "20/20 in the log: no Take on the route, and the result says the log is full")
+    check(g.FULL_SKIPPED == 0, "quests held by a full log are not listed as skipped")
+    check(g.FULL_INFO.idle[1] == 901 and len(list(g.FULL_INFO.idle.values())) == 20,
+          "log quests no step uses are named as safe to drop")
+    check("Do: Quest 101" in str(g.HAS) and "Take" not in str(g.HAS) and g.HAS_IDLE == 19,
+          "a quest already in a full log keeps its own steps")
+
+
+def playthrough_quick(wow):
+    """The play-through bot (tests/playthrough.py) to level 6: a real level-up on the real
+    TUG and QuestieDB, through the whole addon. Skipped without QuestieDB."""
+    print("\n40) Play-through bot, quick (level 1 to 6)")
+    import subprocess
+    qdb = os.path.join(wow, "_forever_", "Interface", "AddOns", "QuestieDB")
+    if not os.path.isdir(qdb):
+        print("        QuestieDB not installed: skipped")
+        return
+    here = os.path.dirname(os.path.abspath(__file__))
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    p = subprocess.run([sys.executable, "-W", "ignore", os.path.join(here, "playthrough.py"), "--quick", "--wow", wow],
+                       capture_output=True, text=True, encoding="utf-8", env=env)
+    for l in p.stdout.splitlines():
+        if l.startswith(("End:", "Level ", "Stuck", "Errors")):
+            print("        " + l)
+    check(p.returncode == 0, "the bot levels to 6 with no errors, no stuck step and no full log"
+          + ("" if p.returncode == 0 else ": " + (p.stdout + p.stderr)[-400:]))
+
+
 def setup_test(tug):
     print("\n25) First-time setup")
     lua = new_lua()
@@ -3801,11 +3873,13 @@ def main():
     suggestions_test(files)
     quest_search_test(files)
     later_ask_test(files)
+    log_full_test()
     setup_test(files)
     guidelime_questie_test(files)
     reward_weights_test(files)
     attune_test(files)
     social_group_test(files)
+    playthrough_quick(args.wow)
 
     print("\n" + ("ALL TESTS OK" if not failures else "%d TEST(S) FAILED" % len(failures)))
     sys.exit(1 if failures else 0)
