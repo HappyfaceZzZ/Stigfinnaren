@@ -71,8 +71,7 @@ end
 
 -- Best spot. o = { player, start, Game, spawns(npcId) -> points, need, pace, speed, groupSize }
 -- returns { npc, name, level, point, perKill, kills, secs } or nil
-function GR.Best(o)
-  if not (GR.byLevel and o.start) then return nil end
+local function bestWithin(o, range)
   local p, Game = o.player, o.Game
   local seen, cand = {}, {}
   -- mobs your level and 1 below give the best XP per second; 2 below still ok
@@ -92,7 +91,7 @@ function GR.Best(o)
       local seed, seedD
       for _, pt in ipairs(pts) do
         local d = Game.Distance(o.start, pt)
-        if d and d <= GR.RANGE and (not seedD or d < seedD) then seed, seedD = pt, d end
+        if d and d <= range and (not seedD or d < seedD) then seed, seedD = pt, d end
       end
       if seed then
         local n = 0
@@ -119,6 +118,13 @@ function GR.Best(o)
     end
   end
   return best
+end
+
+-- nothing within GR.RANGE (just after a flight, say): the best spot further away on the
+-- same continent, the way there counted in its time
+function GR.Best(o)
+  if not (GR.byLevel and o.start) then return nil end
+  return bestWithin(o, GR.RANGE) or bestWithin(o, math.huge)
 end
 
 return GR

@@ -15,7 +15,8 @@ local function questsOf(step)
   return (step.todoQuests and #step.todoQuests > 0) and step.todoQuests or step.quests or {}
 end
 
--- Item to use: Questie's item that starts the quest work (sourceItemId) or that the
+-- Item to use: an item in your bags that starts the quest (Take steps), Questie's item that
+-- starts the quest work (sourceItemId) or that the
 -- quest needs (requiredSourceItems), if you carry it and it has a "Use:" effect.
 function B.ItemFor(steps, Game)
   for k = 1, math.min(#steps, B.LOOK_AHEAD + 1) do
@@ -27,6 +28,13 @@ function B.ItemFor(steps, Game)
         if type(src) == "number" and src > 0 then cands[#cands + 1] = src end
         local req = Game.Questie(q.id, "requiredSourceItems")
         if type(req) == "table" then for _, i in ipairs(req) do cands[#cands + 1] = i end end
+        -- an item that starts the quest: using it opens the quest
+        if s.kind == "accept" and q.kind == "QA" then
+          local by = Game.Questie(q.id, "startedBy")
+          for _, i in ipairs(type(by) == "table" and type(by[3]) == "table" and by[3] or {}) do
+            if Game.ItemCount(i) > 0 then return i, q.id end
+          end
+        end
         for _, item in ipairs(cands) do
           if Game.ItemCount(item) > 0 and Game.ItemUsable(item) then return item, q.id end
         end

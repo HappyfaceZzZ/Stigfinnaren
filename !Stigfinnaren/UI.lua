@@ -987,11 +987,16 @@ local function rowMeta(step, inf)
   local where = inf and inf.reasons and inf.reasons[1]
   if where and (where:find("^inside ") or where == "no place on the map") then return where end
   local parts = {}
+  -- in a group: a step only the others need says whose it is
+  local grp = inf and inf.group
+  if grp and grp.mine == false and grp.who then parts[#parts + 1] = SF.Colorize("for " .. grp.who, C.later) end
   local xp = inf and xpText(inf.xp, inf.xpExact)
   if xp then parts[#parts + 1] = SF.Colorize(xp .. " xp", { 0.66, 0.60, 0.88 }) end
   if inf and inf.secs then parts[#parts + 1] = minutes(inf.secs) end
   return table.concat(parts, "  ")
 end
+
+UI.RowMeta = rowMeta
 
 -- Guide menu: every TUG part for you; click one to start the route there -----------------
 local MENU_ROWS = 18
@@ -1111,7 +1116,19 @@ function UI.NpcFor(step, G)
   local by = G.Questie(qs[1].id, field)
   local npc = type(by) == "table" and by[1] and by[1][1]
   local name = npc and G.Npc(npc, "name")
-  return type(name) == "string" and name ~= "" and name or nil
+  if type(name) == "string" and name ~= "" then return name end
+  -- a quest an item starts: use it from your bags, or where it drops
+  local item = field == "startedBy" and type(by) == "table" and type(by[3]) == "table" and by[3][1]
+  if item then
+    local iname = G.Item(item, "name")
+    iname = type(iname) == "string" and iname ~= "" and iname or ("item " .. item)
+    if G.ItemCount and G.ItemCount(item) > 0 then return "Use " .. iname .. " from your bags" end
+    local from = (G.Item(item, "npcDrops") or {})[1]
+    local who = from and G.Npc(from, "name")
+    if type(who) == "string" and who ~= "" then return iname .. ", drops from " .. who end
+    return iname .. " (a drop)"
+  end
+  return nil
 end
 
 local function zoneName(point)
@@ -1121,6 +1138,13 @@ end
 
 -- the line under the quest: "Foreman Oslow - Redridge Mountains", or why it is taken early
 function UI.NowWhere(step, inf, r, G)
+  if step.via and step.cut then
+    -- "Fly to X" put before a far step: from where, and the time it saves
+    local cut = step.cut
+    return string.format("From %s  -  %s", cut.from:match("^([^,]+)") or cut.from,
+      SF.Colorize(string.format("~%d min, not %d walking", math.max(1, math.floor(cut.secs / 60 + 0.5)),
+        math.floor(cut.walk / 60 + 0.5)), C.info))
+  end
   local parts = {}
   local npc = UI.NpcFor(step, G)
   if npc then parts[#parts + 1] = SF.Colorize(npc, C.text) end
@@ -1429,6 +1453,9 @@ function UI.Render()
       if qc then row.dot:SetVertexColor(qc[1], qc[2], qc[3], 1) end
       -- the quest's name a bit tinted with its color: calm, but the link to the map stays
       local nc = qc and { C.text[1] * 0.6 + qc[1] * 0.4, C.text[2] * 0.6 + qc[2] * 0.4, C.text[3] * 0.6 + qc[3] * 0.4 } or C.text
+      -- only the others need it: dimmed, yours stand out
+      local theirs = si and si.group and si.group.mine == false
+      if theirs then nc = C.muted end
       row.name:SetTextColor(nc[1], nc[2], nc[3])
       row.meta:SetText(rowMeta(s, si))
       local grouped = false

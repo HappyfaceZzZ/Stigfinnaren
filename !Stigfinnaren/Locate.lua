@@ -55,6 +55,20 @@ local function giverPoints(list, Game)
   return pts
 end
 
+-- a quest an item starts: where the item drops (mobs or objects), unless you already carry it
+-- (then `true`: it starts wherever you are)
+local function starterItems(list, Game)
+  local pts = {}
+  if type(list) ~= "table" or type(list[3]) ~= "table" then return pts, false end
+  for _, item in ipairs(list[3]) do
+    if Game.ItemCount and Game.ItemCount(item) > 0 then return pts, true end
+    for _, npc in ipairs(Game.Item(item, "npcDrops") or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
+    for _, ob in ipairs(Game.Item(item, "objectDrops") or {}) do addAll(pts, spawnsOf("obj", ob, Game)) end
+  end
+  return pts, false
+end
+L.StarterItems = starterItems
+
 -- objectives: [1] creatures {{npcId, text}}, [2] objects {{objId, text}},
 -- [3] items {{itemId, text}}, [5] kill credit {{{npcIds}, baseNpc, text}}
 -- An objective you have finished (its line in your quest log is done), found by name:
@@ -151,7 +165,17 @@ function L.Point(step, ref, Game)
 
   local pts = {}
   for _, q in ipairs(qs) do
-    if q.kind == "QA" then addAll(pts, giverPoints(Game.Questie(q.id, "startedBy"), Game))
+    if q.kind == "QA" then
+      local by = Game.Questie(q.id, "startedBy")
+      local g = giverPoints(by, Game)
+      if #g == 0 then
+        local drops, carried = starterItems(by, Game)
+        -- in your bags: right where you are (or will be); else where the item drops
+        if carried and ref then return { map = ref.map, x = ref.x, y = ref.y, wx = ref.wx, wy = ref.wy, inst = ref.inst, radius = 0, here = true } end
+        local a = #drops > 0 and area(drops, ref, Game)
+        if a then pts[#pts + 1] = a end
+      end
+      addAll(pts, g)
     elseif q.kind == "QT" then addAll(pts, giverPoints(Game.Questie(q.id, "finishedBy"), Game))
     else
       local objectives = Game.Questie(q.id, "objectives")

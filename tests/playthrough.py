@@ -332,6 +332,7 @@ def main():
     ap.add_argument("--max-moves", type=int, default=6000)
     ap.add_argument("--to-level", type=int, default=60)
     ap.add_argument("--zone-secs", type=int, default=180, help="time one trip to another zone costs")
+    ap.add_argument("--trace", default="", help="print every Now step between two levels, e.g. 30-37")
     ap.add_argument("--old-handins-now", action="store_true",
                     help="compare: far hand-ins from old parts don't wait for the route")
     args = ap.parse_args()
@@ -369,6 +370,7 @@ def main():
     lua.execute(PLAY)
     lua.execute("FireEvent('PLAYER_LOGIN'); RunTimers(); SF.Refresh(); RunTimers()")
 
+    trace = [int(x) for x in args.trace.split("-")] if args.trace else None
     errors, stuck, times = {}, [], []
     same_key, same_n = None, 0
     walked_total = 0.0
@@ -401,6 +403,9 @@ def main():
               elseif s.todoQuests and #s.todoQuests > 0 then SF.UI.onLater(s)
               else StigfinnarenChar.sticky[s.key] = true; SF.Refresh() end
             """)
+        if trace and trace[0] <= g.PLAYER.level <= trace[1]:
+            print("    [%d %d/%d %.2fh] %s" % (g.PLAYER.level, g.PLAYER.xp, g.PLAYER.xpMax,
+                  (lua.eval("NOW") - NOW0) / 3600, last_label))
         did, walked = lua.eval("BotStep")(rng.random())
         walked_total += walked or 0
         lua.execute("STEPS_DONE = STEPS_DONE + 1")
@@ -448,7 +453,7 @@ def main():
         len(states), later_done, later_back, later_wait))
     nopoint = [str(x) for x in lua.eval("NOPOINT").values()]
     print("Now steps with no place on the map: %d of %d" % (len(nopoint), moves))
-    for s_ in nopoint[:8]:
+    for s_ in (nopoint if args.trace else nopoint[:8]):
         print("   " + s_)
     answers = [str(x) for x in lua.eval("DUNGEON_ANSWERS").values()]
     print("Dungeon runs asked: %d (%d yes)" % (len(answers), sum(1 for a_ in answers if a_.startswith("yes"))))

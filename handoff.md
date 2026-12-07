@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-07 (group: the leader's part decides)
+Updated: 2026-12-07 (flight shortcut)
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: bot slice committed and pushed on 12-06 (user said "Ja, pusha")
 
@@ -111,6 +111,32 @@ Sync leftover, else level > part maxLevel); catch-up Yes: a step the behind play
 only if old for them too; a picked part: only Sync's flags. No planner: old for everyone.
 Main computes planner/catchup before Defer. Catch-up card and "Playing as usual" chat line say
 No = the route follows the leader's part. Test 24j extended. ALL TESTS OK. User: "Commit and push" - done.
+
+12-07 flight shortcut (user screenshot: Stormwind, Now = hand in at Redridge, walk 9 min:
+"how come the addon dont know that we can fly to redridge??"; then "fly should be its own DO
+step"). Cause: only TUG "[F x]" steps used flights. Built (UNCOMMITTED, INSTALLED, ALL TESTS OK):
+Chores.FlightShortcut(from,to,Dist,speed) over known named taxi nodes (char.taxi, not @here):
+walk->A + 45 s + A->B at 25 yd/s + walk B->step; used if it saves >=120 s. Main: before the
+route's first step (not fly/hearth/xp, not on a taxi) it puts a step {kind="fly", via=true,
+key="via:"..first.key, fly=B, cut, target}; arrow -> flight master A; ETA split (flight on the
+fly step, B->step on the target). Card line "From A - ~N min, not M walking". Existing fly
+logic: auto-picks B at the taxi map, done on landing/arrival, Done = walk instead (sticky).
+Tests FLYCUT + FLYSTEP. Needs the destination known (taxi map opened once).
+
+12-07 QoL/bug hunt (user: "more QoL and maybe bugfixes?"). Pushed up to 39e6e59 before this.
+Built (UNCOMMITTED, INSTALLED), ALL TESTS OK:
+- Quests an item starts (startedBy[3]): Locate.Point -> where the item drops (npc/object
+  drops), or {here=true} at ref if in your bags; Buttons.ItemFor offers the starter item on
+  Take steps; UI.NpcFor says "Use X from your bags" / "X, drops from <mob>". Test in 29.
+- Grind.Best: nothing within GR.RANGE 1800 -> best spot anywhere on the continent (travel
+  counted). Test after the grind spot check.
+- Group: Next rows only others need say "for <name>" (UI.RowMeta, exposed) and are dimmed;
+  GP.Annotate sets a.mine. Test in 15c.
+- Bot: --trace L1-L2 prints every Now step in a level range (and lists all no-point steps).
+Bot seed 1: level 60, 34.0 h (32.9 before; 4 vs 5 dungeon yes, noise), 0 stuck/errors; Now
+steps without a map point 89 -> 58. Found, not fixed: bot is ~5 levels under TUG pace at
+31-37 (TUG "Grind till [XP37]" then shows a 6-level grind) - the bot's kill-XP model, not the
+addon. Dungeon Do steps still have no point (entrance would need dungeon coords).
 
 ## Repository state
 HEAD a3ac289 (pushed; feature work in b14ce9e). Uncommitted, all from this slice:

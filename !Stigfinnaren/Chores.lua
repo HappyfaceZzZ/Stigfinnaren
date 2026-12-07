@@ -534,6 +534,52 @@ function C.NearestFlightMaster(from, Dist)
   return best and { wx = best.wx, wy = best.wy, inst = best.inst, map = best.map, x = best.x, y = best.y, radius = 0 } or nil
 end
 
+-- Flight shortcut: walk to a flight point you know, fly to the known point nearest the
+-- step, walk the rest. Returns { point, from, to, secs, walk } when that saves real time.
+C.FLY_YPS = 25        -- yards per second on a gryphon, counting the bends in the path
+C.FLY_OVERHEAD = 45   -- seconds: talk to the flight master, take off, land
+C.FLY_MIN_SAVE = 120  -- seconds a flight must save before it is worth the trouble
+function C.KnownNamed()
+  local out = {}
+  for name, p in pairs(char().taxi or {}) do
+    if type(name) == "string" and not name:find("^@here:") and p.wx then
+      out[#out + 1] = { name = name, wx = p.wx, wy = p.wy, inst = p.inst }
+    end
+  end
+  table.sort(out, function(a, b) return a.name < b.name end)
+  return out
+end
+
+function C.FlightShortcut(from, to, Dist, speed, known)
+  if not (from and to and Dist) then return nil end
+  speed = math.max(1, speed or 7)
+  local direct = Dist(from, to)
+  if not direct then return nil end
+  local walk = math.max(0, direct - (to.radius or 0)) / speed
+  if walk < C.FLY_MIN_SAVE + C.FLY_OVERHEAD then return nil end
+  known = known or C.KnownNamed()
+  local best
+  for _, a in ipairs(known) do
+    local da = Dist(from, a)
+    if da and da / speed < walk then
+      for _, b in ipairs(known) do
+        if b ~= a then
+          local db, ab = Dist(b, to), Dist(a, b)
+          if db and ab then
+            local last = math.max(0, db - (to.radius or 0)) / speed
+            local secs = da / speed + C.FLY_OVERHEAD + ab / C.FLY_YPS + last
+            if not best or secs < best.secs then best = { a = a, b = b, secs = secs, last = last } end
+          end
+        end
+      end
+    end
+  end
+  if not best or walk - best.secs < C.FLY_MIN_SAVE then return nil end
+  local a = best.a
+  return { point = { wx = a.wx, wy = a.wy, inst = a.inst, radius = 0 }, from = a.name, to = best.b.name,
+           secs = best.secs, walk = walk, last = best.last }
+end
+
 -- A "Fly to X" step is done when you're in X: its zone (or the town in it) is where you are.
 function C.FlyArrived(dest, zone, subzone)
   if not dest or dest == "" then return false end

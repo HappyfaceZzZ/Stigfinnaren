@@ -295,6 +295,11 @@ def smoke_test(tug):
       local start = { wx = 2420, wy = 650, inst = 0, radius = 0 }
       GBEST = SF.Grind.Best({ player = SF.Game.Player(), start = start, Game = SF.Game, need = 5000,
                               spawns = function(id) return SF.Locate.Spawns(id, SF.Game) end, speed = 7, groupSize = 1 })
+      -- far from every spot (just off a flight): the best one further away, not none
+      local farStart = { wx = 2420 + SF.Grind.RANGE + 3000, wy = 650, inst = 0, radius = 0 }
+      local gfar = SF.Grind.Best({ player = SF.Game.Player(), start = farStart, Game = SF.Game, need = 5000,
+                                   spawns = function(id) return SF.Locate.Spawns(id, SF.Game) end, speed = 7, groupSize = 1 })
+      GFAR = gfar and gfar.name
       XPSTEP = { kind = 'xp', xp = 22, grind = GBEST, quests = {} }
       GLABEL = SF.Sync.Label(XPSTEP, SF.Game)
       HEARTH_CD = 600
@@ -307,6 +312,7 @@ def smoke_test(tug):
     if best is not None:
         print("        %s: ~%d kills, %d XP each, about %d min" % (best.name, best.kills, best.perKill, -(-best.secs // 60)))
     check(g.GLABEL.startswith("Grind: Blackrock Grunt"), "the grind step says where: " + g.GLABEL)
+    check(g.GFAR == "Blackrock Grunt", "no spot within range: the grind step still gets the best one further away (%s)" % g.GFAR)
     check("ready in 10 min" in g.HLABEL, "hearth on cooldown is shown: " + g.HLABEL)
 
 
@@ -604,7 +610,13 @@ def group_theirs_test(tug):
     for name, lua in players.items():
         errors = [m for m in lua.globals().PRINTED.values() if "Error in" in m]
         check(not errors, name + ": no errors" + ("" if not errors else ": " + errors[0]))
-
+    # a Next row only the others need says whose it is; yours say nothing extra
+    ras.execute("""
+      ROW_THEIRS = SF.UI.RowMeta({}, { group = { who = 'Kalle', mine = false }, secs = 60 })
+      ROW_MINE = SF.UI.RowMeta({}, { group = { who = 'Rasmus', mine = true }, secs = 60 })
+    """)
+    rt, rm = str(ras.globals().ROW_THEIRS), str(ras.globals().ROW_MINE)
+    check("for Kalle" in rt and "for " not in rm, "a Next row only a friend needs says \"for Kalle\" (%s | %s)" % (rt, rm))
 
 def split_group_test(tug):
     print("\n15b) Split group: different TUG parts, far apart (who waits, what the one ahead does)")
@@ -3256,6 +3268,35 @@ def social_group_test(tug):
                                 ['Other continent'] = { wx = 10, wy = 0, inst = 1 } }
       local fm = CH.NearestFlightMaster({ wx = 0, wy = 0, inst = 0 }, SF.Game.Distance)
       FLY = FLY .. ' | ' .. tostring(fm and fm.wx)
+      -- far away: walk to a known flight point, fly to the one nearest the step; close by: walk
+      local o = { wx = 0, wy = 0, inst = 0 }
+      local cut = CH.FlightShortcut(o, { wx = 5100, wy = 0, inst = 0 }, SF.Game.Distance, 7)
+      FLYCUT = tostring(cut and cut.from) .. '>' .. tostring(cut and cut.to) .. ' ' .. tostring(cut and math.floor(cut.secs))
+        .. ' | ' .. tostring(CH.FlightShortcut(o, { wx = 300, wy = 0, inst = 0 }, SF.Game.Distance, 7))
+        .. ' | ' .. tostring(CH.FlightShortcut(o, { wx = 2600, wy = 0, inst = 0 }, SF.Game.Distance, 7))
+        .. ' | ' .. PlainText(SF.UI.NowWhere({ kind = 'fly', via = true, cut = cut, guide = SF.UI.result.current.guide }, {}, nil, SF.Game))
+      -- in the route: a far Now step gets "Fly to X" before it; Done on it walks instead
+      do
+        local cur0 = SF.UI.result.current
+        local ci = SF.UI.extra and SF.UI.extra.info and SF.UI.extra.info[cur0]
+        local px, py, pi = SF.Game.PlayerWorld()
+        local oldSpeed = SF.Game.Speed
+        if ci and ci.point and px then
+          StigfinnarenChar.taxi = { ['Here Town, Zone'] = { wx = px + 5, wy = py, inst = pi },
+                                    ['There Town, Zone'] = { wx = ci.point.wx, wy = ci.point.wy, inst = ci.point.inst } }
+          SF.Game.Speed = function() return 1 end
+          SF.Refresh(); RunTimers()
+          local c = SF.UI.result.current
+          FLYSTEP = tostring(math.floor(ci.dist or -1)) .. ' | ' .. SF.Sync.Label(c, SF.Game) .. ' | '
+            .. tostring(((SF.UI.result.upcoming or SF.UI.extra.upcoming or {})[1]) == cur0) .. ' | ' .. PlainText(SF.UI.card.where._text or '')
+          SF.UI.card.done:Click(); SF.Refresh(); RunTimers()
+          FLYSTEP = FLYSTEP .. ' | ' .. tostring(SF.UI.result.current == cur0)
+          StigfinnarenChar.sticky[c.key] = nil
+        end
+        SF.Game.Speed = oldSpeed
+        StigfinnarenChar.taxi = {}
+        SF.Refresh(); RunTimers()
+      end
       local res = SF.UI.result
       local realCur = res.current
       local flyStep = { kind = 'fly', fly = 'Redridge Mountains', key = 'test-fly-1', quests = {}, guide = realCur.guide }
@@ -3666,6 +3707,34 @@ def social_group_test(tug):
       FG.LogQuest = function() return nil end
       local pt2 = SF.Locate.Point({ kind = 'do', todoQuests = { { id = 20, kind = 'QC' } } }, { wx = 100, wy = 100, inst = 0 }, FG)
       OBJ_TARGET_ALL = pt2 and pt2.wx
+      -- a quest an item starts: where the item drops; in your bags, right where you are,
+      -- with the item on the quest-item button
+      local bags = 0
+      local IG = {
+        HasQuestie = function() return true end,
+        Questie = function(id, f) if f == 'startedBy' then return { nil, nil, { 555 } } end end,
+        Item = function(id, f)
+          if f == 'npcDrops' then return { 7 } end
+          if f == 'name' then return 'Nibbled-On Book' end
+        end,
+        Npc = function(id, f)
+          if f == 'spawns' then return { [44] = { { 60, 40 } } } end
+          if f == 'name' then return 'Kobold Digger' end
+        end,
+        Object = function() end,
+        ItemCount = function() return bags end, ItemUsable = function() return false end,
+        UiMapForArea = function() return 1433 end,
+        World = function(map, x, y) return x * 10, y * 10, 0 end,
+        Distance = function(a, b) return math.sqrt((a.wx - b.wx) ^ 2 + (a.wy - b.wy) ^ 2) end,
+      }
+      local take = { kind = 'accept', todoQuests = { { id = 30, kind = 'QA' } } }
+      local from = { wx = 100, wy = 100, inst = 0, map = 1433 }
+      local p1 = SF.Locate.Point(take, from, IG)
+      local w1, b1 = SF.UI.NpcFor(take, IG), SF.Buttons.ItemFor({ take }, IG)
+      bags = 1
+      local p2 = SF.Locate.Point(take, from, IG)
+      ITEM_START = tostring(p1 and p1.wx) .. ',' .. tostring(p2 and p2.wx and p2.here) .. ' | ' .. tostring(w1) .. ' | '
+        .. tostring(SF.UI.NpcFor(take, IG)) .. ' | ' .. tostring(b1) .. ',' .. tostring(SF.Buttons.ItemFor({ take }, IG))
       -- the client's "secret" values (in combat): not compared, no error
       local oldSpeed = GetUnitSpeed
       GetUnitSpeed = function() return setmetatable({}, {}) end
@@ -3736,6 +3805,9 @@ def social_group_test(tug):
     check(str(g.PICKED_LINE).startswith("Guide: " + str(g.PICK)) and "(picked)" in str(g.PICKED_LINE),
           "picking a part starts the route there")
     check(g.AUTO_SAVED is None and g.AUTO_NOW != g.PICK, "Automatic goes back to TUG's order (%s)" % g.AUTO_NOW)
+    print("        item-started quest: " + str(g.ITEM_START))
+    check(g.ITEM_START == "600,true | Nibbled-On Book, drops from Kobold Digger | Use Nibbled-On Book from your bags | nil,555",
+          "a quest an item starts: the arrow goes to where it drops; in your bags it starts where you are, on the item button (%s)" % g.ITEM_START)
     check(g.OBJ_TARGET == 800 and g.OBJ_TARGET_ALL == 100,
           "the arrow skips objectives you've finished (%s, without the log %s)" % (g.OBJ_TARGET, g.OBJ_TARGET_ALL))
     check(g.TRAILS == "true/150 | true | true | true/true | true",
@@ -3747,6 +3819,10 @@ def social_group_test(tug):
     check(g.WORLD_DOTS and g.WORLD_DOTS > 0, "the route line is on the world map too (%s dots)" % g.WORLD_DOTS)
     check(g.SECRET_OK, "a secret value from the client (in combat) gives no error")
     check(g.PART == "Take: Same Name (part 2)", "chain parts with the same name are numbered (%s)" % g.PART)
+    check(str(g.FLYSTEP).split(' | ')[1:] == ["Fly to There Town, Zone", "true", "From Here Town  -  ~1 min, not 7 walking", "true"]
+          if g.FLYSTEP else False, "a far Now step: Fly to X first, Done walks instead (%s)" % g.FLYSTEP)
+    check(g.FLYCUT == "Near>Far 269 | nil | nil | From Near  -  ~4 min, not 12 walking",
+          "a known flight beats a long walk, not a short one (%s)" % g.FLYCUT)
     check(g.FLY_TICK == "true", "Fly to Redridge checks itself off when you are in Redridge (%s)" % g.FLY_TICK)
     check(g.FLY == "true/false/true | 100 | true/false | true | true",
           "Fly to: done in the destination, arrow to the nearest flight master, Done button on steps without a quest (%s)" % g.FLY)

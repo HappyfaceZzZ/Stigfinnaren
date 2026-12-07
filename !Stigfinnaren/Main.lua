@@ -96,6 +96,7 @@ end
 -- state -------------------------------------------------------------------
 local lastCurrentKey, announced, lastPlanPos, lastAhead = nil, false, nil, nil
 local lastOrder          -- the route's step keys from the last plan (keeps it steady)
+local viaSteps = {}          -- "Fly to X" steps put before a far step, by key
 local lastRoute, lastStart  -- the whole planned route and where you were (for Later's comeback)
 local zoneCache, detourCache = {}, {}
 local decided, decidedFor = {}, nil     -- Speed decisions, kept per level + solo/group
@@ -1130,6 +1131,28 @@ local function plan(sync)
     end
   end
 
+  -- far away: a flight you know may beat the walk. Then "Fly to X" is the step before it
+  -- (done when you land, or Done on it to walk instead)
+  local first = route[1]
+  if first and start and not first.via and first.kind ~= "fly" and first.kind ~= "hearth" and first.kind ~= "xp"
+     and not (UnitOnTaxi and UnitOnTaxi("player")) then
+    local key = "via:" .. tostring(first.key)
+    local p = not StigfinnarenChar.sticky[key] and locate(first, start) or nil
+    local cut = p and SF.Chores.FlightShortcut(start, p, G.Distance, G.Speed())
+    if cut then
+      local v = viaSteps[key]
+      if not v or v.fly ~= cut.to then
+        v = { key = key, kind = "fly", fly = cut.to, quests = {}, todoQuests = {}, status = "todo",
+              guide = first.guide, index = first.index, via = true }
+        viaSteps[key] = v
+      end
+      v.cut, v.target = cut, first
+      local withFly = { v }
+      for _, s in ipairs(route) do withFly[#withFly + 1] = s end
+      route = withFly
+    end
+  end
+
   lastRoute, lastStart = route, start
   local current = route[1]
   local upcoming = {}
@@ -1174,6 +1197,7 @@ local function plan(sync)
       if gear[q.id] then inf.gear = gear[q.id] end
       if dungeonOf[q.id] then inf.dungeon = dungeonOf[q.id] end
     end
+    if s.via and s.cut then inf.point, inf.fly = s.cut.point, s.cut end
     if not inf.point and start then inf.point = locate(s, start) end
     -- "Fly to": the arrow shows the way to the flight master
     if not inf.point and start and s.kind == "fly" then inf.point = SF.Chores.NearestFlightMaster(start, G.Distance) end
@@ -1183,6 +1207,10 @@ local function plan(sync)
     end
     if inf.grind then
       inf.secs = inf.grind.secs
+    elseif s.via and s.cut then
+      inf.secs = s.cut.secs - s.cut.last         -- walk to the flight master + the flight
+    elseif current.via and current.target == s and current.cut then
+      inf.secs = current.cut.last + STEP_OVERHEAD   -- from where you land
     elseif inf.dist then
       inf.secs = inf.dist / speed + STEP_OVERHEAD
     else

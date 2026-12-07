@@ -307,13 +307,15 @@ function GP.WithinHorizon(view, step, name)
 end
 
 -- What the card says about the group for one step.
--- returns { who, wait = {"Kalle 4/10"}, share = { id, names }, progress = {"Kalle 4/10"} }
+-- returns { who, mine (you need it too), wait = {"Kalle 4/10"}, share = { id, names }, progress = {"Kalle 4/10"} }
 function GP.Annotate(step, view, me, Game)
   local names = view.needers[step] or {}
   local a = { wait = {}, progress = {} }
   if #names == 0 then return a end
   if #names == #view.names then a.who = "all"
   else a.who = table.concat(names, ", ") end
+  a.mine = false
+  for _, n in ipairs(names) do if n == me then a.mine = true end end
 
   local function logOf(name, id)
     if name == me then return Game.LogQuest(id) end
