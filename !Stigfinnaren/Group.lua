@@ -138,7 +138,8 @@ local function member(name)
 end
 
 -- returns the kind of a complete message (or nil while waiting for more chunks)
-function GP.OnMessage(sender, text, me)
+function GP.OnMessage(sender, text, me, isMe)
+  if isMe and isMe(sender or "") then return nil end
   sender = (sender or ""):gsub("%-.*$", "")
   if sender == "" or sender == me then return nil end
   local kind, id, i, n, part = text:match("^(%a)\t(%d+)\t(%d+)\t(%d+)\t(.*)$")
@@ -172,6 +173,9 @@ function GP.OnMessage(sender, text, me)
   elseif kind == "C" then
     local target, yes = data:match("^(.+):([01])$")
     if target then GP.Choose(target, yes == "1", sender) end
+  elseif kind == "G" then
+    -- someone picked the guide part for the group ("-": back to automatic)
+    GP.picked = { from = sender, name = (data ~= "-" and data ~= "") and data or nil }
   end
   return kind
 end
@@ -182,7 +186,7 @@ function GP.Prune(partyNames, me)
   for _, n in ipairs(partyNames or {}) do inParty[n] = true end
   local now = GP.now()
   for name, m in pairs(GP.members) do
-    if not inParty[name] or (m.seen and now - m.seen > GP.STALE) then GP.members[name] = nil end
+    if not inParty[name] or name == me or (m.seen and now - m.seen > GP.STALE) then GP.members[name] = nil end
   end
   if GP.plan and not GP.members[GP.plan.from] then GP.plan = nil end
   if GP.choice and GP.choice.target ~= me and not inParty[GP.choice.target] then GP.choice = nil end

@@ -584,6 +584,23 @@ end
 
 -- Group ---------------------------------------------------------------------
 function G.MyName() return UnitName("player") end
+-- Is this sender me? Addon messages come back to the one who sent them, and the sender's
+-- name can be written differently than UnitName gives it (with a realm, or with more
+-- after the name, "Grim Steelmount" for Grim). Me must never count as a group member.
+function G.IsMe(name)
+  if not name or name == "" then return false end
+  local me = UnitName("player")
+  if not me or me == "" then return false end
+  if name == me then return true end
+  local bare = name:gsub("%-.*$", "")
+  if bare == me then return true end
+  if GetUnitName then
+    local full = GetUnitName("player", true)
+    if full and (name == full or bare == full) then return true end
+  end
+  if bare:sub(1, #me + 1) == me .. " " or me:sub(1, #bare + 1) == bare .. " " then return true end
+  return false
+end
 
 -- party members' names (not raids: a route for 40 people makes no sense)
 -- in a party at all (also with "Level on your own" on; not in a raid)

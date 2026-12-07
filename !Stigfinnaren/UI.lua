@@ -999,7 +999,12 @@ function UI.FillGuideMenu()
   local m, r = UI.guideMenu, UI.result
   if not (m and r) then return end
   local items = { { label = "Automatic (TUG order)", name = nil } }
-  for _, g in ipairs(r.guides or {}) do items[#items + 1] = { label = g.name, name = g.name } end
+  for _, g in ipairs(r.guides or {}) do
+    -- nothing left for you there (all done or skipped)
+    local left = false
+    for _, st in ipairs(g.steps or {}) do if st.status == "todo" then left = true; break end end
+    items[#items + 1] = { label = g.name .. (left and "" or "  (complete)"), name = g.name, complete = not left }
+  end
   m.items = items
   m.offset = math.max(0, math.min(m.offset or 0, #items - MENU_ROWS))
   local cur = r.current and r.current.guide
@@ -1007,7 +1012,7 @@ function UI.FillGuideMenu()
     local it = items[i + m.offset]
     if it then
       local picked = (it.name == nil and not r.picked) or (it.name and it.name == r.picked)
-      local c = (cur and it.name == cur.name) and C.gold or (it.name == nil and C.good or C.text)
+      local c = (cur and it.name == cur.name) and C.gold or (it.name == nil and C.good or (it.complete and C.muted or C.text))
       row.t:SetText((picked and "> " or "   ") .. it.label)
       row.t:SetTextColor(c[1], c[2], c[3])
       row.item = it
@@ -1307,7 +1312,16 @@ function UI.Render()
     card.unlock:Hide()
   end
 
-  local tip = step and step.notes and step.notes[#step.notes]
+  -- TUG's tips for this step (plain lines in the guide, like "Go upstairs and loot the Box."):
+  -- all of them, the last three at most
+  local tip
+  if step and step.notes and #step.notes > 0 then
+    local t = {}
+    for i = math.max(1, #step.notes - 2), #step.notes do
+      if step.notes[i] and step.notes[i] ~= "" then t[#t + 1] = step.notes[i] end
+    end
+    tip = table.concat(t, "\n")
+  end
   -- a full log holds back new quests: say so, and which quests are only taking room
   if step and r.logFull then
     tip = SF.Colorize(UI.LogFullText(r.logFull, G), C.gold) .. ((tip and tip ~= "") and ("\n" .. tip) or "")

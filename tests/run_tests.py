@@ -310,8 +310,10 @@ def smoke_test(tug):
     check("ready in 10 min" in g.HLABEL, "hearth on cooldown is shown: " + g.HLABEL)
 
 
-def pump(players):
-    """Deliver addon messages between fake clients, like the party channel does."""
+def pump(players, echo=None):
+    """Deliver addon messages between fake clients, like the party channel does.
+    echo(name): also hand each message back to its sender, under that sender name (the real
+    party channel does send your own messages back to you)."""
     for _ in range(20):
         moved = False
         for name, lua in players.items():
@@ -322,6 +324,8 @@ def pump(players):
                 for other, olua in players.items():
                     if other != name:
                         olua.eval("function(p, t, s) FireEvent('CHAT_MSG_ADDON', p, t, 'PARTY', s) end")(msg.prefix, msg.text, name + "-Realm")
+                    elif echo:
+                        olua.eval("function(p, t, s) FireEvent('CHAT_MSG_ADDON', p, t, 'PARTY', s) end")(msg.prefix, msg.text, echo(name))
         for lua in players.values():
             lua.execute("RunTimers()")
         if not moved:
@@ -433,7 +437,8 @@ def group_test(tug):
     for lua in players.values():
         lua.execute("SF.Replan(); RunTimers()")
     check(kal.eval("SF.Group.CatchingUp('Kalle')") is True, "the answer reaches Kalle")
-    check(not ras.eval(rcard + "._shown or false") or not ras.eval(rcard + ".yes._shown"), "the question goes away once answered")
+    catch_left = ras.eval("(function() for _, c in ipairs(SF.UI.suggCards) do if c.id == 'catchup' and c._shown then return true end end return false end)()")
+    check(not catch_left, "the question goes away once answered")
     check(ras.eval("SF.UI.statusText") == "helping Kalle catch up" and kal.eval("SF.UI.statusText") == "helping you catch up",
           "statusraden: \"%s\" / \"%s\"" % (ras.eval("SF.UI.statusText"), kal.eval("SF.UI.statusText")))
     first = ras.eval("""(function()
@@ -780,6 +785,100 @@ FIND_Q = """
   end
   function RESYNC() SF.Game.ClearQuestieCache(); SF.Refresh(); RunTimers() end
 """
+
+
+def group_self_done_test(tug):
+    print("\n15e) Group: your own messages never make you a member; Done on a friend's far hand-in")
+    ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    kal = make_player(tug, "PLAYER_NAME = 'Kalle'")
+    players = {"Rasmus": ras, "Kalle": kal}
+    ras.execute("""
+      SF = ADDON_NS; local G = SF.Game
+      ISME = { G.IsMe('Rasmus'), G.IsMe('Rasmus-Realm'), G.IsMe('Rasmus Steelmount'), G.IsMe('Rasmus Steelmount-Realm'),
+               G.IsMe('Kalle'), G.IsMe('Rasmusson'), G.IsMe('') }
+    """)
+    isme = [ras.globals().ISME[i] for i in range(1, 8)]
+    check(isme == [True, True, True, True, False, False, False],
+          "IsMe: the name, with a realm, with more after it: me; others and look-alikes: not (%s)" % isme)
+    for lua in players.values():
+        lua.execute(LEVEL21 + "SF.Refresh(); RunTimers()")
+    ras.execute("""
+      for _, s in ipairs(SF.sync.queue) do
+        if s.kind == 'turnin' and not TQ then
+          for _, q in ipairs(s.todoQuests or {}) do if q.kind == 'QT' then TQ = q.id end end
+        end
+      end
+    """)
+    tq = ras.globals().TQ
+    # the hand-in is 600 yd away, everything else further: Kalle's hand-in is where the route goes
+    far = """
+      local px, py, inst = SF.Game.PlayerWorld()
+      SF.Locate.Point = function(step, ref, G)
+        for _, q in ipairs(step.quests or {}) do
+          if q.id == %d and q.kind == 'QT' then return { wx = px + 600, wy = py, inst = inst, radius = 0 } end
+        end
+        return { wx = px + 4000, wy = py, inst = inst, radius = 0 }
+      end
+    """ % tq
+    ras.execute(far + "COMPLETED[%d] = true; SF.Game.LoadCompleted()" % tq)
+    kal.execute(far + "QUESTLOG = { { title = 'Done', level = 21, id = %d, complete = true, objectives = {} } }" % tq)
+    for lua in players.values():
+        lua.execute("PARTY = { '%s' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()"
+                    % ("Kalle" if lua is ras else "Rasmus"))
+    echo = lambda name: name + " Steelmount-Realm"
+    for _ in range(3):
+        pump(players, echo)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    members = ras.eval("(function() local t = {} for n in pairs(SF.Group.members) do t[#t + 1] = n end table.sort(t) return table.concat(t, ',') end)()")
+    print("        Rasmus's group members: " + str(members))
+    check(members == "Kalle", "your own messages coming back (as 'Rasmus Steelmount') don't make you a member")
+    def now_has(lua):
+        return lua.eval("(function() for _, q in ipairs(SF.result.current and SF.result.current.quests or {}) do if q.id == %d then return true end end return false end)()" % tq)
+    before = now_has(ras)
+    done_shown = ras.eval("SF.UI.card.done:IsShown()")
+    ras.execute("SF.UI.card.done:GetScript('OnClick')(SF.UI.card.done); RunTimers()")
+    for _ in range(2):
+        pump(players, echo)
+        for lua in players.values():
+            lua.execute("SF.Refresh(); RunTimers()")
+    print("        Rasmus Now is Kalle's hand-in: %s, Done shown: %s, after Done: %s / Kalle: %s"
+          % (before, done_shown, now_has(ras), now_has(kal)))
+    check(before and done_shown, "a far hand-in only Kalle needs: your Now, with a Done button")
+    check(not now_has(ras) and now_has(kal), "Done on it: your Now goes on, Kalle still has it")
+
+
+def group_pick_test(tug):
+    print("\n15f) Group: a guide part someone picks is the group's")
+    ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    kal = make_player(tug, "PLAYER_NAME = 'Kalle'")
+    players = {"Rasmus": ras, "Kalle": kal}
+    for lua in players.values():
+        lua.execute(LEVEL21 + "SF.Refresh(); RunTimers()")
+    def sync_all():
+        for _ in range(3):
+            pump(players)
+            for lua in players.values():
+                lua.execute("SF.Refresh(); RunTimers()")
+    def part(lua):
+        return lua.eval("(function() return tostring(StigfinnarenChar.guideFrom) .. ' | ' .. tostring(SF.UI.GuideLineName(SF.result)) .. ' | ' .. (SF.result.current and SF.result.current.guide.name or '-') end)()")
+    ras.execute("SF.PickGuide('24-25 Duskwood'); RunTimers()")   # picked before the group
+    for lua in players.values():
+        lua.execute("PARTY = { '%s' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()"
+                    % ("Kalle" if lua is ras else "Rasmus"))
+    sync_all()
+    joined = part(kal)
+    kal.execute("SF.PickGuide('30-31 Duskwood'); RunTimers()")   # anyone can pick
+    sync_all()
+    picked_r, picked_k = part(ras), part(kal)
+    ras.execute("SF.PickGuide(nil); RunTimers()")
+    sync_all()
+    auto_k = kal.eval("StigfinnarenChar.guideFrom == nil")
+    print("        Kalle after joining: %s / after Kalle's pick: Rasmus %s, Kalle %s" % (joined, picked_r, picked_k))
+    check(joined.startswith("24-25 Duskwood"), "the leader's pick reaches someone who joins later")
+    check(picked_r.startswith("30-31 Duskwood | 30-31 Duskwood") and picked_k.startswith("30-31 Duskwood | 30-31 Duskwood")
+          and "20-22" not in picked_r + picked_k, "a pick in a group moves the whole group's route there")
+    check(auto_k, "back to automatic: for everyone")
 
 
 def prereq_test(tug):
@@ -2501,6 +2600,230 @@ def playthrough_quick(wow):
           + ("" if p.returncode == 0 else ": " + (p.stdout + p.stderr)[-400:]))
 
 
+def route_end_test(tug):
+    print("\n24g) When the guide runs out: outgrown quests come back, then a grind step to the next level")
+    lua = new_lua()
+    load_addon_file(lua, "Parser.lua")
+    load_addon_file(lua, "Sync.lua")
+    lua.execute(FAKE_GAME)
+    lua.execute("""
+      local old = '[N 10-12 Old]NN[QA201] Take old oneNNRun to [G40,50Elwynn Forest]NN[QT201] Hand in old oneNN[QA202] Take gray oneNN'
+      local new = '[N 20-22 New]NN[QA301] Take new oneNN'
+      local function run(newDone)
+        local G = MakeGame({ level = 20, levels = { [201] = 17, [202] = 9, [301] = 21 },
+                             completed = { [301] = newDone or nil } })
+        GAME = G
+        return SF.Sync.Run({ SF.Parser.ParseGuide(old, 1), SF.Parser.ParseGuide(new, 2) }, G, { later = {}, sticky = {} })
+      end
+      local function labels(r)
+        local out = {}
+        for _, s in ipairs(r.queue) do out[#out + 1] = SF.Sync.Label(s, GAME) end
+        return table.concat(out, ' / ')
+      end
+      local r = run(false)
+      WITH_NEW = labels(r); WITH_NEW_KEPT = r.keptOld
+      r = run(true)
+      ONLY_OLD = labels(r); ONLY_OLD_KEPT = r.keptOld
+    """.replace("NN", "\\n"))
+    g = lua.globals()
+    print("        newer part left: " + str(g.WITH_NEW))
+    print("        nothing newer:   " + str(g.ONLY_OLD))
+    check(g.WITH_NEW == "Take: Quest 301" and not g.WITH_NEW_KEPT,
+          "a part you outgrew stays out while the guide has newer steps")
+    check(g.ONLY_OLD_KEPT and "Take: Quest 201" in str(g.ONLY_OLD) and "Quest 202" not in str(g.ONLY_OLD)
+          and "Go to" not in str(g.ONLY_OLD) and "Run to" not in str(g.ONLY_OLD),
+          "nothing newer: its quests come back (gray ones and its walks stay out)")
+
+    lua = make_player(tug, "")
+    lua.execute(LEVEL21 + """
+      for _, gd in ipairs(SF.guides) do
+        for _, s in ipairs(gd.steps) do
+          for _, q in ipairs(s.quests) do COMPLETED[q.id] = true; SF.Game.MarkCompleted(q.id) end
+          if #s.quests == 0 then StigfinnarenChar.sticky[s.key] = true end  -- TUG's own grind and walk steps
+        end
+      end
+      SF.Refresh(); RunTimers()
+      local cur = SF.result.current
+      END_WHY = cur and string.format('%s guide=%s added=%s', tostring(cur.key), tostring(cur.guide and cur.guide.name), tostring(cur.added))
+      END_LABEL = cur and SF.Sync.Label(cur, SF.Game)
+      END_KIND = cur and cur.kind
+      END_XP = cur and cur.xp
+      SF.UI.card.done:GetScript('OnClick')(SF.UI.card.done); RunTimers()
+      AFTER_DONE = SF.result.current == nil
+    """)
+    g = lua.globals()
+    print("        every quest done at 21: " + str(g.END_LABEL) + "  " + str(g.END_WHY))
+    check(g.END_KIND == "xp" and g.END_XP == 22 and str(g.END_LABEL).startswith("Grind"),
+          "the guide is done below max level: Now is a grind step to the next level")
+    check(g.AFTER_DONE, "Done on it: no grind step until the next level")
+
+
+def unfinished_handin_test():
+    print("\n24h) A hand-in for an unfinished quest gets a Do step first (TUG only says it in text)")
+    lua = new_lua()
+    load_addon_file(lua, "Parser.lua")
+    load_addon_file(lua, "Sync.lua")
+    lua.execute(FAKE_GAME)
+    lua.execute("""
+      local text = '[N 20-22 Test]\\n[QT400] Hand in the old one\\n[QA401] Take it\\nGo upstairs and loot the Box.\\n'
+        .. '[QT401] Hand in it\\n[QA402] Take next\\n'
+      local function run(log)
+        GAME = MakeGame({ level = 20, log = log, completed = { [400] = true } })
+        local r = SF.Sync.Run({ SF.Parser.ParseGuide(text, 1) }, GAME, { later = {}, sticky = {} })
+        local out = {}
+        for _, st in ipairs(r.queue) do out[#out + 1] = SF.Sync.Label(st, GAME) end
+        return table.concat(out, ' / '), r
+      end
+      local r
+      OPEN, r = run({ [401] = { complete = false, objectives = { { text = 'Letter', done = false } } } })
+      local first = r.queue[1]
+      OPEN_TIP = first and first.notes and first.notes[1]
+      DONE = run({ [401] = { complete = true, objectives = { { text = 'Letter', done = true } } } })
+      TALK = run({ [401] = { complete = true, objectives = {} } })
+    """)
+    g = lua.globals()
+    print("        letter not looted: " + str(g.OPEN))
+    print("        letter looted:     " + str(g.DONE))
+    check(str(g.OPEN).startswith("Do: Quest 401 / Turn in: Quest 401"),
+          "unfinished in the log, no Do step in the guide: Do comes before the hand-in")
+    check(g.OPEN_TIP == "Go upstairs and loot the Box.", "the Do step carries TUG's tip")
+    check(str(g.DONE).startswith("Turn in: Quest 401") and str(g.TALK).startswith("Turn in: Quest 401"),
+          "finished (or nothing to do): straight to the hand-in")
+    # a dungeon quest in your log: off the route until you say yes to the run (or it's finished)
+    lua.execute("""
+      local text = '[N 24-26 Test]\\n[QC500] Kill in the dungeon\\n[QT500] Hand it in\\n[QA501] Take next\\n'
+      local function run(log, yes)
+        GAME = MakeGame({ level = 25, log = log })
+        GAME.QuestDungeonZone = function(id) return id == 500 and 717 or nil end
+        local r = SF.Sync.Run({ SF.Parser.ParseGuide(text, 1) }, GAME, { later = {}, sticky = {}, dungeonYes = yes })
+        local out = {}
+        for _, st in ipairs(r.queue) do out[#out + 1] = SF.Sync.Label(st, GAME) end
+        return table.concat(out, ' / ')
+      end
+      local open = { [500] = { complete = false, objectives = { { text = 'Kills', done = false } } } }
+      DNO = run(open)
+      DYES = run(open, { [717] = true })
+      DDONE = run({ [500] = { complete = true, objectives = { { text = 'Kills', done = true } } } })
+    """)
+    print("        dungeon quest, no run: %s | yes: %s | finished: %s" % (g.DNO, g.DYES, g.DDONE))
+    check(g.DNO == "Take: Quest 501", "unfinished dungeon quest in your log, no yes to the run: not on the route")
+    check(str(g.DYES).startswith("Do: Quest 500") and str(g.DDONE).startswith("Turn in: Quest 500"),
+          "yes to the run: its steps are back; finished: its hand-in is on the route")
+
+
+def leftover_test():
+    print("\n24j) Follow the part you're in: steps left in outgrown parts wait until they're on the way")
+    lua = new_lua()
+    load_addon_file(lua, "Parser.lua")
+    load_addon_file(lua, "Sync.lua")
+    load_addon_file(lua, "Router.lua")
+    lua.execute(FAKE_GAME)
+    lua.execute("""
+      local text1 = '[N 10-12 Old]\\n[QA399] Take old\\n[QT400] Hand in the old one\\n'
+      local text2 = '[N 13-15 Now]\\n[QA401] Take it\\n[QT401] Hand in it\\n'
+      GAME = MakeGame({ level = 13, log = { [400] = { complete = true, objectives = {} } }, completed = { [399] = true } })
+      local r = SF.Sync.Run({ SF.Parser.ParseGuide(text1, 1), SF.Parser.ParseGuide(text2, 2) }, GAME, { later = {}, sticky = {} })
+      local old, take
+      for _, st in ipairs(r.queue) do
+        for _, q in ipairs(st.todoQuests or {}) do
+          if q.id == 400 then old = st elseif q.id == 401 and q.kind == 'QA' then take = st end
+        end
+      end
+      FLAGS = tostring(old and old.leftover) .. ',' .. tostring(take and take.leftover)
+      -- positions on a line: you at 0, the part you're in close, the old hand-in far or close
+      local X = {}
+      local function pt(s) return { _x = X[s] } end
+      local function dist(a, b) return math.abs(a._x - b._x) end
+      local function plan(oldAt)
+        X[old], X[take] = oldAt, 50
+        for _, st in ipairs(r.queue) do X[st] = X[st] or 60 end
+        local q, ex = SF.Router.Defer(r.queue, {}, { _x = 0 }, pt, dist, function(id) return id == 400 end)
+        if #q == 0 then q, ex = ex, {} end
+        local p = SF.Router.Plan({ queue = q, extras = ex, start = { _x = 0 }, point = pt, dist = dist })
+        local out = {}
+        for _, st in ipairs(p.route) do out[#out + 1] = SF.Sync.Label(st, GAME) end
+        return table.concat(out, ' / ')
+      end
+      FAR = plan(3000)
+      NEAR = plan(150)
+      -- a Take on the route needs the old one handed in first: it doesn't wait
+      take.todoQuests[1].after = { 400 }
+      NEEDED = plan(3000)
+    """)
+    g = lua.globals()
+    print("        far: %s | close: %s | needed: %s" % (g.FAR, g.NEAR, g.NEEDED))
+    check(g.FLAGS == "true,nil", "a step left in an outgrown part is a leftover, the part you're in is not (%s)" % g.FLAGS)
+    check(str(g.FAR).startswith("Take: Quest 401") and "Quest 400" not in str(g.FAR),
+          "a far leftover hand-in doesn't lead the route, it waits")
+    check("Turn in: Quest 400" in str(g.NEAR), "a leftover hand-in close to the route comes along on the way")
+    check(str(g.NEEDED).startswith("Turn in: Quest 400"), "a leftover a quest on the route needs stays on the route")
+
+
+def part_question_test(tug):
+    print("\n24i) The route moves on to a new guide part: it asks first")
+    lua = make_player(tug, "")
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      StigfinnarenChar.partOk = nil   -- the setup logged in before its quests were done
+      SF.Refresh(); RunTimers()
+      local function card()
+        for _, c in ipairs(SF.UI.extra and SF.UI.extra.suggestions or {}) do if c.id == 'partnext' then return c end end
+      end
+      local now = SF.result.current.guide
+      FIRST_OK = StigfinnarenChar.partOk and StigfinnarenChar.partOk.name == now.name and card() == nil
+      -- you were on the part before this one: the route moved on by itself
+      local before
+      for i, g in ipairs(SF.sync.guides) do if g == now then before = SF.sync.guides[i - 1] end end
+      StigfinnarenChar.partOk = { name = before.name }
+      SF.Refresh(); RunTimers()
+      local c = card()
+      ASK = c and c.title
+      ASK_SHOWN = false
+      for _, k in ipairs(SF.UI.suggCards) do if k.id == 'partnext' and k._shown and k.yes._shown then ASK_SHOWN = true end end
+      SF.UI.onAnswer('partnext', true); RunTimers()
+      YES = StigfinnarenChar.partOk.name == now.name and card() == nil
+      -- No: the part picker opens
+      StigfinnarenChar.partOk = { name = before.name }
+      SF.Refresh(); RunTimers()
+      SF.UI.onAnswer('partnext', false); RunTimers()
+      MENU = SF.UI.guideMenu ~= nil and SF.UI.guideMenu:IsShown() and card() == nil
+      -- a part you picked yourself: no question
+      SF.PickGuide(now.name); StigfinnarenChar.partOk = { name = before.name }
+      SF.Refresh(); RunTimers()
+      PICKED_QUIET = card() == nil
+    """)
+    g = lua.globals()
+    print("        asks: " + str(g.ASK))
+    check(g.FIRST_OK, "first time: the part you're on is fine, no question")
+    check(str(g.ASK).startswith("Next guide part: ") and g.ASK_SHOWN, "the route moved to a new part: a Yes/No card asks")
+    check(g.YES, "Yes: that part is fine now, the card goes")
+    check(g.MENU, "No: the part picker opens")
+    check(g.PICKED_QUIET, "a part you picked yourself: no question")
+    # finish the part you're on: a congratulation, and "(complete)" in the part picker
+    lua.execute("""
+      SF.PickGuide(nil); RunTimers()
+      local g = SF.result.current.guide
+      DONE_PART = g.name
+      for k in pairs(PRINTED) do PRINTED[k] = nil end
+      for _, st in ipairs(g.steps) do
+        for _, q in ipairs(st.quests) do COMPLETED[q.id] = true; SF.Game.MarkCompleted(q.id) end
+        if #st.quests == 0 then StigfinnarenChar.sticky[st.key] = true end
+      end
+      QUESTLOG = {}
+      SF.Refresh(); RunTimers()
+      CONGRATZ = ''
+      for _, m in pairs(PRINTED) do if m:find('Congratz') then CONGRATZ = PlainText(m) end end
+      SF.UI.ToggleGuideMenu()
+      LABEL = ''
+      for _, it in ipairs(SF.UI.guideMenu.items) do if it.name == DONE_PART then LABEL = it.label end end
+      OPEN_LABEL = SF.UI.guideMenu.items[#SF.UI.guideMenu.items].label
+    """)
+    print("        " + str(g.CONGRATZ) + " | picker: " + str(g.LABEL))
+    check(("Congratz! %s is complete." % g.DONE_PART) in str(g.CONGRATZ), "finishing a part: Congratz, and where the route goes next")
+    check(str(g.LABEL).endswith("(complete)") and not str(g.OPEN_LABEL).endswith("(complete)"),
+          "the part picker marks finished parts (complete), not the ones with steps left")
+
+
 def setup_test(tug):
     print("\n25) First-time setup")
     lua = new_lua()
@@ -3859,6 +4182,8 @@ def main():
     smoke_test(files)
     group_test(files)
     group_theirs_test(files)
+    group_self_done_test(files)
+    group_pick_test(files)
     split_group_test(files)
     prereq_test(files)
     group_prereq_test(files)
@@ -3874,6 +4199,10 @@ def main():
     quest_search_test(files)
     later_ask_test(files)
     log_full_test()
+    route_end_test(files)
+    unfinished_handin_test()
+    leftover_test()
+    part_question_test(files)
     setup_test(files)
     guidelime_questie_test(files)
     reward_weights_test(files)

@@ -124,6 +124,15 @@ local function questState(q, guide, player, Game, ctx)
   end
 
   if inLog then
+    -- a dungeon quest you have but haven't said yes to that run for: its Do steps are inside
+    -- (no place on the map) and would hold the route there. Finished, it's handed in as usual.
+    if not inLog.complete and Game.QuestDungeonZone then
+      local dz = Game.QuestDungeonZone(id)
+      if dz and not (ctx.dungeonYes and ctx.dungeonYes[dz]) then
+        q.dungeon = dz
+        return "skip", DUNGEON_RUN
+      end
+    end
     -- you have it: still to do, even if the guide part is old
     return "todo", nil, guide.outgrown
   end
@@ -233,7 +242,28 @@ function S.Run(guides, Game, store)
   local logN = Game.LogCount and Game.LogCount() or 0
   local logMax = Game.LogMax and Game.LogMax() or 20
   ctx.logFull = logN >= logMax
+  ctx.logN, ctx.logMax = logN, logMax
 
+  local result = S.RunPasses(selected, player, Game, ctx, sticky, avoid, store)
+  -- TUG has nothing left for you: quests from parts you outgrew come back (gray ones stay
+  -- out), so the route offers the XP still there before it says to grind
+  if #result.queue == 0 then
+    local old = false
+    for _, g in ipairs(selected) do
+      if g.outgrown then old = true end
+    end
+    if old then
+      ctx.keepOld = true
+      ctx.blocked, ctx.rescue = {}, {}
+      result = S.RunPasses(selected, player, Game, ctx, sticky, avoid, store)
+      result.keptOld = true
+    end
+  end
+  return result
+end
+
+function S.RunPasses(selected, player, Game, ctx, sticky, avoid, store)
+  local logN, logMax = ctx.logN, ctx.logMax
   -- pass 1: quest steps and checkable steps. Run again when prerequisites change
   -- the picture (a follow-up you can't reach, or an old quest that opens a good one).
   local after = {}
@@ -284,9 +314,12 @@ end
 function S.Pass1(selected, player, Game, ctx, sticky)
   local skippedIds = ctx.skippedIds
   for _, g in ipairs(selected) do
-    g.outgrown = g.maxLevel ~= nil and player.level >= g.maxLevel + 2
+    local outgrown = g.maxLevel ~= nil and player.level >= g.maxLevel + 2
+    -- keepOld: its quests count again, but its flights, walks and grind steps stay done
+    g.outgrown = outgrown and not ctx.keepOld
+    g.old = outgrown and ctx.keepOld or nil
     for _, step in ipairs(g.steps) do
-      step.status, step.reason, step.behind, step.todoQuests, step.early = nil, nil, nil, nil, nil
+      step.status, step.reason, step.behind, step.todoQuests, step.early, step.leftover = nil, nil, nil, nil, nil, nil
       if not applies(step, player) then
         step.status = "na"
       elseif #step.quests > 0 then
@@ -324,7 +357,7 @@ function S.Pass1(selected, player, Game, ctx, sticky)
         local lvl = math.floor(step.xp or 0)
         local frac = (step.xp or 0) - lvl
         local reached = player.level > lvl or (player.level == lvl and (frac == 0 or player.xp / math.max(1, player.xpMax) >= frac))
-        step.status = reached and "done" or (g.outgrown and "skip" or "todo")
+        step.status = reached and "done" or ((g.outgrown or g.old) and "skip" or "todo")
       elseif step.kind == "buy" then
         if Game.ItemCount(step.item.id) >= (step.item.count or 1) then step.status = "done" end
       end
@@ -347,7 +380,7 @@ function S.Pass2(selected)
       if #step.quests > 0 and step.status ~= "na" then
         nextQuestStatus = step.status
       elseif step.status == nil then
-        if g.outgrown then
+        if g.outgrown or g.old then
           step.status = "skip"
         elseif nextQuestStatus == "done" or nextQuestStatus == "skip" then
           step.status = "done"
@@ -360,6 +393,9 @@ function S.Pass2(selected)
     end
   end
 end
+
+-- Do steps made for hand-ins of unfinished quests (kept, so their keys and tables stay)
+local madeDo = {}
 
 -- collect what the UI needs
 -- from = name of a guide part you picked: the route starts there. Earlier parts only keep
@@ -518,6 +554,44 @@ function S.Collect(selected, player, Game, from)
   dropOrphans(held, LOG_FULL)
   dropOrphans(notHad, "not in your quest log")
   local ordered, firstGi = {}, nil
+  -- quests the route still has a Do step for
+  local hasDo = {}
+  for _, g in ipairs(selected) do
+    for _, step in ipairs(g.steps) do
+      if step.status == "todo" then
+        for _, q in ipairs(step.todoQuests or {}) do if q.kind == "QC" then hasDo[q.id] = true end end
+      end
+    end
+  end
+  -- a hand-in for a quest in your log that isn't finished, and that the guide has no Do step
+  -- for (TUG says "loot the box upstairs" in plain text): a Do step of its own comes first,
+  -- with TUG's tips, so the route doesn't send you to hand in a quest you can't hand in yet
+  local function needsDo(step)
+    local out = {}
+    if step.kind ~= "turnin" then return out end
+    for _, q in ipairs(step.todoQuests or {}) do
+      local lq = Game.LogQuest(q.id)
+      if q.kind == "QT" and not hasDo[q.id] and lq and not lq.complete and #(lq.objectives or {}) > 0 then
+        out[#out + 1] = q
+      end
+    end
+    return out
+  end
+  -- Follow the part you're in: steps still left in parts you've already outgrown (a hand-in
+  -- TUG put in an old part, an old quest still in your log) are leftovers. They don't lead
+  -- the route; Router.Defer makes them "on the way" unless a quest on the route needs them.
+  local liveGi
+  if not fromIndex then
+    for gi, g in ipairs(selected) do
+      local old = g.maxLevel ~= nil and player.level > g.maxLevel
+      if not old then
+        for _, step in ipairs(g.steps) do
+          if step.status == "todo" and not step.behind then liveGi = gi break end
+        end
+      end
+      if liveGi then break end
+    end
+  end
   for gi, g in ipairs(selected) do
     for _, step in ipairs(g.steps) do
       if step.status ~= "na" then
@@ -533,6 +607,22 @@ function S.Collect(selected, player, Game, from)
           end
         end
       elseif step.status == "todo" then
+        -- a part you're already above: its far hand-ins can wait (Router.Defer)
+        step.oldPart = (g.maxLevel ~= nil and player.level > g.maxLevel) or nil
+        step.leftover = (liveGi ~= nil and gi < liveGi) or nil
+        for _, q in ipairs(needsDo(step)) do
+          local key = step.key .. ":do"
+          local d = madeDo[key]
+          if not d then
+            local qc = { id = q.id, kind = "QC", name = q.name }
+            d = { key = key, kind = "do", quests = { qc }, todoQuests = { qc }, guide = g,
+                  index = step.index, notes = step.notes, made = true }
+            madeDo[key] = d
+          end
+          d.status, d.oldPart, d.leftover = "todo", step.oldPart, step.leftover
+          hasDo[q.id] = true
+          ordered[#ordered + 1] = { step = d, g = g, gi = gi }
+        end
         ordered[#ordered + 1] = { step = step, g = g, gi = gi }
         firstGi = firstGi or gi
       elseif step.status == "skip" and #step.quests > 0 and step.reason ~= "Later" and step.reason ~= LOG_FULL

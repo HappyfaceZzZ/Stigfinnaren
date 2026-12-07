@@ -26,6 +26,29 @@ local PART_STEP = 45     -- seconds per step left in a part (walking and talking
 -- but pressing Later while grouped means "not now" for this session
 local notNow = {}
 local pendingRun  -- { zone, name, part }: the dungeon run the card asks about
+local pendingPart  -- { name, order }: the next TUG part the card asks about
+
+-- A TUG part you just finished (its last step done): say so. Parts you outgrew don't count.
+local partsWithSteps   -- part name -> true, from the last sync (nil before the first)
+local function announceParts(sync)
+  local now = {}
+  for _, g in ipairs(sync.guides or {}) do
+    for _, st in ipairs(g.steps) do
+      if st.status == "todo" then now[g.name] = true; break end
+    end
+  end
+  if partsWithSteps then
+    for _, g in ipairs(sync.guides or {}) do
+      if partsWithSteps[g.name] and not now[g.name] and not g.outgrown then
+        local nxt = sync.guide and sync.guide.name
+        local msg = "Congratz! " .. g.name .. " is complete." .. ((nxt and nxt ~= g.name) and (" Next: " .. nxt) or "")
+        SF.Print(msg)
+        if UIErrorsFrame then UIErrorsFrame:AddMessage(msg, SF.color.gold[1], SF.color.gold[2], SF.color.gold[3]) end
+      end
+    end
+  end
+  partsWithSteps = now
+end
 
 local function shownRows() return (SF.UI and SF.UI.Rows and SF.UI.Rows()) or 6 end  -- steps under "Next"
 local REPLAN_YARDS = 40  -- re-plan the route after moving this far
@@ -295,6 +318,16 @@ local function addedSteps(sync)
     end
   end
   table.sort(ids)
+  local needFirst = {}
+  for _, g in ipairs(sync and sync.guides or {}) do
+    for _, st in ipairs(g.steps) do
+      if st.status == "todo" then
+        for _, q in ipairs(st.todoQuests or {}) do
+          if q.kind == "QA" then for _, p in ipairs(q.after or {}) do needFirst[p] = true end end
+        end
+      end
+    end
+  end
   for _, id in ipairs(ids) do
     if G.IsCompleted(id) then
       list[id] = nil
@@ -318,6 +351,10 @@ local function addedSteps(sync)
           end
           s.focus = from[id] == "focus"
           s.fromLog = from[id] == "log"
+          -- a finished quest TUG never hands in: on the way, like an old hand-in, unless a
+          -- quest on the route needs it first
+          s.always = not s.fromLog or (needFirst[id] == true)
+          if s.fromLog then s.oldPart = true end
           out[#out + 1] = s
         end
       end
@@ -499,6 +536,7 @@ local function syncWithSpeed()
     sync = SF.Sync.Run(SF.guides, G, store)
   end
   sync.player.groupSize = size
+  announceParts(sync)
   return sync
 end
 
@@ -531,10 +569,22 @@ local function publish(sync, force)
   GP.Send("S", GP.EncodeState(sync.player, playerPoint(), zoneName(), partLeft(sync)), force)
   GP.Send("T", GP.EncodeSteps(steps, behind), force)
   if GP.myWait ~= nil then GP.Send("W", GP.myWait and "1" or "0", force) end
+  -- the leader's picked guide part is the group's (also for someone who joins later)
+  if StigfinnarenChar.guideFrom and G.LeaderName() == G.MyName() then GP.Send("G", StigfinnarenChar.guideFrom, force) end
   GP.Send("L", GP.EncodeLog(G.LogQuests()), force)
   local c = GP.EncodeChoice()
   if c then GP.Send("C", c, force) end
 end
+
+-- the last level (GetMaxPlayerLevel in game, 60 in classic)
+function SF.MaxLevel()
+  local ok, n = false, nil
+  if GetMaxPlayerLevel then ok, n = pcall(GetMaxPlayerLevel) end
+  return (ok and type(n) == "number" and n > 0) and n or 60
+end
+-- "Grind to level N" when the guide runs out (one step per level, kept so its key stays)
+local END_GUIDE = { name = "After the guide", order = 1000001, minLevel = 0, maxLevel = 99, steps = {} }
+local endGrind = {}
 
 -- Grind spot for a "grind to X" step (cached until you move 300 yd or level).
 local function grindFor(need, start, player)
@@ -635,6 +685,28 @@ local function suggestions(player, routed)
     }
   end
   local IN, db, ch = SF.Insights, StigfinnarenDB, StigfinnarenChar
+  -- the route moved on to a new TUG part by itself: ask before you go along with it
+  -- (Yes: go on; No: pick the part yourself). Never when you picked a part.
+  pendingPart = nil
+  local now = routed.current and routed.current.guide
+  if not ch.guideFrom and now and now.maxLevel and now.maxLevel < 99 then
+    -- the parts in route order
+    local nowAt, okAt
+    for i, g in ipairs(SF.sync and SF.sync.guides or {}) do
+      if g == now then nowAt = i end
+      if ch.partOk and g.name == ch.partOk.name then okAt = i end
+    end
+    if nowAt and not okAt then
+      ch.partOk = { name = now.name }   -- first time (or that part is gone): where you are is fine
+    elseif nowAt and nowAt > okAt then
+      pendingPart = { name = now.name }
+      out[#out + 1] = {
+        id = "partnext", kind = "ask", title = "Next guide part: " .. now.name .. "?",
+        text = ch.partOk.name .. " is behind you. Yes: go on with " .. now.name
+          .. ". No: pick the part you want (the guide line works too).",
+      }
+    end
+  end
   -- gear in your bags that beats what you wear (GearQuest's score for your spec)
   lastUpgrade = nil
   if db.upgrades then
@@ -783,7 +855,7 @@ end
 
 -- Most important first: the group, then what costs you time now, then the rest (stable).
 -- Cards with a place get how far it is: "1 200 yd, ~3 min." in front of their text.
-SF.SUGG_PRIO = { splitwait = 1, split = 1, meet = 1, catchup = 1, wait = 1, dungeonrun = 2, hearth = 2,
+SF.SUGG_PRIO = { splitwait = 1, split = 1, meet = 1, catchup = 1, wait = 1, partnext = 1, dungeonrun = 2, hearth = 2,
                  upgrade = 3, abandon = 4, fp = 4, dungeon = 4, trainer = 5, talents = 5, supplies = 5,
                  grind = 6, items = 7, rest = 7 }
 SF.SUGG_DEFAULT = 6   -- class quests
@@ -854,11 +926,10 @@ local function plan(sync)
   else
     lastJoin = {}
   end
-  -- far-away steps kept from before the part you picked wait until you pass them
-  if not view then
-    queue, extras = SF.Router.Defer(queue, extras, start, locate, G.Distance,
-      function(id) return G.LogQuest(id) ~= nil end)
-  end
+  -- far-away steps kept from before the part you picked, and far old hand-ins, wait until
+  -- you pass them (in a group: only the old hand-ins, the shared order keeps the rest)
+  queue, extras = SF.Router.Defer(queue, extras, start, locate, G.Distance,
+    function(id) return G.LogQuest(id) ~= nil end, view ~= nil)
   if #queue == 0 then queue, extras = extras, {} end
   -- a dungeon focus: the Focus route is its quests only (TUG's and Attune's); the TUG route
   -- is TUG as usual and leaves out the Attune quests TUG doesn't have
@@ -1027,14 +1098,33 @@ local function plan(sync)
       return false
     end
     for _, s in ipairs(route) do
-      -- a flight, hearth or walk you already did, a quest you said Later to, or you're there
-      if GP.OnlyTheirs(s, view, me, G, later) and (#(s.quests or {}) == 0 or saidLater(s) or here(s)) then
+      -- a flight, hearth or walk you already did, a quest you said Later to, you're there,
+      -- or you pressed Done on it (it's theirs: they go there themselves)
+      if GP.OnlyTheirs(s, view, me, G, later)
+          and (#(s.quests or {}) == 0 or saidLater(s) or here(s) or StigfinnarenChar.sticky[s.key]) then
         if #mine == 0 and #theirsNow < 2 then theirsNow[#theirsNow + 1] = s end
       else
         mine[#mine + 1] = s
       end
     end
     if #mine > 0 then route = mine else theirsNow = {} end
+  end
+
+  -- the guide has nothing left and you're not at max level: grind to the next level
+  -- where it's best near you (never "All done!" at 55)
+  if #route == 0 and sync and sync.guides and #sync.guides > 0 and player.level < SF.MaxLevel() then
+    local to = player.level + 1
+    local s = endGrind[to]
+    if not s then
+      s = { key = "grind:end:" .. to, kind = "xp", xp = to, quests = {}, todoQuests = {}, status = "todo",
+            guide = END_GUIDE, index = 0, endGrind = true }
+      endGrind[to] = s
+    end
+    -- Done on it: you're on your own until the next level
+    if not StigfinnarenChar.sticky[s.key] then
+      route = { s }
+      info[s] = info[s] or { reasons = { "the guide has no quests left for you" } }
+    end
   end
 
   lastRoute, lastStart = route, start
@@ -1568,11 +1658,28 @@ function SF.FocusQuest(id)
 end
 
 -- pick the TUG part the route starts from (nil = automatic: TUG's order)
-function SF.PickGuide(name)
+function SF.PickGuide(name, fromGroup)
+  -- in a group the part is the group's: the route is shared, so everyone starts there
+  if not fromGroup and inParty() then GP.Send("G", name or "-", true) end
   StigfinnarenChar.guideFrom = name
+  -- back to automatic: the part you're on now is fine, ask again at the next one
+  if not name then StigfinnarenChar.partOk = nil end
   SF.Print(name and ("Route starts at " .. name .. ". Click the guide line again for automatic.")
                  or "Route follows TUG's order again.")
   SF.Refresh()
+  -- nothing left for you in that part (all done or skipped): say where the route starts instead
+  local r = SF.sync
+  local g = r and r.guide
+  if name and g and g.name ~= name then
+    local pi, gi
+    for i, x in ipairs(r.guides or {}) do
+      if x.name == name then pi = i end
+      if x == g then gi = i end
+    end
+    if pi and gi and gi > pi then
+      SF.Print(name .. " has nothing left for you (done or skipped). The route goes on in " .. g.name .. ".")
+    end
+  end
 end
 UI.onPickGuide = SF.PickGuide
 UI.onResize = function() SF.Replan() end
@@ -1675,6 +1782,11 @@ UI.onDismiss = function(id)
   SF.Replan()
 end
 UI.onAnswer = function(id, yes)
+  if id == "partnext" then
+    if pendingPart then StigfinnarenChar.partOk = pendingPart end
+    if not yes and UI.ToggleGuideMenu then UI.ToggleGuideMenu() end
+    return SF.Refresh()
+  end
   if id == "dungeonrun" then
     if pendingRun then
       StigfinnarenChar.dungeonRuns[pendingRun.zone] = yes and true or false
@@ -2047,7 +2159,16 @@ SF.On("PLAYER_LOGOUT", function()
 end)
 SF.On("CHAT_MSG_ADDON", function(prefix, text, _, sender)
   if prefix ~= GP.PREFIX or not SF.ready or StigfinnarenDB.solo then return end
-  local kind = GP.OnMessage(sender, text, G.MyName())
+  local kind = GP.OnMessage(sender, text, G.MyName(), G.IsMe)
+  if kind == "G" and GP.picked then
+    local p = GP.picked
+    GP.picked = nil
+    if p.name ~= StigfinnarenChar.guideFrom then
+      SF.Print(p.from .. (p.name and (" picked " .. p.name .. " for the group.") or " set the route back to TUG's order."))
+      SF.PickGuide(p.name, true)
+    end
+    return
+  end
   if kind == "H" then
     SF.Debounce("publish", 0.5, function() SF.Try("publish", publish, SF.sync, true) end)
   end

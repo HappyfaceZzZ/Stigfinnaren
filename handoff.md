@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-06 (user asked if GitHub has the latest)
+Updated: 2026-12-07 (follow the part you're in)
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: bot slice committed and pushed on 12-06 (user said "Ja, pusha")
 
@@ -19,6 +19,86 @@ quests come back when nothing better is left; (3) bot says yes to some dungeon r
 
 12-06 user: "senaste version av värde på github?" Checked: origin/main = a3ac289, local
 main in sync but the bot slice is uncommitted; user said push: committed and pushed.
+
+12-06 later: user said "ja kör" on the route-end fixes. Built, UNCOMMITTED, not installed:
+Sync S.RunPasses + ctx.keepOld (outgrown non-gray quests return when queue is empty; g.old
+keeps their walks/grind steps skipped); Main SF.MaxLevel + END_GUIDE "Grind to level N+1"
+step when the route is empty below max (Done = sticky until next level); bot answers
+"Run <dungeon>?" yes 50 % (reads SF.UI.extra.suggestions). Bot: level 60 on seeds 1 and 7,
+0 stuck/errors. Refresh 78-90 ms today on old and new code alike (machine slower).
+Test 24g route_end_test added in run_tests.py; a ONLY_OLD name typo fix was interrupted -
+check that run_tests.py parses and passes before anything else.
+Then user asked (screenshot, group 24/23 in Westfall): are these quests right? Checked TUG +
+QuestieDB: Stalvan 67-70 order is right (chest in Westfall, Daltry in Duskwood, Farley in
+Elwynn); Red Leather Bandanas / Messenger to Stormwind / A Dark Threat Looms are old TUG
+steps still in the log; Report to Ironforge is the new log hand-in rule (TUG never hands it
+in). Problems: cut names hide "(part N)"; log hand-ins are `always` so they drag the route to
+Ironforge/Loch Modan for little XP. Proposed fixes, awaiting choice.
+
+12-07 user: "old far hand-ins should wait until the route goes that way, unless they unlock
+something - important, we lose XP". Built (UNCOMMITTED, NOT installed): Sync marks
+step.oldPart (part maxLevel < your level); Router.Defer also defers far (>R.FAR 1000 yd)
+old hand-ins no route Take needs (q.after) - also in a group (onlyOld); Router pulls an
+oldPart extra back when the next 25 steps come within R.FAR; log hand-ins (fromLog) no longer
+`always` unless a route Take needs them. Route-end test 24g fixed (MarkCompleted, sticky TUG
+grind steps). ALL TESTS OK. Bot now charges ZONE_SECS 180 per zone trip, prints played
+hours; flag --old-handins-now = compare without the rule. Result over seeds 1,2,3,4,5,7:
+with rule avg 32.3 h, without 31.3 h (rule ~1 h slower, more zone trips) - not a gain in
+the bot. Bot travel model is crude (flat cost per zone, zones in a grid). Asked user how to
+go on: proposed an XP-per-minute rule (do the old hand-in now if its XP / detour time beats
+the route's current XP rate) and/or real zone distances in the bot.
+
+12-07 later, user screenshot: Now said "Hand in Legend of Stalvan (part 5)" at Folsom in
+Stormwind while the log showed "An Undelivered Letter 0/1". Cause: TUG's "Go upstairs and
+loot the Box." is a plain text line (Parser makes it a note on the next step), no QC step.
+Fixed (UNCOMMITTED, INSTALLED): Sync.Collect makes a Do step (madeDo cache, key
+"<QT key>:do", notes = the hand-in's notes) before a hand-in whose log quest is unfinished
+with objectives and has no todo QC on the route; UI Now card shows the last 3 TUG tips, not
+just the last. Test 24h. Router.WAIT_OLD = false: old-far-hand-in waiting kept in code but
+off (bot ~1 h slower); fromLog hand-ins still not `always` (on the way unless needed).
+ALL TESTS OK; bot seed 1: level 60, 30.7 h, 0 stuck/errors/notes. Next: user's answer on the
+XP-per-minute rule + real zone distances in the bot; ask before commit/push.
+
+12-07 user screenshot (group of 3: you lead, Grim 25 at 1 yd, Lunarae 24): Now "Hand in
+Stalvan (part 5)" with chip "for Grim Steelmount" + Done; Next = part 6/7. User: "we already
+did 5 and 6?" Answer: those are Grim's steps (GP.Annotate who = only Grim needs it; no wait
+chip, so Grim has the letter). Problem: Next rows don't say whose a step is. Proposed: mark
+rows only others need ("for Grim", dimmed). Also "Turn in: A Dark Threat Looms 17m" still in
+Next (old far hand-in; WAIT_OLD is off). Awaiting answer.
+
+12-07 later (user plays Grim, group of 3 with Lunarae): fixed, UNCOMMITTED, INSTALLED, ALL
+TESTS OK, bot seed 1 level 60 30.7 h:
+- G.IsMe (name, realm, or more after the name, e.g. "Grim Steelmount"); GP.OnMessage(...,
+  isMe) drops your own echoed messages; GP.Prune drops me. Suspected cause of "for Grim
+  Steelmount" on a step Grim already did (own stale copy as a member at 1 yd). Unconfirmed -
+  ask the user whether the group list still shows Grim himself. Test 15e (pump echo param).
+- Done on a quest step only others need now hides it for you (sticky key in OnlyTheirs filter).
+- Sync: an unfinished in-log dungeon quest without yes to that run skips (DUNGEON_RUN) - it
+  held Now on Stockade (Do steps inside have no map point). Finished: hand-in stays. Test in 24h.
+- "Next guide part: X?" card (id partnext, prio 1) when the route moves to a later part in
+  automatic mode; StigfinnarenChar.partOk = {name}; Yes accepts, No opens UI.ToggleGuideMenu;
+  PickGuide(nil) resets partOk. Test 24i. Catch-up test now finds its card by id.
+
+12-07 later: "can't change from Stockades to Duskwood" - reproduced: in a group a pick only
+changed your own steps; the shared route kept the friend's part. Fixed: PickGuide sends "G"
+(name or "-"), GP.picked on receive -> SF.PickGuide(name, true) + chat line; the leader also
+sends its pick in publish (someone who joins later). PickGuide says when the picked part has
+nothing left ("... goes on in X"). User then asked: tell me when a part is done + "(complete)"
+in the picker: announceParts(sync) prints/flashes "Congratz! X is complete. Next: Y" (not for
+outgrown parts); FillGuideMenu labels parts with no todo step "(complete)" (muted). Tests 15f,
+24i extended. ALL TESTS OK, bot OK, INSTALLED, UNCOMMITTED.
+
+12-07 latest: user: "more based on TUG; the Ironforge quest and the old message to SW were
+strange; when you start a guide, follow the guide". Built (UNCOMMITTED, INSTALLED):
+- Sync.Collect (auto mode): liveGi = first part you're not above (level <= maxLevel) with
+  todo steps; todo steps of earlier parts get step.leftover (also madeDo steps).
+- Router.Defer: leftover steps always wait as extras (walk/fly of that part dropped), unless
+  a route Take needs them (q.after) or q.unlocks; also in a group. Plan pulls extras back only
+  within R.DETOUR 250 (the R.FAR 1000 reach for oldPart/fromLog extras is gone, so Report to
+  Ironforge style log hand-ins only come along on the way).
+- (Parts 2+ levels below were already "behind" -> extras.) Test 24j leftover_test.
+ALL TESTS OK. Bot (same code, rule on vs off): seed 1 32.9 h vs 33.0 h; seed 7 36.5 h vs
+34.4 h (dungeon answers differ). All 4 runs level 60, 0 stuck/errors.
 
 ## Repository state
 HEAD a3ac289 (pushed; feature work in b14ce9e). Uncommitted, all from this slice:

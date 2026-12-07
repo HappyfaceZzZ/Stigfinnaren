@@ -147,7 +147,12 @@ function BotGo(point)
   PLAYER.y = (ty - z.oy) / BOT.ZONE_YD
   local sameZone = oldMap == point.map
   local d = math.sqrt((tx - px) ^ 2 + (ty - py) ^ 2)
-  if not sameZone or fromInst ~= z.inst then ZONE_CHANGES = (ZONE_CHANGES or 0) + 1; d = 0 end
+  if not sameZone or fromInst ~= z.inst then
+    -- another zone: the world map here has no real distances between zones, so a trip
+    -- there costs a fixed time (a run plus a flight, on average)
+    ZONE_CHANGES = (ZONE_CHANGES or 0) + 1; d = 0
+    NOW = NOW + ZONE_SECS
+  end
   NOW = NOW + d / 7
   return d
 end
@@ -266,6 +271,16 @@ end
 -- one move: do whatever Now says. Returns a short text of what was done.
 function BotStep(rng)
   local r = SF.result
+  -- "Run <dungeon>?": the bot says yes to about half of them, like a player who finds a group
+  for _, c in ipairs(SF.UI.extra and SF.UI.extra.suggestions or {}) do
+    if c.id == "dungeonrun" then
+      local yes = rng < DUNGEON_YES
+      DUNGEON_ANSWERS[#DUNGEON_ANSWERS + 1] = (yes and "yes: " or "no: ") .. tostring(c.title)
+      SF.UI.onAnswer("dungeonrun", yes)
+      r = SF.result
+      break
+    end
+  end
   local s = r and r.current
   if not s then return "none" end
   local inf = SF.UI.extra and SF.UI.extra.info and SF.UI.extra.info[s]
@@ -294,6 +309,7 @@ function BotStep(rng)
       end
     end
   elseif s.kind == "xp" and s.xp then
+    if s.endGrind then GRIND_END = (GRIND_END or 0) + 1 end
     local target = tonumber(s.xp) or 0
     local guard = 0
     while PLAYER.level + PLAYER.xp / PLAYER.xpMax < target and PLAYER.level < 60 and guard < 200 do
@@ -315,6 +331,9 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--max-moves", type=int, default=6000)
     ap.add_argument("--to-level", type=int, default=60)
+    ap.add_argument("--zone-secs", type=int, default=180, help="time one trip to another zone costs")
+    ap.add_argument("--old-handins-now", action="store_true",
+                    help="compare: far hand-ins from old parts don't wait for the route")
     args = ap.parse_args()
     to_level = 6 if args.quick else args.to_level
     rng = random.Random(args.seed)
@@ -337,7 +356,16 @@ def main():
     lua.execute(WORLD)
     g = lua.globals()
     print("World: %d zones from QuestieDB, %d quests" % (len(zones), lua.eval("#LibQuestieDB.Quest.GetAllIds()")))
-    lua.execute("LATER_RATE = 0.04; POSTPONED = {}; STEPS_DONE = 0; NOPOINT = {}")
+    lua.execute("ZONE_SECS = %d" % args.zone_secs)
+    if args.old_handins_now:
+        lua.execute("""
+          local defer = SF.Router.Defer
+          SF.Router.Defer = function(queue, extras, ...)
+            for _, s in ipairs(queue) do s.oldPart = nil end
+            return defer(queue, extras, ...)
+          end
+        """)
+    lua.execute("DUNGEON_YES = 0.5; DUNGEON_ANSWERS = {}; LATER_RATE = 0.04; POSTPONED = {}; STEPS_DONE = 0; NOPOINT = {}")
     lua.execute(PLAY)
     lua.execute("FireEvent('PLAYER_LOGIN'); RunTimers(); SF.Refresh(); RunTimers()")
 
@@ -347,6 +375,7 @@ def main():
     level_at = {}
     later_back = later_done = 0
     moves = 0
+    NOW0 = lua.eval("NOW")
     started = time.time()
     end_reason = "max moves"
     last_label = ""
@@ -385,7 +414,8 @@ def main():
         lvl = g.PLAYER.level
         if lvl not in level_at:
             level_at[lvl] = moves
-            print("  level %2d after %4d moves  (%.0fs)  Now: %s" % (lvl, moves, time.time() - started, last_label))
+            print("  level %2d after %4d moves, %5.1f h played  (%.0fs)  Now: %s" % (
+                lvl, moves, (lua.eval("NOW") - NOW0) / 3600, time.time() - started, last_label))
         if lvl >= to_level:
             end_reason = "reached level %d" % to_level
             break
@@ -411,6 +441,7 @@ def main():
     print("End: %s after %d moves (%.0f s)" % (end_reason, moves, time.time() - started))
     print("Level %d (%d/%d xp), %d quests done, %d in log" % (
         g.PLAYER.level, g.PLAYER.xp, g.PLAYER.xpMax, len(list(g.COMPLETED.keys())), len(list(g.QUESTLOG.values()))))
+    print("Played: %.1f h of game time (zone trip = %d s)" % ((lua.eval("NOW") - NOW0) / 3600, args.zone_secs))
     print("Walked ~%d yards inside zones, %s zone changes; last Now: %s" % (walked_total, lua.eval("ZONE_CHANGES") or 0, last_label))
     print("Refresh: avg %.1f ms, p95 %.1f ms, max %.1f ms" % (sum(times) / max(1, len(times)), p95, max(times or [0])))
     print("Later -> Skip for now: %d (done %d, back on the route %d, still waiting %d)" % (
@@ -419,6 +450,12 @@ def main():
     print("Now steps with no place on the map: %d of %d" % (len(nopoint), moves))
     for s_ in nopoint[:8]:
         print("   " + s_)
+    answers = [str(x) for x in lua.eval("DUNGEON_ANSWERS").values()]
+    print("Dungeon runs asked: %d (%d yes)" % (len(answers), sum(1 for a_ in answers if a_.startswith("yes"))))
+    for a_ in answers[:12]:
+        print("   " + a_)
+    grind_end = lua.eval("GRIND_END or 0")
+    print("Grind steps after the guide ran out: %d" % grind_end)
     print("Stuck steps: %d" % len(stuck))
     for s in stuck[:40]:
         print("   " + s)

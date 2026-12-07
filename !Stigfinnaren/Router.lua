@@ -3,7 +3,7 @@
 --  * Only a stretch of quest/walk steps is reordered. Flights, hearth, buying etc.
 --    stay where TUG put them, because they move you or need a vendor.
 --  * A quest is always taken before its objectives, and done before it is handed in.
---  * Quests you already have from an older part are pulled in when they are close.
+--  * Steps left from a part you have outgrown are pulled in only when they are close (R.DETOUR).
 --  * TUG's order counts: every pair of steps out of TUG's order costs R.TUG_YARDS, so
 --    the route only leaves TUG's order where that saves a real run.
 --  * The "now" step only changes if the new order saves a real amount of running, and
@@ -68,19 +68,49 @@ end
 -- wait instead of sending you across the map: they become "on the way" extras, pulled in
 -- when the route passes them. Steps that can't happen before them (the same quest, not in
 -- your log yet, or a quest that needs them handed in) leave this plan until they're done.
+-- Steps left in a part you've outgrown (s.leftover, set by Sync) always wait: the part you're
+-- in leads, and they come along only when the route passes within R.DETOUR of them.
+-- Also hand-ins from a part you're already above (s.oldPart) that are far away and that no
+-- quest on the route needs handed in first: running across the map for one old hand-in
+-- loses XP, so it waits until the route goes that way. `onlyOld` (in a group): just those.
 -- Returns queue, extras.
 R.FAR = 1000       -- yards
-function R.Defer(queue, extras, start, point, dist, inLog)
+-- Old far hand-ins wait: off for now. The play-through bot measured it ~1 h slower over
+-- 1-60 (6 seeds); an XP-per-minute rule should decide instead (see handoff.md).
+R.WAIT_OLD = false
+function R.Defer(queue, extras, start, point, dist, inLog, onlyOld)
   if not start then return queue, extras end
   local far, waiting = {}, {}
+  -- quests a Take on the route needs handed in first: their hand-ins never wait
+  local needed = {}
   for _, s in ipairs(queue) do
-    if s.early then
+    for _, q in ipairs(quests(s)) do
+      if q.kind == "QA" then for _, p in ipairs(q.after or {}) do needed[p] = true end end
+    end
+  end
+  local function oldHandIn(s)
+    if not (R.WAIT_OLD and s.oldPart and s.kind == "turnin") then return false end
+    for _, q in ipairs(quests(s)) do if needed[q.id] or q.unlocks then return false end end
+    return true
+  end
+  -- a step left in a part you've outgrown (Sync: step.leftover): it waits wherever it is,
+  -- the part you're in leads; a walk or flight of that old part just goes
+  local function leftover(s)
+    if not s.leftover then return false end
+    for _, q in ipairs(quests(s)) do if needed[q.id] or q.unlocks then return false end end
+    return true
+  end
+  local gone = {}
+  for _, s in ipairs(queue) do
+    if leftover(s) then
+      if #quests(s) == 0 then gone[s] = true else far[s] = true end
+    elseif (s.early and not onlyOld) or oldHandIn(s) then
       local p = point(s, start)
       local d = p and dist(start, p)
       if d and d > R.FAR then far[s] = true end
     end
   end
-  if not next(far) then return queue, extras end
+  if not next(far) and not next(gone) then return queue, extras end
   -- quests the far steps still have to do first
   for s in pairs(far) do for _, q in ipairs(quests(s)) do waiting[q.id] = true end end
   local out, moved, dropped = {}, {}, {}
@@ -105,7 +135,9 @@ function R.Defer(queue, extras, start, point, dist, inLog)
     return false, c
   end
   for _, s in ipairs(queue) do
-    if far[s] then
+    if gone[s] then
+      dropped[#dropped + 1] = s
+    elseif far[s] then
       -- the first far step of a quest waits as an extra; later ones depend on it
       local first = true
       for _, m in ipairs(moved) do
@@ -202,9 +234,10 @@ function R.Plan(o)
       local p = o.point(e, start)
       if p and dist(start, p) then
         local close = false
+        local reach = R.DETOUR
         for _, s in ipairs(seg) do
           local d = dist(info[s].point, p)
-          if d and d <= R.DETOUR then close = true break end
+          if d and d <= reach then close = true break end
         end
         -- a quest you added from a suggestion always comes along, wherever it is best
         if close or e.always then
