@@ -680,8 +680,8 @@ local function suggestions(player, routed)
     end
     out[#out + 1] = {
       id = "catchup", kind = "ask", title = title,
-      text = (target == me) and "Should the route help you catch up? Your best quests go first."
-                            or ("Should the route help " .. target .. " catch up? " .. target .. "'s best quests go first, the others get XP from your kills."),
+      text = (target == me) and "Should the route help you catch up? Your best quests go first. No: the route follows the leader's part."
+                            or ("Should the route help " .. target .. " catch up? " .. target .. "'s best quests go first, the others get XP from your kills. No: the route follows the leader's part."),
     }
   end
   local IN, db, ch = SF.Insights, StigfinnarenDB, StigfinnarenChar
@@ -926,11 +926,29 @@ local function plan(sync)
   else
     lastJoin = {}
   end
-  -- far-away steps kept from before the part you picked, and far old hand-ins, wait until
-  -- you pass them (in a group: only the old hand-ins, the shared order keeps the rest)
-  -- in a group a step only waits if its part is old for everyone who still needs it
-  -- (yours: Sync's step.leftover; the others': their level above the part's)
-  local isLeftover = view and GP.Leftover(view, me, GP.members) or nil
+  local planner = view and GP.Planner(me, G.LeaderName())
+  local behind, gap, catchup, behindQuests
+  if view then
+    local levels = GP.Levels(view, me, player)
+    behind, gap = GP.Behind(levels)
+    if not behind then
+      -- same level, but lots of quests only one of you still has: behind in quests
+      local xpMax = { [me] = player.xpMax }
+      for name, m in pairs(GP.members) do xpMax[name] = m.xpMax end
+      local n, xp, count = GP.QuestGap(view, levels, xpMax, G, SF.XP)
+      if n then behind, behindQuests = n, { xp = xp, count = count } end
+    end
+    catchup = GP.CatchingUp(behind) and behind or nil
+    if catchup then
+      view.worth, view.unlocks = GP.Weigh(view, catchup, levels[catchup] or player.level, G, SF.XP)
+    end
+  end
+
+  -- far-away steps kept from before the part you picked, and steps left in old parts, wait
+  -- until you pass them. In a group the one who leads the route decides which parts are old; when the group
+  -- helps someone catch up, that player's old steps stay too
+  local isLeftover = view and GP.Leftover(view, me, GP.members, planner, catchup,
+    StigfinnarenChar.guideFrom ~= nil, player.level) or nil
   queue, extras = SF.Router.Defer(queue, extras, start, locate, G.Distance,
     function(id) return G.LogQuest(id) ~= nil end, view ~= nil, isLeftover)
   if #queue == 0 then queue, extras = extras, {} end
@@ -964,24 +982,6 @@ local function plan(sync)
     extras = e
     -- TUG has nothing left: your own steps are the route
     if #queue == 0 then queue, extras = extras, {} end
-  end
-
-  local planner = view and GP.Planner(me, G.LeaderName())
-  local behind, gap, catchup, behindQuests
-  if view then
-    local levels = GP.Levels(view, me, player)
-    behind, gap = GP.Behind(levels)
-    if not behind then
-      -- same level, but lots of quests only one of you still has: behind in quests
-      local xpMax = { [me] = player.xpMax }
-      for name, m in pairs(GP.members) do xpMax[name] = m.xpMax end
-      local n, xp, count = GP.QuestGap(view, levels, xpMax, G, SF.XP)
-      if n then behind, behindQuests = n, { xp = xp, count = count } end
-    end
-    catchup = GP.CatchingUp(behind) and behind or nil
-    if catchup then
-      view.worth, view.unlocks = GP.Weigh(view, catchup, levels[catchup] or player.level, G, SF.XP)
-    end
   end
 
   -- a quest you can't take yet (level too low) waits; in a group, the shared order
@@ -1839,7 +1839,7 @@ UI.onAnswer = function(id, yes)
   GP.Choose(lastBehind, yes, G.MyName())
   GP.Send("C", GP.EncodeChoice(), true)
   SF.Print(yes and ("The route helps " .. lastBehind .. " catch up. Change with /sf catchup.")
-              or "Playing as usual. Change with /sf catchup.")
+              or "Playing as usual: the route follows the leader's part. Change with /sf catchup.")
   SF.Replan()
 end
 -- Why a quest is (or isn't) on the route, as lines: /sf quest and the "?" part of the tooltips.

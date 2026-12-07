@@ -1,5 +1,5 @@
 # Handoff
-Updated: 2026-12-07 (follow the part you're in)
+Updated: 2026-12-07 (group: the leader's part decides)
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: bot slice committed and pushed on 12-06 (user said "Ja, pusha")
 
@@ -103,7 +103,14 @@ Committed + pushed as ccf6327 (user: "commit and push"). Then group check: the l
 was only your own level, so a part old for you but current for a friend was deferred on the
 shared route. Fixed: GP.Leftover(view, me, members) -> Router.Defer isLeftover arg; a step
 waits only if old for every needer (others: level > part maxLevel). Test 24j group checks.
-ALL TESTS OK, installed; committed and pushed after ccf6327.
+ALL TESTS OK, installed; committed and pushed as 2cfd3ba.
+Then user: "when we click No on the level-up (catch-up) card we shouldn't wait on the
+outgrown; the leader leads the route". Built (UNCOMMITTED, INSTALLED): GP.Leftover(view, me,
+members, planner, catchup, picked, myLevel): the planner's part decides (planner's own step:
+Sync leftover, else level > part maxLevel); catch-up Yes: a step the behind player needs waits
+only if old for them too; a picked part: only Sync's flags. No planner: old for everyone.
+Main computes planner/catchup before Defer. Catch-up card and "Playing as usual" chat line say
+No = the route follows the leader's part. Test 24j extended. ALL TESTS OK. User: "Commit and push" - done.
 
 ## Repository state
 HEAD a3ac289 (pushed; feature work in b14ce9e). Uncommitted, all from this slice:

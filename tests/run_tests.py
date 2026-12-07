@@ -2771,7 +2771,23 @@ def leftover_test():
       view.needers[mine] = { 'Friend' }
       mine.leftover = nil
       GROUP_THEIRS = tostring(GP.Leftover(view, 'Me', { Friend = { level = 14 } })(mine))
+      -- the leader leads: old for the leader is old for the route, unless the group helps the
+      -- friend catch up; a picked part overrides levels
+      local slow = { Friend = { level = 12 } }
+      view.needers[mine] = { 'Me', 'Friend' }
+      mine.leftover = true
+      local a = tostring(GP.Leftover(view, 'Me', slow, 'Me', nil, false, 13)(mine))
+      local b = tostring(GP.Leftover(view, 'Me', slow, 'Me', 'Friend', false, 13)(mine))
+      view.needers[mine] = { 'Friend' }
+      mine.leftover = nil
+      local c = tostring(GP.Leftover(view, 'Me', slow, 'Me', nil, false, 13)(mine))
+      local d = tostring(GP.Leftover(view, 'Me', slow, 'Me', nil, true, 13)(mine))
+      local e = tostring(GP.Leftover(view, 'Me', { Lead = { level = 12 } }, 'Lead', nil, false, 13)(mine))
+      LEAD = table.concat({ a, b, c, d, e }, ',')
     """)
+    print("        leader leads: %s" % g.LEAD)
+    check(g.LEAD == "true,false,true,false,false",
+          "the leader's part decides what's old; catch-up Yes keeps the slower player's old steps; a pick overrides levels (%s)" % g.LEAD)
     print("        group: friend still in the part / above it: %s | only the friend's, above it: %s" % (g.GROUP_LEFT, g.GROUP_THEIRS))
     check(g.GROUP_LEFT == "false,true", "in a group an old step only waits when it's old for everyone who needs it")
     check(g.GROUP_THEIRS == "true", "a step only a friend needs waits when the friend has outgrown its part")

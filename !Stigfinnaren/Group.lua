@@ -213,22 +213,31 @@ end
 -- the shared view ---------------------------------------------------------------------
 -- o = { sync (my Sync result), me, stepById(id) -> step }
 -- returns { queue, extras, needers = { [step] = {names} }, names = {me, ...} }
--- A step left in a part the whole group has outgrown: for you Sync's step.leftover says it,
--- for the others their level is above the part's top level. Anyone it's not old for keeps
--- it on the shared route.
-function GP.Leftover(view, me, members)
+-- A step left in a part that's old for the route: the one who leads the route (the planner)
+-- decides, as the group levels together. Old for you: Sync's step.leftover; for the others:
+-- their level above the part's top level (not while a guide part is picked). When the group helps
+-- someone catch up (`catchup`), a step that player needs only waits if it's old for them too.
+-- No planner known: it waits only if it's old for everyone who needs it.
+function GP.Leftover(view, me, members, planner, catchup, picked, myLevel)
   return function(s)
+    local top = s.guide and s.guide.maxLevel
     local n = view.needers[s]
     if not n or #n == 0 then return s.leftover == true end
-    local top = s.guide and s.guide.maxLevel
-    for _, name in ipairs(n) do
-      if name == me then
-        if not s.leftover then return false end
-      else
-        local m = members[name]
-        if not (top and m and m.level and m.level > top) then return false end
-      end
+    local needs = {}
+    for _, name in ipairs(n) do needs[name] = true end
+    local function old(name)
+      -- your own step: Sync knows (it also knows a picked part)
+      if name == me and needs[me] then return s.leftover == true end
+      if picked then return false end  -- a picked part: the pick says where the route is
+      local level = name == me and myLevel or (members[name] and members[name].level)
+      return top ~= nil and level ~= nil and level > top
     end
+    if planner then
+      if not old(planner) then return false end
+      if catchup and needs[catchup] and not old(catchup) then return false end
+      return true
+    end
+    for _, name in ipairs(n) do if not old(name) then return false end end
     return true
   end
 end
