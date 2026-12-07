@@ -99,6 +99,11 @@ strange; when you start a guide, follow the guide". Built (UNCOMMITTED, INSTALLE
 - (Parts 2+ levels below were already "behind" -> extras.) Test 24j leftover_test.
 ALL TESTS OK. Bot (same code, rule on vs off): seed 1 32.9 h vs 33.0 h; seed 7 36.5 h vs
 34.4 h (dungeon answers differ). All 4 runs level 60, 0 stuck/errors.
+Committed + pushed as ccf6327 (user: "commit and push"). Then group check: the leftover flag
+was only your own level, so a part old for you but current for a friend was deferred on the
+shared route. Fixed: GP.Leftover(view, me, members) -> Router.Defer isLeftover arg; a step
+waits only if old for every needer (others: level > part maxLevel). Test 24j group checks.
+ALL TESTS OK, installed; committed and pushed after ccf6327.
 
 ## Repository state
 HEAD a3ac289 (pushed; feature work in b14ce9e). Uncommitted, all from this slice:

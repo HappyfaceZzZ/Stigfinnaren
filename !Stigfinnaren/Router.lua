@@ -78,7 +78,8 @@ R.FAR = 1000       -- yards
 -- Old far hand-ins wait: off for now. The play-through bot measured it ~1 h slower over
 -- 1-60 (6 seeds); an XP-per-minute rule should decide instead (see handoff.md).
 R.WAIT_OLD = false
-function R.Defer(queue, extras, start, point, dist, inLog, onlyOld)
+-- `isLeftover(s)` (optional, a group): whether a step is a leftover for everyone who needs it.
+function R.Defer(queue, extras, start, point, dist, inLog, onlyOld, isLeftover)
   if not start then return queue, extras end
   local far, waiting = {}, {}
   -- quests a Take on the route needs handed in first: their hand-ins never wait
@@ -96,7 +97,9 @@ function R.Defer(queue, extras, start, point, dist, inLog, onlyOld)
   -- a step left in a part you've outgrown (Sync: step.leftover): it waits wherever it is,
   -- the part you're in leads; a walk or flight of that old part just goes
   local function leftover(s)
-    if not s.leftover then return false end
+    if isLeftover then
+      if not isLeftover(s) then return false end
+    elseif not s.leftover then return false end
     for _, q in ipairs(quests(s)) do if needed[q.id] or q.unlocks then return false end end
     return true
   end

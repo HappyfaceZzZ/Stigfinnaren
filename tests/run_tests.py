@@ -2757,6 +2757,24 @@ def leftover_test():
           "a far leftover hand-in doesn't lead the route, it waits")
     check("Turn in: Quest 400" in str(g.NEAR), "a leftover hand-in close to the route comes along on the way")
     check(str(g.NEEDED).startswith("Turn in: Quest 400"), "a leftover a quest on the route needs stays on the route")
+    # a group: a step waits only when its part is old for everyone who still needs it
+    load_addon_file(lua, "Group.lua")
+    lua.execute("""
+      local GP = SF.Group
+      local part = { maxLevel = 12 }
+      local mine = { guide = part, leftover = true }
+      local view = { needers = { [mine] = { 'Me', 'Friend' } } }
+      local function ask(friendLevel)
+        return tostring(GP.Leftover(view, 'Me', { Friend = { level = friendLevel } })(mine))
+      end
+      GROUP_LEFT = ask(12) .. ',' .. ask(13)
+      view.needers[mine] = { 'Friend' }
+      mine.leftover = nil
+      GROUP_THEIRS = tostring(GP.Leftover(view, 'Me', { Friend = { level = 14 } })(mine))
+    """)
+    print("        group: friend still in the part / above it: %s | only the friend's, above it: %s" % (g.GROUP_LEFT, g.GROUP_THEIRS))
+    check(g.GROUP_LEFT == "false,true", "in a group an old step only waits when it's old for everyone who needs it")
+    check(g.GROUP_THEIRS == "true", "a step only a friend needs waits when the friend has outgrown its part")
 
 
 def part_question_test(tug):

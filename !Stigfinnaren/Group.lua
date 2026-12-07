@@ -213,6 +213,26 @@ end
 -- the shared view ---------------------------------------------------------------------
 -- o = { sync (my Sync result), me, stepById(id) -> step }
 -- returns { queue, extras, needers = { [step] = {names} }, names = {me, ...} }
+-- A step left in a part the whole group has outgrown: for you Sync's step.leftover says it,
+-- for the others their level is above the part's top level. Anyone it's not old for keeps
+-- it on the shared route.
+function GP.Leftover(view, me, members)
+  return function(s)
+    local n = view.needers[s]
+    if not n or #n == 0 then return s.leftover == true end
+    local top = s.guide and s.guide.maxLevel
+    for _, name in ipairs(n) do
+      if name == me then
+        if not s.leftover then return false end
+      else
+        local m = members[name]
+        if not (top and m and m.level and m.level > top) then return false end
+      end
+    end
+    return true
+  end
+end
+
 function GP.Build(o)
   local needers, behindFor, list = {}, {}, {}
   local names = { o.me }

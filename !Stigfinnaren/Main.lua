@@ -928,8 +928,11 @@ local function plan(sync)
   end
   -- far-away steps kept from before the part you picked, and far old hand-ins, wait until
   -- you pass them (in a group: only the old hand-ins, the shared order keeps the rest)
+  -- in a group a step only waits if its part is old for everyone who still needs it
+  -- (yours: Sync's step.leftover; the others': their level above the part's)
+  local isLeftover = view and GP.Leftover(view, me, GP.members) or nil
   queue, extras = SF.Router.Defer(queue, extras, start, locate, G.Distance,
-    function(id) return G.LogQuest(id) ~= nil end, view ~= nil)
+    function(id) return G.LogQuest(id) ~= nil end, view ~= nil, isLeftover)
   if #queue == 0 then queue, extras = extras, {} end
   -- a dungeon focus: the Focus route is its quests only (TUG's and Attune's); the TUG route
   -- is TUG as usual and leaves out the Attune quests TUG doesn't have
