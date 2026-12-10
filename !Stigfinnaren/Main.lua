@@ -9,10 +9,10 @@ local DB_DEFAULTS = { compact = false, hidden = false, hideGuidelime = true, arr
                       minimapIcon = {}, abandon = true, flightpaths = true, hearth = true, trainer = true,
                       supplies = true, questItems = true, tracker = true, session = true,
                       dungeons = true, talents = true, rested = true, groupWait = true, solo = false,
-                      addonPanel = true, upgrades = true }
+                      addonPanel = true, upgrades = true, tugOrder = true }
 local CHAR_DEFAULTS = { later = {}, postpone = {}, sticky = {}, dismissedClass = {}, pace = {}, clock = {},
                         keepQuests = {}, keepItems = {}, fpIgnore = {}, taxi = {}, bind = {}, upgradeIgnore = {},
-                        dungeonIgnore = {}, dungeonRuns = {}, added = {} }
+                        dungeonIgnore = {}, dungeonRuns = {}, added = {}, doneByHand = {} }
 local HEARTH_SNOOZE = 600 -- seconds a dismissed "wrong hearthstone" card stays away
 local WAIT_SNOOZE = 120   -- seconds a dismissed "wait for X" card stays away
 local waitSnoozed, restDismissed = 0, false
@@ -495,9 +495,11 @@ local function syncWithSpeed()
   for id in pairs(SF.Insights.Gear()) do decided[id] = false end
   for id in pairs(fids or {}) do decided[id] = false end
   store.avoid = SF.Speed.Avoid(decided)
+  if StigfinnarenDB.tugOrder ~= false then store.avoid = {} end
   local sync = SF.Sync.Run(SF.guides, G, store)
   local rate = xpRate()
-  for _ = 1, 3 do
+  -- "Follow TUG exactly": no quest is left out as slow
+  for _ = 1, (StigfinnarenDB.tugOrder == false) and 3 or 0 do
     local cands, seen = {}, {}
     for _, s in ipairs(sync.queue) do
       if s.kind == "accept" then
@@ -953,6 +955,9 @@ local function plan(sync)
   queue, extras = SF.Router.Defer(queue, extras, start, locate, G.Distance,
     function(id) return G.LogQuest(id) ~= nil end, view ~= nil, isLeftover)
   if #queue == 0 then queue, extras = extras, {} end
+  -- for /sf report: what the router got
+  SF.lastPlanInput = { syncQueue = sync.queue, queue = queue, extras = extras, planner = planner,
+                       split = split and true or false, group = view ~= nil, catchup = catchup }
   -- a dungeon focus: the Focus route is its quests only (TUG's and Attune's); the TUG route
   -- is TUG as usual and leaves out the Attune quests TUG doesn't have
   local which = SF.FocusRoute()
@@ -1007,6 +1012,7 @@ local function plan(sync)
   else
     local ok, r = pcall(SF.Router.Plan, {
       queue = queue, extras = extras, start = start,
+      strict = StigfinnarenDB.tugOrder ~= false,
       point = locate, dist = G.Distance, prevFirst = (view and lastRouteFirst) or lastCurrentKey, prevOrder = lastOrder,
       -- a hand-in whose quests are all complete in your log (in a group: only yours to hand in)
       ready = function(s)
@@ -1655,6 +1661,21 @@ function SF.Comeback(step)
 end
 UI.laterComeback = SF.Comeback
 
+-- "Already done": you did it, but the game doesn't report the quest as done
+UI.onAlreadyDone = function(step)
+  local names, seen = {}, {}
+  for _, q in ipairs(step.quests or {}) do
+    if not seen[q.id] then
+      seen[q.id] = true
+      StigfinnarenChar.doneByHand[q.id] = true
+      names[#names + 1] = G.QuestName(q.id, q.name)
+    end
+  end
+  if #names == 0 then return end
+  SF.Print(table.concat(names, ", ") .. ": counted as done. /sf undone puts every quest you marked back.")
+  SF.Refresh()
+end
+
 -- "Skip for now": the quest leaves the route until the step it waits for is done
 -- (or, with no such step, until you've done n more steps)
 UI.onPostpone = function(step, n, after, afterKey)
@@ -2070,6 +2091,7 @@ end
 SF.On("PLAYER_LOGIN", function()
   StigfinnarenDB = defaults(StigfinnarenDB or {}, DB_DEFAULTS)
   StigfinnarenChar = defaults(StigfinnarenChar or {}, CHAR_DEFAULTS)
+  G.doneByHand = StigfinnarenChar.doneByHand
 
   for _, raw in ipairs(SF.raw) do
     local ok, guide = pcall(SF.Parser.ParseGuide, raw.text, raw.order)
@@ -2212,7 +2234,7 @@ local function onOff(v) return v and "on" or "off" end
 -- on/off commands: /sf <command> -> option key (labels come from the options page)
 local TOGGLES = {
   compact = "compact", arrow = "arrow", map = "pins", guidelime = "hideGuidelime", minimap = "minimap",
-  auto = "auto", fly = "fly", vendor = "vendor", buttons = "buttons", sound = "sound",
+  tug = "tugOrder", auto = "auto", fly = "fly", vendor = "vendor", buttons = "buttons", sound = "sound",
   abandon = "abandon", flightpaths = "flightpaths", hearth = "hearth", trainer = "trainer",
   supplies = "supplies", questitems = "questItems", tracker = "tracker",
   dungeons = "dungeons", talents = "talents", rested = "rested", wait = "groupWait", solo = "solo",
@@ -2371,13 +2393,67 @@ SlashCmdList.STIGFINNAREN = function(msg)
         :format(SF.Trails.Count(StigfinnarenDB.trails)))
     end
     SF.Refresh()
+  elseif msg == "report" then
+    -- the route's state per TUG part, saved for a bug report (read after /reload or logout)
+    local r, sync = SF.UI.result, SF.sync
+    local rep = { at = date and date("%Y-%m-%d %H:%M") or "?", level = G.Player().level,
+                  guideFrom = StigfinnarenChar.guideFrom, picked = sync and sync.picked,
+                  group = G.GroupSize(), parts = {}, route = {}, later = {}, avoid = {} }
+    for id in pairs(StigfinnarenChar.later or {}) do rep.later[#rep.later + 1] = id .. " " .. tostring(G.QuestName(id)) end
+    for id, why in pairs(SF.Speed.Avoid(decided)) do rep.avoid[#rep.avoid + 1] = id .. " " .. tostring(G.QuestName(id)) .. ": " .. tostring(why) end
+    for _, g in ipairs((sync and sync.guides) or {}) do
+      local part = { name = g.name, min = g.minLevel, max = g.maxLevel, todo = 0, done = 0, skip = {}, first = nil }
+      for _, st in ipairs(g.steps or {}) do
+        if st.status == "todo" then
+          part.todo = part.todo + 1
+          part.first = part.first or SF.Sync.Label(st, G)
+        elseif st.status == "done" then part.done = part.done + 1
+        elseif st.status == "skip" then
+          local why = tostring(st.reason)
+          for _, q in ipairs(st.quests or {}) do if q.state == "skip" and q.reason then why = tostring(q.reason) end end
+          part.skip[why] = (part.skip[why] or 0) + 1
+        end
+      end
+      rep.parts[#rep.parts + 1] = part
+    end
+    local function line(st)
+      return SF.Sync.Label(st, G) .. " [" .. tostring(st.guide and st.guide.name) .. "]"
+        .. (st.leftover and " leftover" or "") .. (st.oldPart and " oldPart" or "") .. (st.via and " via" or "")
+    end
+    if r and r.current then rep.route[1] = "NOW " .. line(r.current) end
+    for _, st in ipairs((r and r.upcoming) or {}) do rep.route[#rep.route + 1] = line(st) end
+    for _, st in ipairs(lastRoute or {}) do
+      if #rep.route >= 40 then break end
+      rep.route[#rep.route + 1] = "plan " .. line(st)
+    end
+    local pi = SF.lastPlanInput or {}
+    rep.planner, rep.split, rep.inGroupView, rep.catchup = pi.planner, pi.split, pi.group, pi.catchup
+    rep.members = {}
+    for name, m in pairs(GP.members or {}) do rep.members[#rep.members + 1] = name .. " part " .. tostring(m.part) end
+    rep.syncQueue, rep.queue, rep.extras = {}, {}, {}
+    for _, st in ipairs(pi.syncQueue or {}) do rep.syncQueue[#rep.syncQueue + 1] = line(st) .. (st.early and " early" or "") end
+    for _, st in ipairs(pi.queue or {}) do rep.queue[#rep.queue + 1] = line(st) end
+    for _, st in ipairs(pi.extras or {}) do rep.extras[#rep.extras + 1] = line(st) end
+    rep.postpone = {}
+    for id, v in pairs(StigfinnarenChar.postpone or {}) do rep.postpone[#rep.postpone + 1] = id .. " " .. tostring(G.QuestName(id)) .. " at " .. tostring(v.at) end
+    rep.questieFlips = {}
+    for id, why in pairs(G.questieFlips or {}) do
+      rep.questieFlips[#rep.questieFlips + 1] = id .. " " .. tostring(G.QuestName(id)) .. ": " .. tostring(why)
+    end
+    StigfinnarenDB.report = rep
+    SF.Print("Saved a route report. Type /reload so it is written to disk.")
+  elseif msg == "undone" then
+    local n = 0
+    for id in pairs(StigfinnarenChar.doneByHand) do StigfinnarenChar.doneByHand[id] = nil; n = n + 1 end
+    SF.Print(n == 0 and "No quests marked as done by hand." or (n .. " quest(s) you marked as done are back in the route."))
+    SF.Refresh()
   elseif msg == "debug" then
     SF.debug = not SF.debug
     SF.Print("Debug: " .. onOff(SF.debug))
   else
     SF.Print("/sf - show/hide   |   /sf options - all settings   |   /sf compact - one line   |   /sf arrow   |   /sf map   |   /sf minimap")
     SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf hold   |   /sf focus <dungeon or quest>   |   /sf add <quest>   |   /sf guidelime   |   /sf trails")
-    SF.Print("/sf auto   |   /sf fly   |   /sf vendor   |   /sf buttons   |   /sf sound   (each turns that part on/off)")
+    SF.Print("/sf tug   |   /sf auto   |   /sf fly   |   /sf vendor   |   /sf buttons   |   /sf sound   (each turns that part on/off)")
     SF.Print("/sf abandon | flightpaths | hearth | trainer | supplies | questitems | tracker (on/off)   |   /sf session")
     SF.Print("/sf dungeons | talents | rested | wait (on/off)   |   /sf addons - who does what (your other addons)")
     SF.Print("/sf setup - the first-time setup again")

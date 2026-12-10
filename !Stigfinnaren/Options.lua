@@ -15,6 +15,7 @@ O.SECTIONS = {
     { "hideGuidelime", "Hide Guidelime's own window", "Guidelime would show the same guide twice (/sf guidelime)." },
   } },
   { "Speed helpers", {
+    { "tugOrder", "Follow TUG's order exactly", "Steps in TUG's order, no quests left out as slow. Off: the nearest step first and slow quests left out (/sf tug)." },
     { "auto", "Accept and turn in TUG quests", "Only quests the route wants. Hold Shift at the NPC to do it yourself (/sf auto)." },
     { "fly", "Fly to the step's destination", "At the flight master, on a \"Fly to\" step (/sf fly)." },
     { "vendor", "Sell gray items and repair", "When you open a vendor (/sf vendor)." },

@@ -1,7 +1,7 @@
 # Handoff
 Updated: 2026-12-07 (flight shortcut)
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
-Status: bot slice committed and pushed on 12-06 (user said "Ja, pusha")
+Status: flight step + QoL fixes committed and pushed as ae315cb (12-07)
 
 ## Latest request and current task
 User: "then run the test :)" = build and run the play-through bot (option 2 of the testing
@@ -112,9 +112,53 @@ only if old for them too; a picked part: only Sync's flags. No planner: old for 
 Main computes planner/catchup before Defer. Catch-up card and "Playing as usual" chat line say
 No = the route follows the leader's part. Test 24j extended. ALL TESTS OK. User: "Commit and push" - done.
 
+12-10 ROOT CAUSE of the route jumps (report 14:09): Sync skipped QA steps as NOT_OFFERED
+because Questie's QuestieDB.IsDoable said no mid-session: 46 in 29-30 Wetlands, 18 in 30-31,
+28 in 31-32 (+ "requires first" cascades); right again after /reload. Fix (UNCOMMITTED,
+INSTALLED, ALL TESTS OK): G.QuestieDoable keeps a yes for the session (doableSeen; reset in
+ClearQuestieCache when Questie is ready); later no's are logged in G.questieFlips with
+QuestieWhy, shown in /sf report (questieFlips). Test 24k questie_flip_test. Which Questie
+check flips is still unknown: read questieFlips from the next report.
+Necklace: user was wrong, 98027 is NOT done yet; the route showing it is correct. Nothing marked.
+
+12-10 Gleaming Crescent Necklace (QA98027): user did it, /dump IsQuestFlaggedCompleted(98027)
+= false, still on the route after /reload (game doesn't flag it / other id on Forever). Built
+(UNCOMMITTED, INSTALLED, ALL TESTS OK): Later -> third choice "Already done" (quest steps only)
+-> StigfinnarenChar.doneByHand[id] for all the step's quests; G.IsCompleted checks
+G.doneByHand (set at PLAYER_LOGIN). /sf undone clears them. Test DONEHAND.
+Bot 1-60 strict mode: level 60, 0 stuck/errors, 44.2 h (vs ~33-34 h nearest-first).
+
+12-10 "Follow TUG exactly" (user: "varför följer den inte bara tug??!!!!", "den är ju verkligen
+inte smartare? hoppar allt hela tiden"). Built (UNCOMMITTED, INSTALLED, ALL TESTS OK):
+StigfinnarenDB.tugOrder (default true; option "Follow TUG's order exactly", /sf tug).
+Router.Plan o.strict: TUG order (no greedy/2-opt/switch); ready hand-ins and on-the-way
+extras go right after the seg step nearest to them (fallback: end). Main: strict passed to
+Plan; Speed slow-skip loop not run and store.avoid = {} when on. Kept: done/level/class
+skips, dungeons said no to, Defer of old far steps, flight step. Tests: router strict check;
+group nearest-first tests set tugOrder=false; options count 27. Bot 1-60 seed 1 running.
+
+12-10 same jump again (user: "den känns heltokig???", lvl 27 in Ashenvale, 27-28 Ashenvale
+picked, Steps left 3): Next after Ruins of Stardust = Items of Some Consequence, Hillsbrad FP,
+hearth, Worgen in the Woods, Look to the Stars, Welcome to the Jungle; 29-30 Wetlands missing.
+Char save: sticky has "via:29-30 Wetlands:20" (a flight step was done), postpone 1033/1070/98461.
+/sf report extended (UNCOMMITTED, INSTALLED, syntax-checked only): syncQueue (with early),
+queue/extras after Defer (SF.lastPlanInput), planner/split/group view, members' parts, postpone.
+Waiting for the user's report while the list is wrong. 12-10 later screenshot: list looked
+right again (27-28 Ashenvale: Gleaming Crescent Necklace, Stonetalon, Kayneth); user asked
+whether to skip the Now step: answered no (TUG order, ~2.7k XP).
+
+12-08 route jump (lvl 27, after 26-27 Redridge picked: route showed 30-31 Duskwood/STV).
+After a /reload it was fine. /sf report (16:05): guideFrom = picked = 27-28 Ashenvale, Now =
+Take Raene's Cleansing 3, route follows 27-28 Ashenvale then 29-30 Wetlands. Postponed ("Skip
+N steps", StigfinnarenChar.postpone at=643): 1033 Elune's Tear, 1070, 98461. Speed avoid: 1025,
+299 (slow). Cause of the earlier jump NOT reproduced (state gone; before, guideFrom was still
+26-27 Redridge; notNow/group Laters are session-only). If it recurs: /sf report BEFORE reload.
+`/sf report` (Main.lua slash, writes StigfinnarenDB.report, account SavedVariables) is
+UNCOMMITTED, INSTALLED; syntax-checked only, suite not rerun.
+
 12-07 flight shortcut (user screenshot: Stormwind, Now = hand in at Redridge, walk 9 min:
 "how come the addon dont know that we can fly to redridge??"; then "fly should be its own DO
-step"). Cause: only TUG "[F x]" steps used flights. Built (UNCOMMITTED, INSTALLED, ALL TESTS OK):
+step"). Cause: only TUG "[F x]" steps used flights. Pushed in ae315cb, ALL TESTS OK:
 Chores.FlightShortcut(from,to,Dist,speed) over known named taxi nodes (char.taxi, not @here):
 walk->A + 45 s + A->B at 25 yd/s + walk B->step; used if it saves >=120 s. Main: before the
 route's first step (not fly/hearth/xp, not on a taxi) it puts a step {kind="fly", via=true,
@@ -124,7 +168,7 @@ logic: auto-picks B at the taxi map, done on landing/arrival, Done = walk instea
 Tests FLYCUT + FLYSTEP. Needs the destination known (taxi map opened once).
 
 12-07 QoL/bug hunt (user: "more QoL and maybe bugfixes?"). Pushed up to 39e6e59 before this.
-Built (UNCOMMITTED, INSTALLED), ALL TESTS OK:
+Pushed in ae315cb, ALL TESTS OK:
 - Quests an item starts (startedBy[3]): Locate.Point -> where the item drops (npc/object
   drops), or {here=true} at ref if in your bags; Buttons.ItemFor offers the starter item on
   Take steps; UI.NpcFor says "Use X from your bags" / "X, drops from <mob>". Test in 29.

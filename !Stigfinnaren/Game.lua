@@ -38,6 +38,8 @@ function G.MarkCompleted(id) if id then completedCache[id] = true end end
 
 function G.IsCompleted(id)
   if completedCache[id] then return true end
+  -- you said "Already done" (the game doesn't flag every quest, e.g. some Forever ones)
+  if G.doneByHand and G.doneByHand[id] then return true end
   local fn = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
   if fn and fn(id) then
     completedCache[id] = true
@@ -179,6 +181,7 @@ function G.ClearQuestieCache()
   for _, t in pairs(cache) do for k in pairs(t) do t[k] = nil end end
   if SF.Sync and SF.Sync.ResetParts then SF.Sync.ResetParts() end
   if G.ClearElite then G.ClearElite() end
+  if G.ResetDoable then G.ResetDoable() end
 end
 
 function G.Questie(id, field) return query("Quest", id, field) end
@@ -281,12 +284,24 @@ local function questieModule()
   end
   return questieDB or nil
 end
+-- Questie's answer can turn from yes to no during a session for no reason we can see (the
+-- whole next zone at once; right again after /reload). A yes is kept for the session: what
+-- really makes a quest unavailable later (done, an alternative done, in your log) we check
+-- ourselves. Flips are kept with Questie's reason, for /sf report.
+local doableSeen = {}
+G.questieFlips = {}
+function G.ResetDoable() doableSeen = {} end
 function G.QuestieDoable(id)
   local db = questieModule()
   if not db then return nil end
   local ok, r = pcall(db.IsDoable, id)
   if not ok then return nil end
-  return r and true or false
+  if r then doableSeen[id] = true return true end
+  if doableSeen[id] then
+    if not G.questieFlips[id] then G.questieFlips[id] = G.QuestieWhy(id) or "?" end
+    return true
+  end
+  return false
 end
 -- Questie's reason in words (for /sf quest)
 function G.QuestieWhy(id)

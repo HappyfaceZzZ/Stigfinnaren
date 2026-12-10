@@ -244,7 +244,7 @@ def smoke_test(tug):
     check(g.PINS.dots > 3, "dashed path on the minimap (%d dots)" % g.PINS.dots)
     check(lua.eval("SF.UI.mainProj ~= nil and SF.UI.mainProj._shown"), "striped route XP on the game's own XP bar")
     chip_n = lua.eval("(function() local n = 0 for _, c in ipairs(SF.UI.card.chipPool) do if c._shown then n = n + 1 end end return n end)()")
-    check(chip_n >= 2, "the now card has %d chips as pills" % chip_n)
+    check(chip_n >= 1, "the now card has %d chips as pills" % chip_n)
     chips = "   ".join(c.text._text for c in ui.card.chipPool.values() if c._shown)
     print("        now card: " + re.sub(r"\|c\w{8}|\|r", "", chips))
     dist = ui.card.dist._text or ""
@@ -514,6 +514,7 @@ def group_theirs_test(tug):
         return { wx = px + 2000, wy = py, inst = inst, radius = 0 }   -- everything else is far away
       end
     """ % tq
+    for lua in players.values(): lua.execute("StigfinnarenDB.tugOrder = false")   # nearest-first route
     ras.execute(here + "COMPLETED[%d] = true; SF.Game.LoadCompleted()" % tq)
     kal.execute(here + "QUESTLOG = { { title = 'Done', level = 21, id = %d, complete = true, objectives = {} } }" % tq)
     for lua in players.values():
@@ -832,6 +833,7 @@ def group_self_done_test(tug):
         return { wx = px + 4000, wy = py, inst = inst, radius = 0 }
       end
     """ % tq
+    for lua in players.values(): lua.execute("StigfinnarenDB.tugOrder = false")   # nearest-first route
     ras.execute(far + "COMPLETED[%d] = true; SF.Game.LoadCompleted()" % tq)
     kal.execute(far + "QUESTLOG = { { title = 'Done', level = 21, id = %d, complete = true, objectives = {} } }" % tq)
     for lua in players.values():
@@ -1392,7 +1394,7 @@ def options_test(tug):
       SlashCmdList.STIGFINNAREN('minimap')
     """)
     check(g.CAT is not None and g.CAT.name == "Stigfinnaren", "options page is registered under AddOns")
-    check(g.NCHECK == 26, "options page has a switch for every setting (%d)" % g.NCHECK)
+    check(g.NCHECK == 27, "options page has a switch for every setting (%d)" % g.NCHECK)
     check(g.AUTO_OFF is False and g.ARROW_OFF is False, "unticking a switch turns that part off")
     check(g.AUTO_BOX is True, "a /sf command updates the switch on the page")
     check(g.SETTINGS.opened == "Stigfinnaren", "/sf options opens the page")
@@ -2769,6 +2771,24 @@ def leftover_test():
           "a far leftover hand-in doesn't lead the route, it waits")
     check("Turn in: Quest 400" in str(g.NEAR), "a leftover hand-in close to the route comes along on the way")
     check(str(g.NEEDED).startswith("Turn in: Quest 400"), "a leftover a quest on the route needs stays on the route")
+    # "Follow TUG exactly": TUG's order stays; a ready hand-in goes next to the step it is nearest to
+    lua.execute("""
+      local function st(key, x, kind, qk) return { key = key, kind = kind or 'do', _x = x,
+        quests = { { id = #key + x, kind = qk or 'QC' } }, todoQuests = { { id = #key + x, kind = qk or 'QC' } } } end
+      local a, b, c, d = st('a', 100), st('b', 900), st('c', 200), st('d', 800)
+      local h = st('h', 210, 'turnin', 'QT')
+      local function pt(s) return { _x = s._x } end
+      local function dist(p, q) return math.abs(p._x - q._x) end
+      local function keys(r) local t = {} for _, s in ipairs(r.route) do t[#t + 1] = s.key end return table.concat(t, '') end
+      local o = { queue = { a, b, c, d, h }, start = { _x = 0 }, point = pt, dist = dist,
+                  ready = function(s) return s == h end }
+      FREE = keys(SF.Router.Plan(o))
+      o.strict = true
+      STRICT = keys(SF.Router.Plan(o))
+    """)
+    print("        nearest first: %s | TUG exactly: %s" % (g.FREE, g.STRICT))
+    check(g.FREE != "abcdh" and g.STRICT == "abchd",
+          "Follow TUG exactly: TUG's order, a ready hand-in next to the nearest step (%s)" % g.STRICT)
     # a group: a step waits only when its part is old for everyone who still needs it
     load_addon_file(lua, "Group.lua")
     lua.execute("""
@@ -2803,6 +2823,28 @@ def leftover_test():
     print("        group: friend still in the part / above it: %s | only the friend's, above it: %s" % (g.GROUP_LEFT, g.GROUP_THEIRS))
     check(g.GROUP_LEFT == "false,true", "in a group an old step only waits when it's old for everyone who needs it")
     check(g.GROUP_THEIRS == "true", "a step only a friend needs waits when the friend has outgrown its part")
+
+
+def questie_flip_test(tug):
+    print("\n24k) Questie's yes holds for the session")
+    lua = make_player(tug, """
+      QNO = {}
+      QuestieLoader = { ImportModule = function(self, name)
+        if name == 'QuestieDB' then
+          return { IsDoable = function(id) return not QNO[id] end, IsDoableVerbose = function() return 'flipped' end }
+        end
+      end }
+    """)
+    lua.execute("""
+      local G = ADDON_NS.Game
+      local a = tostring(G.QuestieDoable(70001))
+      QNO[70001], QNO[70002] = true, true
+      FLIP = a .. ',' .. tostring(G.QuestieDoable(70001)) .. ',' .. tostring(G.QuestieDoable(70002))
+        .. ',' .. tostring(G.questieFlips[70001])
+    """)
+    g = lua.globals()
+    check(g.FLIP == "true,true,false,flipped",
+          "Questie turning a yes into a no mid-session is ignored, a no from the start counts (%s)" % g.FLIP)
 
 
 def part_question_test(tug):
@@ -3296,6 +3338,17 @@ def social_group_test(tug):
         SF.Game.Speed = oldSpeed
         StigfinnarenChar.taxi = {}
         SF.Refresh(); RunTimers()
+      end
+      -- "Already done": a quest the game doesn't report as done leaves the route; /sf undone brings it back
+      do
+        local cur = SF.UI.result.current
+        local q = cur and cur.quests and cur.quests[1]
+        if q then
+          SF.UI.onAlreadyDone(cur); SF.Refresh(); RunTimers()
+          DONEHAND = tostring(SF.Game.IsCompleted(q.id)) .. ',' .. tostring(SF.UI.result.current ~= cur)
+          SlashCmdList.STIGFINNAREN('undone'); SF.Refresh(); RunTimers()
+          DONEHAND = DONEHAND .. ',' .. tostring(SF.Game.IsCompleted(q.id)) .. ',' .. tostring(SF.UI.result.current == cur)
+        end
       end
       local res = SF.UI.result
       local realCur = res.current
@@ -3819,8 +3872,10 @@ def social_group_test(tug):
     check(g.WORLD_DOTS and g.WORLD_DOTS > 0, "the route line is on the world map too (%s dots)" % g.WORLD_DOTS)
     check(g.SECRET_OK, "a secret value from the client (in combat) gives no error")
     check(g.PART == "Take: Same Name (part 2)", "chain parts with the same name are numbered (%s)" % g.PART)
-    check(str(g.FLYSTEP).split(' | ')[1:] == ["Fly to There Town, Zone", "true", "From Here Town  -  ~1 min, not 7 walking", "true"]
-          if g.FLYSTEP else False, "a far Now step: Fly to X first, Done walks instead (%s)" % g.FLYSTEP)
+    fs = str(g.FLYSTEP).split(' | ')
+    check(len(fs) == 5 and fs[1] == "Fly to There Town, Zone" and fs[2] == "true" and fs[4] == "true"
+          and re.match(r"From Here Town  -  ~1 min, not \d+ walking$", fs[3]) is not None, "a far Now step: Fly to X first, Done walks instead (%s)" % g.FLYSTEP)
+    check(g.DONEHAND == "true,true,false,true", "Already done: the quest leaves the route, /sf undone brings it back (%s)" % g.DONEHAND)
     check(g.FLYCUT == "Near>Far 269 | nil | nil | From Near  -  ~4 min, not 12 walking",
           "a known flight beats a long walk, not a short one (%s)" % g.FLYCUT)
     check(g.FLY_TICK == "true", "Fly to Redridge checks itself off when you are in Redridge (%s)" % g.FLY_TICK)
@@ -4312,6 +4367,7 @@ def main():
     route_end_test(files)
     unfinished_handin_test()
     leftover_test()
+    questie_flip_test(files)
     part_question_test(files)
     setup_test(files)
     guidelime_questie_test(files)

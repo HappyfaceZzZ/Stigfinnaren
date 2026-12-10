@@ -281,6 +281,30 @@ function R.Plan(o)
   local rules = pairsOf(seg)
   local function valid(order) return validWith(order, rules) end
 
+  -- "Follow TUG exactly" (o.strict): TUG's own order. A hand-in that's ready or an old quest
+  -- on the way goes right after the step it is nearest to (first when it's nearest to you).
+  local function tugOrder()
+    local ord, add = {}, {}
+    for _, s in ipairs(seg) do
+      if info[s].extra or info[s].ready then add[#add + 1] = s else ord[#ord + 1] = s end
+    end
+    for _, s in ipairs(add) do
+      local p = info[s].point
+      local at, best = 0, cost(start, p)
+      for k, t in ipairs(ord) do
+        local c = cost(info[t].point, p)
+        if c < best then at, best = k, c end
+      end
+      local cand = {}
+      for k = 0, #ord do
+        if k > 0 then cand[#cand + 1] = ord[k] end
+        if k == at then cand[#cand + 1] = s end
+      end
+      if valid(cand) then ord = cand else ord[#ord + 1] = s end
+    end
+    return ord
+  end
+
   -- nearest allowed step first, from `cur` (the first steps of `order` already placed)
   local function greedy(order, cur)
     local remaining, placed = {}, {}
@@ -311,7 +335,12 @@ function R.Plan(o)
     end
     return order
   end
-  local order = greedy({}, start)
+  local order, bestTotal, switched
+  if o.strict then
+    order = tugOrder()
+    bestTotal, switched = total(order), false
+  else
+  order = greedy({}, start)
 
   -- 4. improve: move single steps to another place, and reverse pieces of the route (2-opt),
   -- while that makes it shorter. Greedy "nearest first" alone gets stuck: a step that is
@@ -383,7 +412,6 @@ function R.Plan(o)
     return ord, best
   end
   -- start from both the nearest-first order and TUG's own order, keep the shorter result
-  local bestTotal
   order, bestTotal = improve(order, 1)
   if valid(seg) then
     local fromTug, tugTotal = improve({ unpack(seg) }, 1)
@@ -392,7 +420,7 @@ function R.Plan(o)
 
   -- 5. keep the current step unless switching saves real running (compared with the best
   -- route that still starts with it, so a better optimizer doesn't make the step jump)
-  local switched = false
+  switched = false
   if o.prevFirst and order[1] and order[1].key ~= o.prevFirst then
     local keepIdx
     for k, s in ipairs(order) do if s.key == o.prevFirst then keepIdx = k end end
@@ -440,6 +468,8 @@ function R.Plan(o)
       end
     end
   end
+
+  end -- not strict
 
   -- 6. reasons and distances
   local prev = start

@@ -416,6 +416,13 @@ function UI.Create()
     UI.CloseAsk()
     if s and UI.onLater then UI.onLater(s) end
   end)
+  ask.done = option("Already done")
+  ask.done.desc:SetText("You did it, but the game doesn't say so. The route counts it as done (/sf undone puts it back).")
+  ask.done:SetScript("OnClick", function()
+    local s = ask.step
+    UI.CloseAsk()
+    if s and UI.onAlreadyDone then UI.onAlreadyDone(s) end
+  end)
 
   -- Route tabs (only while you focus on a dungeon): TUG | Deadmines 2/5. The tab you pick is
   -- the route: Now, Next and the arrow below follow it.
@@ -857,7 +864,11 @@ function UI.AskLater(step, anchor)
   ask.other.desc:SetText(o[2])
   -- lay it out: title, then each choice with what it does under it
   local y = -30
-  for _, b in ipairs({ ask.skip, ask.other }) do
+  local choices = { ask.skip, ask.other }
+  ask.done:SetShown(#(step.quests or {}) > 0)
+  ask.done.desc:SetShown(#(step.quests or {}) > 0)
+  if #(step.quests or {}) > 0 then choices[#choices + 1] = ask.done end
+  for _, b in ipairs(choices) do
     b:ClearAllPoints(); b:SetPoint("TOPLEFT", 8, y)
     b.desc:ClearAllPoints(); b.desc:SetPoint("TOPLEFT", 10, y - 22); b.desc:SetPoint("TOPRIGHT", -10, y - 22)
     -- wrapped height: the game's own, or a guess from the length (before it has measured)
