@@ -1016,10 +1016,24 @@ function UI.FillGuideMenu()
   if not (m and r) then return end
   local items = { { label = "Automatic (TUG order)", name = nil } }
   for _, g in ipairs(r.guides or {}) do
-    -- nothing left for you there (all done or skipped)
-    local left = false
-    for _, st in ipairs(g.steps or {}) do if st.status == "todo" then left = true; break end end
-    items[#items + 1] = { label = g.name .. (left and "" or "  (complete)"), name = g.name, complete = not left }
+    -- nothing left for you there: done, or skipped (a dungeon you said no to, outgrown...)
+    local left, done, skipped, dungeon = false, 0, 0, 0
+    for _, st in ipairs(g.steps or {}) do
+      if st.status == "todo" then left = true; break end
+      if st.status == "done" then done = done + 1
+      elseif st.status == "skip" and #(st.quests or {}) > 0 then
+        skipped = skipped + 1
+        local dr = st.reason == SF.Sync.DUNGEON_RUN
+        for _, q in ipairs(st.quests or {}) do if q.reason == SF.Sync.DUNGEON_RUN then dr = true end end
+        if dr then dungeon = dungeon + 1 end
+      end
+    end
+    local tag = ""
+    if not left then
+      tag = (dungeon > 0 and dungeon >= done) and "  (dungeon: you said no)"
+         or (skipped > done) and "  (skipped)" or "  (done)"
+    end
+    items[#items + 1] = { label = g.name .. tag, name = g.name, complete = not left }
   end
   m.items = items
   m.offset = math.max(0, math.min(m.offset or 0, #items - MENU_ROWS))
@@ -1149,6 +1163,10 @@ end
 
 -- the line under the quest: "Foreman Oslow - Redridge Mountains", or why it is taken early
 function UI.NowWhere(step, inf, r, G)
+  if step.voyage then
+    -- "Take the boat to X": from which dock, and what for
+    return "From " .. step.voyage.from .. (step.target and ("  -  for " .. SF.Sync.Label(step.target, G)) or "")
+  end
   if step.via and step.cut then
     -- "Fly to X" put before a far step: from where, and the time it saves
     local cut = step.cut

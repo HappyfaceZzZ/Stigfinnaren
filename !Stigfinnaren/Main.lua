@@ -39,7 +39,13 @@ local function announceParts(sync)
   end
   if partsWithSteps then
     for _, g in ipairs(sync.guides or {}) do
-      if partsWithSteps[g.name] and not now[g.name] and not g.outgrown then
+      -- done, not just skipped (a dungeon you said no to isn't "complete")
+      local done, skipped = 0, 0
+      for _, st in ipairs(g.steps) do
+        if st.status == "done" then done = done + 1
+        elseif st.status == "skip" and #(st.quests or {}) > 0 then skipped = skipped + 1 end
+      end
+      if partsWithSteps[g.name] and not now[g.name] and not g.outgrown and done >= skipped then
         local nxt = sync.guide and sync.guide.name
         local msg = "Congratz! " .. g.name .. " is complete." .. ((nxt and nxt ~= g.name) and (" Next: " .. nxt) or "")
         SF.Print(msg)
@@ -97,6 +103,7 @@ end
 local lastCurrentKey, announced, lastPlanPos, lastAhead = nil, false, nil, nil
 local lastOrder          -- the route's step keys from the last plan (keeps it steady)
 local viaSteps = {}          -- "Fly to X" steps put before a far step, by key
+local voyageSteps = {}       -- "Take the boat to X" steps put before a step on another continent
 local lastRoute, lastStart  -- the whole planned route and where you were (for Later's comeback)
 local zoneCache, detourCache = {}, {}
 local decided, decidedFor = {}, nil     -- Speed decisions, kept per level + solo/group
@@ -1137,13 +1144,32 @@ local function plan(sync)
     end
   end
 
+  -- on another continent: "Take the boat to X" first (gone once you're there; Done to skip it)
+  local first = route[1]
+  if first and start and not first.via and not first.voyage then
+    local key = "voyage:" .. tostring(first.key)
+    local p = not StigfinnarenChar.sticky[key] and locate(first, start) or nil
+    local v = p and p.inst ~= start.inst and SF.Chores.Voyage(start, p, player.faction, G.World, G.Distance)
+    if v then
+      local st = voyageSteps[key]
+      if not st or st.voyage.to ~= v.to then
+        st = { key = key, kind = "voyage", quests = {}, todoQuests = {}, status = "todo",
+               guide = first.guide, index = first.index }
+        voyageSteps[key] = st
+      end
+      st.voyage, st.target = v, first
+      local withBoat = { st }
+      for _, s in ipairs(route) do withBoat[#withBoat + 1] = s end
+      route = withBoat
+      first = st
+    end
+  end
   -- far away: a flight you know may beat the walk. Then "Fly to X" is the step before it
   -- (done when you land, or Done on it to walk instead)
-  local first = route[1]
   if first and start and not first.via and first.kind ~= "fly" and first.kind ~= "hearth" and first.kind ~= "xp"
      and not (UnitOnTaxi and UnitOnTaxi("player")) then
     local key = "via:" .. tostring(first.key)
-    local p = not StigfinnarenChar.sticky[key] and locate(first, start) or nil
+    local p = not StigfinnarenChar.sticky[key] and (first.voyage and first.voyage.point or locate(first, start)) or nil
     local cut = p and SF.Chores.FlightShortcut(start, p, G.Distance, G.Speed())
     if cut then
       local v = viaSteps[key]
@@ -1204,6 +1230,7 @@ local function plan(sync)
       if dungeonOf[q.id] then inf.dungeon = dungeonOf[q.id] end
     end
     if s.via and s.cut then inf.point, inf.fly = s.cut.point, s.cut end
+    if s.voyage then inf.point = s.voyage.point end
     if not inf.point and start then inf.point = locate(s, start) end
     -- "Fly to": the arrow shows the way to the flight master
     if not inf.point and start and s.kind == "fly" then inf.point = SF.Chores.NearestFlightMaster(start, G.Distance) end

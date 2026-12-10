@@ -721,6 +721,9 @@ function S.Label(step, Game)
     if #qs == 1 then return VERB[k] .. ": " .. first end
     return VERB[k] .. ": " .. first .. " + " .. (#qs - 1) .. " more"
   elseif k == "fly" then return "Fly to " .. (step.fly or "")
+  elseif k == "voyage" then
+    local v = step.voyage or {}
+    return (v.kind == "zeppelin" and "Take the zeppelin to " or "Take the boat to ") .. (v.to or "?")
   elseif k == "hearth" then
     local cd = Game.HearthCooldown and Game.HearthCooldown() or 0
     if cd > 0 then return string.format("Hearthstone (ready in %d min)", math.ceil(cd / 60)) end

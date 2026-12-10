@@ -1,7 +1,7 @@
 # Handoff
 Updated: 2026-12-07 (flight shortcut)
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
-Status: flight step + QoL fixes committed and pushed as ae315cb (12-07)
+Status: pushed 0f57e8c (12-10): Follow TUG exactly, Questie yes-cache, Already done, /sf report
 
 ## Latest request and current task
 User: "then run the test :)" = build and run the play-through bot (option 2 of the testing
@@ -112,9 +112,27 @@ only if old for them too; a picked part: only Sync's flags. No planner: old for 
 Main computes planner/catchup before Defer. Catch-up card and "Playing as usual" chat line say
 No = the route follows the leader's part. Test 24j extended. ALL TESTS OK. User: "Commit and push" - done.
 
+12-10 user asked why 28-29 BFD was skipped: by design. Char dungeonRuns[719]=false (they
+answered No on the "Run Blackfathom Deeps?" card); TUG itself forks there (BFD or continue to
+Wetlands). /sf class asks again. Then user: "it says complete, i havent done that dungeon": the
+part picker said "(complete)" for any part without todo steps. Fixed (PUSHED, INSTALLED,
+ALL TESTS OK): UI.FillGuideMenu tags "(dungeon: you said no)" / "(skipped)" / "(done)";
+Main.announceParts only says "Congratz ... is complete" when done steps >= skipped quest steps.
+
+12-10 user said "Yes, push": voyage step + part-picker labels committed and pushed (see git log).
+
+12-10 voyage step (user: Ashenvale done, "hur kommer jag dit?" Wetlands). Built (PUSHED,
+INSTALLED, ALL TESTS OK, bot 1-60 ok but bot never crosses continents): Chores.VOYAGES (world
+data: Menethil-Auberdine, Menethil-Theramore, Booty Bay-Ratchet, Horde zeppelins; dock coords
+approximate, Forever's Stormwind-Auberdine boat NOT included - SW dock unknown) + C.Voyage
+(shortest walk both sides). Main: route[1] on another continent -> step {kind="voyage",
+key="voyage:"..first.key, voyage, target} first; arrow to dock; the flight shortcut then
+applies to the dock (fly to Auberdine). Gone once on the other continent; Done skips (sticky).
+Sync.Label "Take the boat/zeppelin to X"; UI.NowWhere "From <dock> - for <target>". Test VOYAGE.
+
 12-10 ROOT CAUSE of the route jumps (report 14:09): Sync skipped QA steps as NOT_OFFERED
 because Questie's QuestieDB.IsDoable said no mid-session: 46 in 29-30 Wetlands, 18 in 30-31,
-28 in 31-32 (+ "requires first" cascades); right again after /reload. Fix (UNCOMMITTED,
+28 in 31-32 (+ "requires first" cascades); right again after /reload. Fix (pushed in 0f57e8c,
 INSTALLED, ALL TESTS OK): G.QuestieDoable keeps a yes for the session (doableSeen; reset in
 ClearQuestieCache when Questie is ready); later no's are logged in G.questieFlips with
 QuestieWhy, shown in /sf report (questieFlips). Test 24k questie_flip_test. Which Questie
@@ -123,13 +141,13 @@ Necklace: user was wrong, 98027 is NOT done yet; the route showing it is correct
 
 12-10 Gleaming Crescent Necklace (QA98027): user did it, /dump IsQuestFlaggedCompleted(98027)
 = false, still on the route after /reload (game doesn't flag it / other id on Forever). Built
-(UNCOMMITTED, INSTALLED, ALL TESTS OK): Later -> third choice "Already done" (quest steps only)
+(pushed in 0f57e8c, ALL TESTS OK): Later -> third choice "Already done" (quest steps only)
 -> StigfinnarenChar.doneByHand[id] for all the step's quests; G.IsCompleted checks
 G.doneByHand (set at PLAYER_LOGIN). /sf undone clears them. Test DONEHAND.
 Bot 1-60 strict mode: level 60, 0 stuck/errors, 44.2 h (vs ~33-34 h nearest-first).
 
 12-10 "Follow TUG exactly" (user: "varför följer den inte bara tug??!!!!", "den är ju verkligen
-inte smartare? hoppar allt hela tiden"). Built (UNCOMMITTED, INSTALLED, ALL TESTS OK):
+inte smartare? hoppar allt hela tiden"). Built (pushed in 0f57e8c, ALL TESTS OK):
 StigfinnarenDB.tugOrder (default true; option "Follow TUG's order exactly", /sf tug).
 Router.Plan o.strict: TUG order (no greedy/2-opt/switch); ready hand-ins and on-the-way
 extras go right after the seg step nearest to them (fallback: end). Main: strict passed to
@@ -141,7 +159,7 @@ group nearest-first tests set tugOrder=false; options count 27. Bot 1-60 seed 1 
 picked, Steps left 3): Next after Ruins of Stardust = Items of Some Consequence, Hillsbrad FP,
 hearth, Worgen in the Woods, Look to the Stars, Welcome to the Jungle; 29-30 Wetlands missing.
 Char save: sticky has "via:29-30 Wetlands:20" (a flight step was done), postpone 1033/1070/98461.
-/sf report extended (UNCOMMITTED, INSTALLED, syntax-checked only): syncQueue (with early),
+/sf report extended (PUSHED, INSTALLED, syntax-checked only): syncQueue (with early),
 queue/extras after Defer (SF.lastPlanInput), planner/split/group view, members' parts, postpone.
 Waiting for the user's report while the list is wrong. 12-10 later screenshot: list looked
 right again (27-28 Ashenvale: Gleaming Crescent Necklace, Stonetalon, Kayneth); user asked

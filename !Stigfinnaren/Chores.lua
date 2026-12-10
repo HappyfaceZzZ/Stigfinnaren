@@ -580,6 +580,39 @@ function C.FlightShortcut(from, to, Dist, speed, known)
            secs = best.secs, walk = walk, last = best.last }
 end
 
+-- Boats and zeppelins between the continents: when the next step is on another continent,
+-- a "Take the boat to X" step goes first (the arrow shows the dock). World data, not quests.
+-- { faction (nil = both), kind, { uiMapID, x, y, town }, { uiMapID, x, y, town } }, both ways
+C.VOYAGES = {
+  { "Alliance", "boat", { 1437, 4.6, 57.0, "Menethil Harbor" }, { 1439, 32.4, 43.8, "Auberdine" } },
+  { "Alliance", "boat", { 1437, 5.0, 63.5, "Menethil Harbor" }, { 1445, 71.5, 56.4, "Theramore" } },
+  { nil, "boat", { 1434, 25.8, 73.1, "Booty Bay" }, { 1413, 63.7, 38.6, "Ratchet" } },
+  { "Horde", "zeppelin", { 1420, 60.7, 58.8, "the zeppelin tower in Tirisfal" }, { 1411, 50.9, 13.8, "the zeppelin tower by Orgrimmar" } },
+  { "Horde", "zeppelin", { 1411, 50.6, 12.6, "the zeppelin tower by Orgrimmar" }, { 1434, 31.4, 29.0, "Grom'gol" } },
+}
+-- the crossing that makes the walk on both sides shortest: { point, kind, from, to } or nil
+function C.Voyage(from, to, faction, World, Dist)
+  if not (from and to and World and Dist) or from.inst == to.inst then return nil end
+  local best, bestD
+  for _, v in ipairs(C.VOYAGES) do
+    if not v[1] or v[1] == faction then
+      for _, dir in ipairs({ { v[3], v[4] }, { v[4], v[3] } }) do
+        local a, b = dir[1], dir[2]
+        local ax, ay, ai = World(a[1], a[2], a[3])
+        local bx, by, bi = World(b[1], b[2], b[3])
+        if ax and bx and ai == from.inst and bi == to.inst then
+          local pa = { wx = ax, wy = ay, inst = ai, radius = 0, map = a[1], x = a[2], y = a[3] }
+          local d1, d2 = Dist(from, pa), Dist({ wx = bx, wy = by, inst = bi }, to)
+          if d1 and d2 and (not bestD or d1 + d2 < bestD) then
+            best, bestD = { point = pa, kind = v[2], from = a[4], to = b[4] }, d1 + d2
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
 -- A "Fly to X" step is done when you're in X: its zone (or the town in it) is where you are.
 function C.FlyArrived(dest, zone, subzone)
   if not dest or dest == "" then return false end

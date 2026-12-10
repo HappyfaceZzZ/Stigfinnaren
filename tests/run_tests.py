@@ -2905,11 +2905,24 @@ def part_question_test(tug):
       LABEL = ''
       for _, it in ipairs(SF.UI.guideMenu.items) do if it.name == DONE_PART then LABEL = it.label end end
       OPEN_LABEL = SF.UI.guideMenu.items[#SF.UI.guideMenu.items].label
+      -- a dungeon part you said no to: its quests skipped, not done
+      local real = SF.UI.result
+      local DR = SF.Sync.DUNGEON_RUN
+      SF.UI.result = { guides = {
+        { name = 'Dungeon part', steps = { { status = 'done', quests = { {} } },
+          { status = 'skip', reason = DR, quests = { { reason = DR } } }, { status = 'skip', reason = DR, quests = { { reason = DR } } } } },
+        { name = 'Skipped part', steps = { { status = 'skip', reason = 'x', quests = { {} } } } } } }
+      SF.UI.FillGuideMenu()
+      BFD_LABEL = SF.UI.guideMenu.items[2].label .. ' / ' .. SF.UI.guideMenu.items[3].label
+      SF.UI.result = real
+      SF.UI.FillGuideMenu()
     """)
     print("        " + str(g.CONGRATZ) + " | picker: " + str(g.LABEL))
     check(("Congratz! %s is complete." % g.DONE_PART) in str(g.CONGRATZ), "finishing a part: Congratz, and where the route goes next")
-    check(str(g.LABEL).endswith("(complete)") and not str(g.OPEN_LABEL).endswith("(complete)"),
-          "the part picker marks finished parts (complete), not the ones with steps left")
+    check(str(g.LABEL).endswith("(done)") and not str(g.OPEN_LABEL).endswith(")"),
+          "the part picker marks finished parts (done), not the ones with steps left")
+    check(g.BFD_LABEL == "Dungeon part  (dungeon: you said no) / Skipped part  (skipped)",
+          "a dungeon part you said no to isn't shown as done (%s)" % g.BFD_LABEL)
 
 
 def setup_test(tug):
@@ -3317,6 +3330,18 @@ def social_group_test(tug):
         .. ' | ' .. tostring(CH.FlightShortcut(o, { wx = 300, wy = 0, inst = 0 }, SF.Game.Distance, 7))
         .. ' | ' .. tostring(CH.FlightShortcut(o, { wx = 2600, wy = 0, inst = 0 }, SF.Game.Distance, 7))
         .. ' | ' .. PlainText(SF.UI.NowWhere({ kind = 'fly', via = true, cut = cut, guide = SF.UI.result.current.guide }, {}, nil, SF.Game))
+      -- another continent: the boat that makes the walk on both sides shortest
+      do
+        local function World(map, x, y)
+          local ek = (map == 1437 or map == 1434 or map == 1420 or map == 1453)
+          return x * 10 + map, y * 10, ek and 0 or 1
+        end
+        local dist = SF.Game.Distance
+        local v = CH.Voyage({ wx = 1763, wy = 438, inst = 1 }, { wx = 1490, wy = 575, inst = 0 }, 'Alliance', World, dist)
+        VOYAGE = tostring(v and v.kind) .. ' ' .. tostring(v and v.from) .. '>' .. tostring(v and v.to)
+          .. ' | ' .. tostring(CH.Voyage({ wx = 0, wy = 0, inst = 0 }, { wx = 5, wy = 5, inst = 0 }, 'Alliance', World, dist))
+          .. ' | ' .. SF.Sync.Label({ kind = 'voyage', voyage = v }, SF.Game)
+      end
       -- in the route: a far Now step gets "Fly to X" before it; Done on it walks instead
       do
         local cur0 = SF.UI.result.current
@@ -3876,6 +3901,8 @@ def social_group_test(tug):
     check(len(fs) == 5 and fs[1] == "Fly to There Town, Zone" and fs[2] == "true" and fs[4] == "true"
           and re.match(r"From Here Town  -  ~1 min, not \d+ walking$", fs[3]) is not None, "a far Now step: Fly to X first, Done walks instead (%s)" % g.FLYSTEP)
     check(g.DONEHAND == "true,true,false,true", "Already done: the quest leaves the route, /sf undone brings it back (%s)" % g.DONEHAND)
+    check(g.VOYAGE == "boat Auberdine>Menethil Harbor | nil | Take the boat to Menethil Harbor",
+          "another continent: take the boat from the nearest dock (%s)" % g.VOYAGE)
     check(g.FLYCUT == "Near>Far 269 | nil | nil | From Near  -  ~4 min, not 12 walking",
           "a known flight beats a long walk, not a short one (%s)" % g.FLYCUT)
     check(g.FLY_TICK == "true", "Fly to Redridge checks itself off when you are in Redridge (%s)" % g.FLY_TICK)
