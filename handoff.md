@@ -51,7 +51,7 @@ the route's current XP rate) and/or real zone distances in the bot.
 12-07 later, user screenshot: Now said "Hand in Legend of Stalvan (part 5)" at Folsom in
 Stormwind while the log showed "An Undelivered Letter 0/1". Cause: TUG's "Go upstairs and
 loot the Box." is a plain text line (Parser makes it a note on the next step), no QC step.
-Fixed (UNCOMMITTED, INSTALLED): Sync.Collect makes a Do step (madeDo cache, key
+Fixed (PUSHED, INSTALLED): Sync.Collect makes a Do step (madeDo cache, key
 "<QT key>:do", notes = the hand-in's notes) before a hand-in whose log quest is unfinished
 with objectives and has no todo QC on the route; UI Now card shows the last 3 TUG tips, not
 just the last. Test 24h. Router.WAIT_OLD = false: old-far-hand-in waiting kept in code but
@@ -66,7 +66,7 @@ chip, so Grim has the letter). Problem: Next rows don't say whose a step is. Pro
 rows only others need ("for Grim", dimmed). Also "Turn in: A Dark Threat Looms 17m" still in
 Next (old far hand-in; WAIT_OLD is off). Awaiting answer.
 
-12-07 later (user plays Grim, group of 3 with Lunarae): fixed, UNCOMMITTED, INSTALLED, ALL
+12-07 later (user plays Grim, group of 3 with Lunarae): fixed, PUSHED, INSTALLED, ALL
 TESTS OK, bot seed 1 level 60 30.7 h:
 - G.IsMe (name, realm, or more after the name, e.g. "Grim Steelmount"); GP.OnMessage(...,
   isMe) drops your own echoed messages; GP.Prune drops me. Suspected cause of "for Grim
@@ -89,7 +89,7 @@ outgrown parts); FillGuideMenu labels parts with no todo step "(complete)" (mute
 24i extended. ALL TESTS OK, bot OK, INSTALLED, UNCOMMITTED.
 
 12-07 latest: user: "more based on TUG; the Ironforge quest and the old message to SW were
-strange; when you start a guide, follow the guide". Built (UNCOMMITTED, INSTALLED):
+strange; when you start a guide, follow the guide". Built (PUSHED, INSTALLED):
 - Sync.Collect (auto mode): liveGi = first part you're not above (level <= maxLevel) with
   todo steps; todo steps of earlier parts get step.leftover (also madeDo steps).
 - Router.Defer: leftover steps always wait as extras (walk/fly of that part dropped), unless
@@ -105,7 +105,7 @@ shared route. Fixed: GP.Leftover(view, me, members) -> Router.Defer isLeftover a
 waits only if old for every needer (others: level > part maxLevel). Test 24j group checks.
 ALL TESTS OK, installed; committed and pushed as 2cfd3ba.
 Then user: "when we click No on the level-up (catch-up) card we shouldn't wait on the
-outgrown; the leader leads the route". Built (UNCOMMITTED, INSTALLED): GP.Leftover(view, me,
+outgrown; the leader leads the route". Built (PUSHED, INSTALLED): GP.Leftover(view, me,
 members, planner, catchup, picked, myLevel): the planner's part decides (planner's own step:
 Sync leftover, else level > part maxLevel); catch-up Yes: a step the behind player needs waits
 only if old for them too; a picked part: only Sync's flags. No planner: old for everyone.
@@ -119,6 +119,67 @@ part picker said "(complete)" for any part without todo steps. Fixed (PUSHED, IN
 ALL TESTS OK): UI.FillGuideMenu tags "(dungeon: you said no)" / "(skipped)" / "(done)";
 Main.announceParts only says "Congratz ... is complete" when done steps >= skipped quest steps.
 
+12-19 user: "Commit å push allt" -> all of 12-18/12-19 work committed and pushed (see git log).
+12-19 user: Zone mode shouldn't say "ahead of TUG": it did. Fixed: Main sets ahead=nil in zone
+mode (hides the level line text and the behind-TUG grind card). Checked: lvl 26 TUG mode "2,2
+levels ahead of TUG", Zone mode none. Test ZONE_AHEAD. PUSHED, INSTALLED, ALL TESTS OK.
+12-19 "kör flera tester i andra zoner": tests/zone_check.py (real QuestieDB, 14 TUG parts, log of
+20 quests each). Found + fixed in Router zone mode: do steps with no place (talk/explore/item
+objectives) went last AFTER their hand-in -> a step needing a no-place step now waits with it;
+and rest after the stretch gets a needs-order fix. Now 0 takes, 0 hand-in-before-do, no errors in
+all 14. Next-zone card checked in 21 zones (sensible: e.g. Darkshore 15 -> Ashenvale quests,
+Ashenvale 24 -> Stonetalon breadcrumbs, Tanaris 44 -> Riverglades). SF.lastRoute exposed.
+PUSHED, INSTALLED, ALL TESTS OK.
+12-19 GROUP ZONE MODE built (user: "Ja grupp smart pls"). PUSHED, INSTALLED, ALL TESTS OK.
+Main zone block: logs = mine + GP.members[n].log; step needers = names holding the quest
+(QC: not complete); steps from TUG do/turnin for any holder + logStep(id,k) for the rest; shared
+only -> steps all names need; view.needers set, zoneSet filters the follower's plan steps.
+logStep/otherStep: byId falls back to log/added steps ("1000001.idx", "1000000.idx"). BUG FIXED
+(also TUG mode): Sync's made "do" step had the same GP.StepId as its TUG step -> now "o.i" .. "d"
+(DecodeSteps/Horizon accept d; S.MadeDo(key)). Next-zone card uses the lowest group level.
+Test 15h group_zone_test (same route both; shared only). Card's lowest-level not unit-tested.
+12-19 user asked (sv): must you take quests for them to show; is the route adapted; does it work
+in a group with different levels? Answered. GAP FOUND: Zone mode is not group-aware: each
+route is built from own log; the planner's order (GP.PlanSteps via stepById, ids "order.index")
+can't carry "log:"/added steps (guide order 1000001/1000000 not in stepById) and the follower
+gets planner steps it may not have; NextZone uses own level only. Offered fix: group Zone mode
+(members' logs shared, log steps encodable by quest id, shared-only respected, next-zone card
+only quests everyone can take, by the lowest level).
+12-19 NEXT-ZONE CARD built (user: "we should focus on those"). PUSHED, INSTALLED, ALL
+TESTS OK. New NextZone.lua (toc after ClassQuests): background scan of Questie ids with
+breadcrumbForQuestId>0 or giver~=ender NPC; NZ.Leads(map, player, G, forYou): giver in this
+zone, ender in another, CanTake, not negative zoneOrSort (holiday/class/prof), level <= you+4;
+breadcrumbs first. Main suggestions(): Zone mode + no quest step of the route in start.map ->
+up to 3 cards "Leads on:/Next zone: <quest>" with Add (addQuest) + Go, first mentions TUG's
+part. Scan started in questieReady. Real-data check (scratchpad lead2.py, bot world maps =
+areaIds): Hillsbrad lvl 30 -> Hints of a New Plague? (Arathi), An Alarming Request (Silverpine),
+Talk of the Town (STV). Test LEADS "3,1".
+12-18 user: "when it's time to change zone there's usually a questline for that?" Proposed (not
+built): Zone mode card when the log has nothing left in the zone: breadcrumb quests you can take
+(Questie fields breadcrumbForQuestId/breadcrumbs exist in Questie/QuestieDB) and TUG's next zone.
+12-18 user: "Fastest order per zone... not just the log!?" -> asked; answer "Log, zone by zone".
+Router o.zone now groups by p.map: the zone you're in (start.map) if it has steps it can do on
+its own, else the nearest zone's, = the stretch (fastest order); other zones after, nearest
+first; a step needing another zone's step waits for it. Test ZONE "bcaedhn". ALL TESTS OK,
+installed, UNCOMMITTED.
+12-18 ZONE MODE REDONE (user: "det var ju detta jag vill ha ... Den ska bara strukturera vad som
+går snabbast"). PUSHED, INSTALLED, ALL TESTS OK. Zone mode now = your quest log: Main (before
+penalty) replaces queue with do/turnin steps whose quests are all in the log (TUG's, extras,
+behindSteps) + /sf add steps + own steps "log:QC/QT:id" (LOG_GUIDE "Your quest log") for log
+quests no step covers; extras={}. No TUG Take/fly/hearth steps (via-flight/voyage steps still
+added). Router o.zone: tugYards=0, window R.ZONE_WINDOW=40, unlocatable/other-continent steps
+moved last (no longer end the stretch); old zone-batch code removed. Tests: router ZONE "bcan",
+zone_mode_test (24l). The earlier bot 31.2 h was the OLD zone mode; playthrough --zone is not
+meaningful now (bot doesn't pick up quests by itself).
+12-18 user: no auto Dalaran; "vi vill själv välja vilka quests vi plockar upp ... köra typ allt
+för storyn". Proposed (not built, awaiting yes): a third mode "Log mode": route = do/turn-in of
+every quest in the log (also non-TUG, via the /sf add step builder), shortest order, no TUG Take
+steps; pick-ups via Questie's ! on the map.
+12-18 user asked if Zone mode would do Google AI's Hillsbrad/Dalaran plan (lvl 29+32). Answer:
+no, TUG has no City of Dalaran part (TUG author recommends it after 34-35); /sf focus City of
+Dalaran (Attune 225) brings it. Data (AllClassPlan DungeonData): 92432 An Alarming Request req 30,
+Emissary Jacques Hillsbrad 48.3,60.0; Modera 92457/92458 at map 1421 Silverpine 68.6,45.1;
+SW quests 92456/92489. Offered: suggest the Dalaran chain in Hillsbrad at the right level.
 12-18 user: "commit and push" -> Zone mode + shared-only committed and pushed (see git log).
 12-18 SHARED QUESTS ONLY (user: "party smart? only quests the party have in common? option").
 Built (PUSHED, INSTALLED, ALL TESTS OK): StigfinnarenDB.sharedOnly (default off), /sf shared,
@@ -196,7 +257,7 @@ N steps", StigfinnarenChar.postpone at=643): 1033 Elune's Tear, 1070, 98461. Spe
 299 (slow). Cause of the earlier jump NOT reproduced (state gone; before, guideFrom was still
 26-27 Redridge; notNow/group Laters are session-only). If it recurs: /sf report BEFORE reload.
 `/sf report` (Main.lua slash, writes StigfinnarenDB.report, account SavedVariables) is
-UNCOMMITTED, INSTALLED; syntax-checked only, suite not rerun.
+PUSHED, INSTALLED; syntax-checked only, suite not rerun.
 
 12-07 flight shortcut (user screenshot: Stormwind, Now = hand in at Redridge, walk 9 min:
 "how come the addon dont know that we can fly to redridge??"; then "fly should be its own DO

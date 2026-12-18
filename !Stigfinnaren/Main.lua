@@ -125,7 +125,9 @@ local function zoneName()
   return zone
 end
 
-local function byId(id) return stepById[id] end
+-- a step of the shared order: TUG's, or one of the quest log's / your own (made here, see logStep)
+local otherStep
+local function byId(id) return stepById[id] or (otherStep and otherStep(id)) end
 SF.StepById = byId
 
 local function buildIndexes()
@@ -274,6 +276,40 @@ end
 -- with `always`), wherever they fit best. Done or dropped: they leave the list.
 local ADDED_GUIDE = { name = "Added by you", order = 1000000, minLevel = 0, maxLevel = 99 }
 local addedCache = {}
+local LOG_GUIDE = { name = "Your quest log", order = 1000001, minLevel = 0, maxLevel = 99 }
+-- Zone mode: a quest log step of its own (objectives "QC" or hand-in "QT"), the same table every time
+local function logStep(id, k)
+  local key = "log:" .. k .. ":" .. id
+  local s = addedCache[key]
+  if not s then
+    local q = { id = id, kind = k, name = G.QuestName(id) }
+    s = { key = key, kind = k == "QC" and "do" or "turnin", index = id * 3 + (k == "QC" and 1 or 2),
+          guide = LOG_GUIDE, quests = { q }, todoQuests = { q }, status = "todo" }
+    addedCache[key] = s
+  end
+  return s
+end
+-- ids in the group's shared order ("order.index") for steps that aren't TUG's: a friend's quest
+-- log step or added quest; an added step you have yourself is the same table as yours
+otherStep = function(id)
+  local base = tostring(id):match("^(%d+%.%d+)d$")
+  if base then
+    local orig = stepById[base]
+    return orig and SF.Sync.MadeDo(orig.key .. ":do") or nil
+  end
+  local order, index = tostring(id):match("^(%d+)%.(%d+)$")
+  order, index = tonumber(order), tonumber(index)
+  if not order then return nil end
+  local qid, r = math.floor(index / 3), index % 3
+  if order == ADDED_GUIDE.order then
+    local mine = addedCache["add:" .. (r == 0 and "QA" or r == 1 and "QC" or "QT") .. ":" .. qid]
+    if mine then return mine end
+  elseif order ~= LOG_GUIDE.order then
+    return nil
+  end
+  if r == 0 then return nil end
+  return logStep(qid, r == 1 and "QC" or "QT")
+end
 local focusQuests
 -- quest ids the route already has steps for (TUG's own)
 local function routeQuestIds(sync)
@@ -857,6 +893,42 @@ local function suggestions(player, routed)
       end
     end
   end
+  -- Zone mode, nothing left in your log for this zone: the quests here that lead on
+  if StigfinnarenDB.zoneMode and start and start.map and SF.NextZone.list then
+    local left = false
+    for _, s in ipairs({ routed.current, unpack(routed.upcoming or {}) }) do
+      local p = s and #(s.quests or {}) > 0 and locate(s, start)
+      if p and p.map == start.map then left = true break end
+    end
+    if not left then
+      local forYou = function(id) return SF.Search.ForYou(id, player, G) and G.QuestieDoable(id) ~= false end
+      -- in a group: quests everyone can take, so by the lowest level among you
+      local who, low = player, player.level
+      if GP.Active() then
+        for _, m in pairs(GP.members) do if m.level and m.level < low then low = m.level end end
+      end
+      if low < player.level then
+        who = {}
+        for k, v in pairs(player) do who[k] = v end
+        who.level = low
+      end
+      local n = 0
+      for _, q in ipairs(SF.NextZone.Leads(start.map, who, G, forYou)) do
+        if n >= SF.NextZone.SHOW then break end
+        if not StigfinnarenChar.added[q.id] then
+          n = n + 1
+          local tug = SF.sync and SF.sync.guide and SF.sync.guide.name
+          out[#out + 1] = {
+            id = "lead" .. q.id, addQuest = q.id, goLabel = "Take: " .. (q.name or "?"),
+            title = (q.crumb and "Leads on: " or "Next zone: ") .. (q.name or "?") .. " (lvl " .. q.level .. ")",
+            text = "Nothing left in your log here. Hand in" .. (q.to and (" in " .. q.to) or " elsewhere") .. "."
+              .. (n == 1 and tug and (" TUG at your level: " .. tug .. ".") or "") .. " Add puts it in your route.",
+            point = locate({ kind = "accept", quests = { { id = q.id, kind = "QA" } } }, start),
+          }
+        end
+      end
+    end
+  end
   for _, c in ipairs(out) do
     if c.id == "fp" and chores.fp then c.point, c.goLabel = chores.fp.point, "Flight path: " .. (chores.fp.name or "") end
   end
@@ -1001,6 +1073,83 @@ local function plan(sync)
     if #queue == 0 then queue, extras = extras, {} end
   end
 
+  -- Zone mode: you pick up what you like; the route is the quests in your log (TUG's or not),
+  -- their objectives and hand-ins in the fastest order. No Take steps of TUG's, no TUG flights:
+  -- travel comes from the "Fly to" / "Take the boat" steps the route adds by itself.
+  -- In a group: everyone's logs (each step for the ones who have the quest), or with "shared
+  -- quests only" just the quests everyone has.
+  local zoneSet
+  if StigfinnarenDB.zoneMode and which ~= "focus" then
+    local names = view and view.names or { me }
+    local logs = { [me] = G.LogQuests() or {} }
+    for _, n in ipairs(names) do
+      if n ~= me then logs[n] = (GP.members[n] and GP.members[n].log) or {} end
+    end
+    -- who still needs this quest step: has it, and (for its objectives) hasn't finished them
+    local function holders(q)
+      local t = {}
+      if q.kind ~= "QC" and q.kind ~= "QT" then return t end
+      for _, n in ipairs(names) do
+        local lq = logs[n][q.id]
+        if lq and (q.kind == "QT" or not lq.complete) then t[#t + 1] = n end
+      end
+      return t
+    end
+    local out, covered, who = {}, {}, {}
+    local function add(s, force)
+      local qs = s.todoQuests or s.quests or {}
+      local new, need, seen = false, {}, {}
+      for _, q in ipairs(qs) do
+        local k = q.id .. q.kind
+        if not covered[k] then covered[k] = true; new = true end
+        for _, n in ipairs(holders(q)) do if not seen[n] then seen[n] = true; need[#need + 1] = n end end
+      end
+      if new and (#need > 0 or force) then
+        out[#out + 1] = s
+        who[s] = #need > 0 and need or { me }
+      end
+    end
+    local function fromLogs(s)
+      local qs = s.todoQuests or s.quests or {}
+      if #qs == 0 or s.kind == "accept" then return false end
+      for _, q in ipairs(qs) do if #holders(q) == 0 then return false end end
+      return true
+    end
+    for _, list in ipairs({ queue, extras, sync.behindSteps or {} }) do
+      for _, s in ipairs(list) do
+        -- what you added yourself stays, Take and all
+        if fromLogs(s) then add(s) elseif s.added and not s.fromLog then add(s, true) end
+      end
+    end
+    -- quests in the logs that no step does or hands in yet: steps of their own
+    local ids, seenId = {}, {}
+    for _, n in ipairs(names) do
+      for id in pairs(logs[n]) do if not seenId[id] then seenId[id] = true; ids[#ids + 1] = id end end
+    end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+      for _, k in ipairs({ "QC", "QT" }) do
+        if not covered[id .. k] and #holders({ id = id, kind = k }) > 0 then
+          local obj = k == "QC" and G.Questie(id, "objectives")
+          if k ~= "QC" or (type(obj) == "table" and next(obj) ~= nil) then add(logStep(id, k)) end
+        end
+      end
+    end
+    -- shared quests only: steps everyone needs (nothing shared: everything)
+    if view and StigfinnarenDB.sharedOnly and #names > 1 then
+      local shared = {}
+      for _, s in ipairs(out) do if #who[s] >= #names then shared[#shared + 1] = s end end
+      if #shared > 0 then out = shared end
+    end
+    zoneSet = {}
+    for _, s in ipairs(out) do
+      zoneSet[s] = true
+      if view then view.needers[s] = who[s] end
+    end
+    if view then view.onlyShared = nil end
+    queue, extras = out, {}
+  end
+
   -- a quest you can't take yet (level too low) waits; in a group, the shared order
   local function penalty(s)
     local p = view and GP.Penalty(s, view, catchup) or 0
@@ -1017,7 +1166,8 @@ local function plan(sync)
     route, info = {}, {}
     local used = {}
     for _, s in ipairs(GP.PlanSteps(byId)) do
-      if view.needers[s] and not used[s] and not (view.onlyShared and not GP.Shared(view, s)) then
+      if view.needers[s] and not used[s] and not (view.onlyShared and not GP.Shared(view, s))
+         and not (zoneSet and not zoneSet[s]) then
         used[s] = true; route[#route + 1] = s
       end
     end
@@ -1025,7 +1175,7 @@ local function plan(sync)
   else
     local ok, r = pcall(SF.Router.Plan, {
       queue = queue, extras = extras, start = start,
-      -- TUG mode: TUG's order. Zone mode: the zone's quests in the shortest order
+      -- TUG mode: TUG's order. Zone mode: your quest log in the fastest order
       strict = StigfinnarenDB.tugOrder ~= false and not StigfinnarenDB.zoneMode,
       zone = StigfinnarenDB.zoneMode or nil,
       inLog = function(id) return G.LogQuest(id) ~= nil end,
@@ -1195,6 +1345,7 @@ local function plan(sync)
   end
 
   lastRoute, lastStart = route, start
+  SF.lastRoute = route
   local current = route[1]
   local upcoming = {}
   for i = 2, math.min(#route, shownRows() + 1) do upcoming[#upcoming + 1] = route[i] end
@@ -1505,8 +1656,10 @@ local function draw()
   local useRate = rate or routed.routeRate
   local eta = useRate and math.max(1, math.floor((p.xpMax - p.xp) / useRate * 60 + 0.5)) or nil
 
+  -- ahead of / behind TUG: not in Zone mode (you don't follow TUG there); that also hides
+  -- the "behind TUG: grind" card
   local ahead
-  if sync.current and sync.guide then
+  if sync.current and sync.guide and not StigfinnarenDB.zoneMode then
     local g, idx = SF.AheadFrom(sync)
     ahead = SF.XP.Ahead(p, g, idx)
   end
@@ -1773,7 +1926,7 @@ UI.onPickGuide = SF.PickGuide
 -- the mode row in the guide menu: TUG mode <-> Zone mode
 UI.onMode = function()
   SF.SetOption("zoneMode", not StigfinnarenDB.zoneMode)
-  SF.Print(StigfinnarenDB.zoneMode and "Zone mode: the quests of the zone you're in, in the shortest order."
+  SF.Print(StigfinnarenDB.zoneMode and "Zone mode: pick up what you like; the route does your quest log in the fastest order."
                                    or "TUG mode: TUG's own order.")
 end
 UI.onResize = function() SF.Replan() end
@@ -2181,6 +2334,7 @@ SF.On("PLAYER_LOGIN", function()
     detourCache, grindCache, decided, decidedFor = {}, nil, {}, nil
     SF.Refresh()
     SF.ClassQuests.Scan(G, G.Player(), SF.Replan)
+    SF.NextZone.Scan(G, SF.Replan)
     local ids = G.AllNpcIds()
     if ids then
       SF.Grind.Scan({

@@ -32,7 +32,8 @@ GP.transport = function(text)
 end
 
 -- encoding ---------------------------------------------------------------------
-function GP.StepId(step) return step.guide.order .. "." .. step.index end
+-- "order.index"; a "do" step Sync made from a TUG step (same index) gets a "d"
+function GP.StepId(step) return step.guide.order .. "." .. step.index .. (step.made and "d" or "") end
 
 -- steps -> "o.i,o.i", behind steps get a "b"
 function GP.EncodeSteps(steps, behind)
@@ -43,7 +44,7 @@ end
 
 function GP.DecodeSteps(str)
   local out = {}
-  for id, b in (str or ""):gmatch("(%d+%.%d+)(b?)") do out[#out + 1] = { id = id, behind = b == "b" } end
+  for id, b in (str or ""):gmatch("(%d+%.%d+d?)(b?)") do out[#out + 1] = { id = id, behind = b == "b" } end
   return out
 end
 
@@ -689,7 +690,7 @@ function GP.Horizon(m)
   local best = 0
   for _, e in ipairs(m and m.todoList or {}) do
     if not e.behind then
-      local o, i = tostring(e.id):match("^(%d+)%.(%d+)$")
+      local o, i = tostring(e.id):match("^(%d+)%.(%d+)d?$")
       if o then
         local pos = tonumber(o) * 100000 + tonumber(i)
         if pos > best then best = pos end

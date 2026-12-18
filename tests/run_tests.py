@@ -862,6 +862,77 @@ def group_self_done_test(tug):
     check(not now_has(ras) and now_has(kal), "Done on it: your Now goes on, Kalle still has it")
 
 
+def group_zone_test(tug):
+    print("\n15h) Group in Zone mode: everyone's logs, one route; shared quests only")
+    ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    kal = make_player(tug, "PLAYER_NAME = 'Kalle'")
+    players = {"Rasmus": ras, "Kalle": kal}
+    for lua in players.values():
+        lua.execute(LEVEL21 + "SF.Refresh(); RunTimers()")
+    # Y: a TUG quest you both have; X: a quest TUG doesn't have, only Rasmus has it
+    ras.execute("""
+      local inTug = {}
+      for _, gd in ipairs(SF.guides) do for _, st in ipairs(gd.steps) do
+        for _, q in ipairs(st.quests) do inTug[q.id] = true end
+      end end
+      for _, s in ipairs(SF.sync.queue) do
+        if s.kind == 'accept' and not Y then Y = s.quests[1].id end
+      end
+      for id = 1, 3000 do
+        if not X and not inTug[id] and not COMPLETED[id] and SF.Game.QuestName(id) then
+          local obj = SF.Game.Questie(id, 'objectives')
+          if type(obj) == 'table' and next(obj) then X = id end
+        end
+      end
+    """)
+    x, y = ras.globals().X, ras.globals().Y
+    ras.execute("QUESTLOG = { { title = 'Y', level = 21, id = %d, objectives = { { 'a: 0/5', 'monster', false } } }, "
+                "{ title = 'X', level = 21, id = %d, objectives = { { 'b: 0/5', 'monster', false } } } }" % (y, x))
+    kal.execute("QUESTLOG = { { title = 'Y', level = 21, id = %d, objectives = { { 'a: 0/5', 'monster', false } } } }" % y)
+    for lua in players.values():
+        lua.execute("StigfinnarenDB.zoneMode = true")
+        lua.execute("PARTY = { '%s' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()"
+                    % ("Kalle" if lua is ras else "Rasmus"))
+    def sync_all():
+        for _ in range(4):
+            pump(players)
+            for lua in players.values():
+                lua.execute("SF.Refresh(); RunTimers()")
+        pump(players)
+        for lua in players.values():
+            lua.execute("SF.Replan(); RunTimers()")
+    def route(lua):
+        return lua.eval("""(function()
+          local r, out = SF.UI.result, {}
+          local all = { r.current }
+          for _, s in ipairs(r.upcoming or {}) do all[#all + 1] = s end
+          for _, s in ipairs(all) do
+            for _, q in ipairs(s.quests or {}) do
+              if q.id == X then out[#out + 1] = 'X' .. s.kind elseif q.id == Y then out[#out + 1] = 'Y' .. s.kind .. '[' .. tostring(s.key) .. ']'
+              elseif s.kind == 'accept' then out[#out + 1] = 'take' end
+            end
+          end
+          return table.concat(out, ',')
+        end)()""")
+    for lua in players.values():
+        lua.execute("X, Y = %d, %d" % (x, y))
+    sync_all()
+    r1, k1 = route(ras), route(kal)
+    for lua in players.values():
+        lua.execute("StigfinnarenDB.sharedOnly = true")
+    sync_all()
+    r2, k2 = route(ras), route(kal)
+    for name, lua in players.items():
+        errors = [m for m in lua.globals().PRINTED.values() if "Error in" in m]
+        check(not errors, name + ": no errors" + ("" if not errors else ": " + errors[0]))
+    print("        Rasmus: %s | Kalle: %s || shared only: Rasmus %s | Kalle %s" % (r1, k1, r2, k2))
+    check("Xdo" in r1 and "Ydo" in r1 and "Xdo" in k1 and "Ydo" in k1 and "take" not in r1 + k1,
+          "group Zone mode: one route from both logs, also a quest TUG doesn't have and only one of you has")
+    check("Ydo" in r2 and "Ydo" in k2 and "X" not in r2 + k2,
+          "group Zone mode, shared quests only: just the quests you both have")
+    check(r1 == k1 and r2 == k2, "group Zone mode: the same steps in the same order for both (a made do step keeps its own id)")
+
+
 def group_pick_test(tug):
     print("\n15f) Group: a guide part someone picks is the group's")
     ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
@@ -2789,32 +2860,23 @@ def leftover_test():
     print("        nearest first: %s | TUG exactly: %s" % (g.FREE, g.STRICT))
     check(g.FREE != "abcdh" and g.STRICT == "abchd",
           "Follow TUG exactly: TUG's order, a ready hand-in next to the nearest step (%s)" % g.STRICT)
-    # Zone mode: the zone of TUG's next step, its steps in the part you're on and the ones of quests
-    # you already have, shortest first; a hand-in for a quest you take in another zone waits for it
+    # Zone mode in the router: only the running counts; a step with no place goes last
     lua.execute("""
-      local P, Q = { name = 'P' }, { name = 'Q' }
-      local function st(key, x, map, guide, kind, qk, id)
-        local q = { id = id or (#key + x), kind = qk or 'QC' }
-        return { key = key, kind = kind or 'do', _x = x, _map = map, guide = guide, quests = { q }, todoQuests = { q } }
-      end
-      local a, x, b = st('a', 900, 1, P), st('x', 50, 2, P), st('b', 100, 1, P)
-      local y = st('y', 60, 2, P, 'accept', 'QA', 77)
-      local c, t = st('c', 500, 1, P), st('t', 510, 1, P, 'turnin', 'QT', 77)
-      local l, m = st('l', 200, 1, Q, 'do', 'QC', 55), st('m', 300, 1, Q, 'accept', 'QA', 56)
-      local function pt(s) return { _x = s._x, map = s._map } end
+      local function st(key, x, map, kind, qk, id) local q = { id = id or (#key + (x or 0)), kind = qk or 'QC' }
+        return { key = key, kind = kind or 'do', _x = x, _map = map, quests = { q }, todoQuests = { q } } end
+      -- zone 1 (you're in it): a, b, c and a hand-in h for a quest done in zone 2 (d); zone 2: e, d
+      local a, n, b, c = st('a', 900, 1), st('n'), st('b', 100, 1), st('c', 500, 1)
+      local d, h, e = st('d', 300, 2, 'do', 'QC', 77), st('h', 110, 1, 'turnin', 'QT', 77), st('e', 50, 2)
+      local function pt(s) return s._x and { _x = s._x, map = s._map } or nil end
       local function dist(p, q) return math.abs(p._x - q._x) end
       local function keys(r) local k = {} for _, s in ipairs(r.route) do k[#k + 1] = s.key end return table.concat(k, '') end
-      -- a quest taken here leads to another zone: its hand-in and the follow-up there come along
-      local k, K = st('k', 400, 1, P, 'accept', 'QA', 88), st('K', 450, 2, P, 'turnin', 'QT', 88)
-      local n = st('n', 460, 2, Q, 'accept', 'QA', 89)
-      n.quests[1].after = { 88 }
-      local o = { queue = { a, x, b, y, k, c, t, K, l, m, n }, start = { _x = 0 }, point = pt, dist = dist, zone = true,
-                  inLog = function(id) return id == 55 end }
-      ZONE = keys(SF.Router.Plan(o))
+      -- a quest whose objective has no place: its hand-in (here in zone 1) waits for it
+      local nd, nt = st('p', nil, nil, 'do', 'QC', 99), st('P', 120, 1, 'turnin', 'QT', 99)
+      ZONE = keys(SF.Router.Plan({ queue = { a, nt, n, e, d, b, h, nd, c }, start = { _x = 0, map = 1 }, point = pt, dist = dist, zone = true }))
     """)
     print("        zone mode: %s" % g.ZONE)
-    check(g.ZONE == "blkKncaxytm",
-          "Zone mode: the zone's steps and where its quests lead, shortest first; the rest after in TUG's order (%s)" % g.ZONE)
+    check(g.ZONE[:3] == "bca" and g.ZONE[3:5] in ("ed", "de") and g.ZONE[5:] in ("hnpP", "hpPn", "hpnP") and g.ZONE.index("p") < g.ZONE.index("P"),
+          "Zone mode: the zone you're in first (fastest order), then the next zone; a hand-in waits for its zone (%s)" % g.ZONE)
     # a group: a step waits only when its part is old for everyone who still needs it
     load_addon_file(lua, "Group.lua")
     # "Shared quests only": just what everyone needs; flights stay; past someone's horizon counts as shared
@@ -2866,6 +2928,82 @@ def leftover_test():
     print("        group: friend still in the part / above it: %s | only the friend's, above it: %s" % (g.GROUP_LEFT, g.GROUP_THEIRS))
     check(g.GROUP_LEFT == "false,true", "in a group an old step only waits when it's old for everyone who needs it")
     check(g.GROUP_THEIRS == "true", "a step only a friend needs waits when the friend has outgrown its part")
+
+
+def zone_mode_test(tug):
+    print("\n24l) Zone mode: your quest log, fastest order, no Take steps")
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF.Refresh(); RunTimers()
+      -- a quest TUG takes next, and one TUG never has, both in your log
+      local inTug = {}
+      for _, gd in ipairs(SF.guides) do for _, st in ipairs(gd.steps) do
+        for _, q in ipairs(st.quests) do inTug[q.id] = true end
+      end end
+      local A
+      for _, s in ipairs(SF.sync.queue) do
+        if s.kind == 'accept' and not A then A = s.quests[1].id end
+      end
+      local B
+      for id = 1, 3000 do
+        if not B and not inTug[id] and not COMPLETED[id] and SF.Game.QuestName(id) then
+          local obj = SF.Game.Questie(id, 'objectives')
+          if type(obj) == 'table' and next(obj) and SF.Game.Questie(id, 'requiredRaces') ~= 178 then B = id end
+        end
+      end
+      QUESTLOG = { { title = 'A', level = 20, id = A, objectives = { { 'x: 0/5', 'monster', false } } },
+                   { title = 'B', level = 20, id = B, objectives = { { 'y: 0/5', 'monster', false } } } }
+      StigfinnarenDB.zoneMode = true
+      SF.Refresh(); RunTimers()
+      local r = SF.UI.result
+      local all = { r.current }
+      for _, s in ipairs(r.upcoming or {}) do all[#all + 1] = s end
+      local takes, hasA, hasB, other = 0, false, false, 0
+      for _, s in ipairs(all) do
+        if s.kind == 'accept' then takes = takes + 1 end
+        for _, q in ipairs(s.quests or {}) do
+          if q.id == A then hasA = true elseif q.id == B then hasB = true elseif s.kind == 'do' or s.kind == 'turnin' then other = other + 1 end
+        end
+      end
+      ZONE_AHEAD = tostring(SF.UI.lvl and SF.UI.lvl._text and SF.UI.lvl._text:find('TUG') ~= nil)
+      ZONE_MAIN = takes .. '/' .. tostring(hasA) .. '/' .. tostring(hasB) .. '/' .. other .. ' (A=' .. tostring(A) .. ', B=' .. tostring(B) .. ')'
+      StigfinnarenDB.zoneMode = false
+      SF.Refresh(); RunTimers()
+      ZONE_BACK = SF.UI.result.current and SF.UI.result.current.kind
+    """)
+    print("        " + str(g.ZONE_MAIN) + " | TUG mode again: " + str(g.ZONE_BACK))
+    check(str(g.ZONE_MAIN).startswith("0/true/true/0"),
+          "Zone mode: the route is your quest log (TUG's quests and others), no Take steps (%s)" % g.ZONE_MAIN)
+    check(g.ZONE_BACK is not None, "back to TUG mode: TUG's route again")
+    check(g.ZONE_AHEAD == "false", "Zone mode: no \"levels ahead of/behind TUG\" (%s)" % g.ZONE_AHEAD)
+    # the quests here that lead on: given in this zone, handed in in another; Questie's breadcrumbs first
+    lua.execute("""
+      local NZ = SF.NextZone
+      local Q = {
+        [1] = { startedBy = { { 10 } }, finishedBy = { { 20 } }, level = 25 },                      -- leads on
+        [2] = { startedBy = { { 10 } }, finishedBy = { { 11 } }, level = 28 },                      -- stays here
+        [3] = { startedBy = { { 10 } }, finishedBy = { { 20 } }, level = 22, breadcrumbForQuestId = 9 }, -- breadcrumb
+        [4] = { startedBy = { { 30 } }, finishedBy = { { 20 } }, level = 27 },                      -- given elsewhere
+        [5] = { startedBy = { { 10 } }, finishedBy = { { 20 } }, level = 26, taken = true },        -- can't take
+      }
+      local NPC = { [10] = { [1] = {} }, [11] = { [1] = {} }, [20] = { [2] = {} }, [30] = { [2] = {} } }
+      local Game = {
+        Questie = function(id, f) local q = Q[id] if not q then return nil end
+          if f == 'breadcrumbForQuestId' then return q.breadcrumbForQuestId or 0 end return q[f] end,
+        Npc = function(id, f) return f == 'spawns' and NPC[id] or nil end,
+        UiMapForArea = function(a) return 100 + a end,
+        CanTake = function(id) return not Q[id].taken end,
+        QuestName = function(id) return 'Q' .. id end,
+        QuestLevel = function(id) return Q[id].level end,
+      }
+      NZ.list = { { id = 1 }, { id = 2 }, { id = 3, crumb = true }, { id = 4 }, { id = 5 } }
+      local ids = {}
+      for _, q in ipairs(NZ.Leads(101, { level = 26 }, Game)) do ids[#ids + 1] = q.id end
+      LEADS = table.concat(ids, ',')
+      NZ.list = nil
+    """)
+    check(g.LEADS == "3,1", "next zone: quests here handed in elsewhere, breadcrumbs first (%s)" % g.LEADS)
 
 
 def questie_flip_test(tug):
@@ -4419,6 +4557,7 @@ def main():
     group_theirs_test(files)
     group_self_done_test(files)
     group_pick_test(files)
+    group_zone_test(files)
     split_group_test(files)
     prereq_test(files)
     group_prereq_test(files)
@@ -4438,6 +4577,7 @@ def main():
     unfinished_handin_test()
     leftover_test()
     questie_flip_test(files)
+    zone_mode_test(files)
     part_question_test(files)
     setup_test(files)
     guidelime_questie_test(files)

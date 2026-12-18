@@ -22,7 +22,7 @@ R.SWITCH = 400     -- yards saved before the current step is replaced
 R.TUG_YARDS = 75   -- yards each pair of steps out of TUG's order costs
 R.AT = 100         -- yards: you're at the now step (doing it) - it stays
 R.NEAR = 60        -- yards: "same area as next"
-R.ZONE_WINDOW = 40 -- Zone mode: steps of the zone planned in one go
+R.ZONE_WINDOW = 40 -- Zone mode: steps planned in one go
 
 local MOVABLE = { accept = true, ["do"] = true, turnin = true, ["goto"] = true }
 local RANK = { QA = 1, QC = 2, QT = 3 }
@@ -180,7 +180,74 @@ function R.Plan(o)
 
   -- 1. the stretch we may reorder
   local seg, ref, i = {}, start, 1
-  while i <= #queue and #seg < R.WINDOW do
+  -- Zone mode: zone by zone. The zone you're in (or, with nothing left there, the one with the
+  -- step nearest to you) first, in the fastest order; then the other zones, nearest first.
+  -- A step that needs one in another zone first (a hand-in for a quest you finish elsewhere)
+  -- waits for that zone. Steps with no place (or on another continent) go last.
+  local zoneOnly
+  if o.zone and start then
+    local byMap, maps, later, near = {}, {}, {}, {}
+    for _, s in ipairs(queue) do
+      local p = MOVABLE[s.kind] and o.point(s, start)
+      local d = p and dist(start, p)
+      if d and p.map then
+        if not byMap[p.map] then byMap[p.map] = {}; maps[#maps + 1] = p.map end
+        table.insert(byMap[p.map], s)
+        near[p.map] = math.min(near[p.map] or d, d)
+      else later[#later + 1] = s end
+    end
+    -- a step that needs one of those (the hand-in of a quest whose objective has no place)
+    -- waits with it, in its order
+    local inLater = {}
+    for _, s in ipairs(later) do inLater[s] = true end
+    local moved = true
+    while moved do
+      moved = false
+      for _, m in ipairs(maps) do
+        local keep = {}
+        for _, s in ipairs(byMap[m]) do
+          local wait = false
+          for t in pairs(inLater) do if needs(s, t) then wait = true break end end
+          if wait then inLater[s] = true; moved = true else keep[#keep + 1] = s end
+        end
+        byMap[m] = keep
+      end
+    end
+    later = {}
+    for _, s in ipairs(queue) do if inLater[s] then later[#later + 1] = s end end
+    local live = {}
+    for _, m in ipairs(maps) do if #byMap[m] > 0 then live[#live + 1] = m end end
+    maps = live
+    -- what each zone can do on its own (no step of another zone needed first)
+    local function free(m)
+      local own, out = {}, {}
+      for _, s in ipairs(byMap[m]) do own[s] = true end
+      for _, s in ipairs(byMap[m]) do
+        local ok = true
+        for _, t in ipairs(queue) do
+          if not own[t] and needs(s, t) then ok = false break end
+        end
+        if ok then out[#out + 1] = s end
+      end
+      return out
+    end
+    table.sort(maps, function(a, b) return near[a] < near[b] end)
+    local first
+    if start.map and byMap[start.map] and #free(start.map) > 0 then first = start.map end
+    for _, m in ipairs(maps) do if not first and #free(m) > 0 then first = m end end
+    if first then
+      local q2, used = free(first), {}
+      for _, s in ipairs(q2) do used[s] = true end
+      zoneOnly = #q2
+      for _, m in ipairs(maps) do
+        for _, s in ipairs(byMap[m]) do if not used[s] then q2[#q2 + 1] = s end end
+      end
+      for _, s in ipairs(later) do q2[#q2 + 1] = s end
+      queue = q2
+    end
+  end
+  local window = zoneOnly or (o.zone and R.ZONE_WINDOW) or R.WINDOW
+  while i <= #queue and #seg < window do
     local s = queue[i]
     if not MOVABLE[s.kind] then break end
     local p = o.point(s, ref)
@@ -197,66 +264,8 @@ function R.Plan(o)
   local rest = {}
   for j = i, #queue do rest[#rest + 1] = queue[j] end
 
-  -- Zone mode (o.zone): the zone of TUG's next step. Its steps in the part you're on, plus
-  -- where its quests lead: their objectives, hand-ins and follow-up quests in any zone, and the
-  -- steps of quests you already have (o.inLog) in this zone or this part - all in the shortest
-  -- order. The rest of TUG (other zones, flights, later parts) comes after, in TUG's order.
-  -- A step that needs one left out (a hand-in for a quest you take elsewhere) waits with it.
-  local zoneMap
-  if o.zone and start and queue[1] then
-    local p1 = MOVABLE[queue[1].kind] and o.point(queue[1], start)
-    zoneMap = p1 and p1.map
-  end
-  if zoneMap then
-    local part = queue[1].guide
-    local function taken(s)
-      local qs = quests(s)
-      if #qs == 0 or not o.inLog then return false end
-      for _, q in ipairs(qs) do if q.kind == "QA" or not o.inLog(q.id) then return false end end
-      return true
-    end
-    local zseg, zrest, left = {}, {}, {}
-    local here, handed = {}, {}   -- quests of this batch, and the ones it hands in
-    -- a step of a quest this batch takes, or a follow-up of one it hands in
-    local function follows(s)
-      local qs = quests(s)
-      if #qs == 0 then return false end
-      for _, q in ipairs(qs) do
-        local ok = here[q.id] and q.kind ~= "QA"
-        if q.kind == "QA" then for _, a in ipairs(q.after or {}) do if handed[a] then ok = true end end end
-        if not ok then return false end
-      end
-      return true
-    end
-    info = {}
-    for j, s in ipairs(queue) do
-      local take = false
-      if #zseg < R.ZONE_WINDOW and MOVABLE[s.kind] then
-        local p = o.point(s, start)
-        if p and dist(start, p) then
-          local inZone = p.map == zoneMap
-          take = (inZone and s.guide == part) or (taken(s) and (inZone or s.guide == part)) or follows(s)
-          if take then
-            for _, b in ipairs(left) do if needs(s, b) then take = false break end end
-          end
-          if take then info[s] = { point = p, order = j, reasons = {} } end
-        end
-      end
-      if take then
-        for _, q in ipairs(quests(s)) do
-          here[q.id] = true
-          if q.kind == "QT" then handed[q.id] = true end
-        end
-        zseg[#zseg + 1] = s
-        if o.ready and s.kind == "turnin" and o.ready(s) then info[s].ready = true end
-      else
-        zrest[#zrest + 1] = s
-        left[#left + 1] = s
-      end
-    end
-    if #zseg > 0 then seg, rest = zseg, zrest end
-  end
-  local tugYards = (zoneMap and o.zone) and 0 or R.TUG_YARDS
+  -- Zone mode: the steps are your quest log's, in no order of TUG's: only the running counts
+  local tugYards = o.zone and 0 or R.TUG_YARDS
 
   -- 1b. a quest that's ready to hand in, further down TUG's list, with its NPC near you or
   -- near the route: hand it in on the way. TUG's order doesn't hold it back (a quest gives
@@ -557,6 +566,24 @@ function R.Plan(o)
     end
   end
 
+  -- Zone mode: what comes after the planned stretch keeps the quest rules too (a step goes
+  -- after the ones it needs; without this a hand-in could come before its objectives)
+  if o.zone then
+    for _ = 1, #rest do
+      local moved = false
+      for k = 1, #rest do
+        local last
+        for m = k + 1, #rest do if needs(rest[k], rest[m]) then last = m end end
+        if last then
+          table.insert(rest, last + 1, rest[k])
+          table.remove(rest, k)
+          moved = true
+          break
+        end
+      end
+      if not moved then break end
+    end
+  end
   local route = {}
   for _, s in ipairs(order) do route[#route + 1] = s end
   for _, s in ipairs(rest) do route[#route + 1] = s end

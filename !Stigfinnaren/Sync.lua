@@ -396,6 +396,8 @@ end
 
 -- Do steps made for hand-ins of unfinished quests (kept, so their keys and tables stay)
 local madeDo = {}
+-- a "do" step made from a TUG step (key = that step's key .. ":do"), for the group's shared order
+function S.MadeDo(key) return madeDo[key] end
 
 -- collect what the UI needs
 -- from = name of a guide part you picked: the route starts there. Earlier parts only keep
