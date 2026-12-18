@@ -119,6 +119,30 @@ part picker said "(complete)" for any part without todo steps. Fixed (PUSHED, IN
 ALL TESTS OK): UI.FillGuideMenu tags "(dungeon: you said no)" / "(skipped)" / "(done)";
 Main.announceParts only says "Congratz ... is complete" when done steps >= skipped quest steps.
 
+12-18 user: "commit and push" -> Zone mode + shared-only committed and pushed (see git log).
+12-18 SHARED QUESTS ONLY (user: "party smart? only quests the party have in common? option").
+Built (PUSHED, INSTALLED, ALL TESTS OK): StigfinnarenDB.sharedOnly (default off), /sf shared,
+option "Group: shared quests only". GP.Shared/GP.OnlyShared (Group.lua): keep steps all
+view.names need, quest-less steps, and steps past someone's horizon; nothing shared -> unfiltered.
+Main filters view.queue/extras after GP.Build and the planner's list. Before: group route had
+everyone's quests, fewer-needers later (GP.SHARED_PENALTY). Options count 29. Test SHARED.
+12-18 user happy Zone mode is faster (bot); push question passed over, don't re-ask.
+12-18 ZONE MODE (user: "två lägen. TUG Mode eller Zone Mode"; then "not just the zone you
+are IN ... one quest leads to another zone"). Built (PUSHED, INSTALLED, ALL TESTS OK):
+StigfinnarenDB.zoneMode (default off = TUG mode). Router.Plan o.zone: zone = map of TUG's next
+step; batch = that zone's steps in the current part + steps of in-log quests (in zone or part)
++ where batch quests lead (their do/turnin anywhere, follow-up QA whose `after` is handed in
+in the batch); a step needing a left-out one stays out; window R.ZONE_WINDOW=40; optimized with
+tugYards=0 (greedy+improve+switch), rest after in TUG order. Main passes zone/inLog, strict off
+in zone mode, no slow-quest avoid. Toggle: guide menu first row "Mode: TUG/Zone", /sf zone,
+options "Zone mode"; guide line prefixed "Zone". Bot seed 1: TUG 44.5 h, Zone 31.2 h, 0 stuck
+(playthrough.py --zone). Test ZONE "blkKncaxytm"; options count 28; menu tests shifted by 1.
+
+12-11 NEW CHAR Gorm-Bloodmount (lvl 1 human warlock): user says route sends them to
+Redridge and clicking a guide in the picker does nothing. Mock repro (lvl1 human warlock, fresh
+state) is fine: Northshire, click works (scratchpad gorm.py). No SV for Gorm yet. Asked user
+for /sf report + /reload + screenshot, then read StigfinnarenDB.report.
+
 12-10 user said "Yes, push": voyage step + part-picker labels committed and pushed (see git log).
 
 12-10 voyage step (user: Ashenvale done, "hur kommer jag dit?" Wetlands). Built (PUSHED,

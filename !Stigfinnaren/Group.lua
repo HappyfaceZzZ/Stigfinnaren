@@ -294,6 +294,32 @@ function GP.Build(o)
   return { queue = queue, extras = extras, needers = needers, names = names, join = join, horizon = horizon }
 end
 
+-- "Shared quests only": a step everyone in the group still needs. Steps without a quest
+-- (flights, hearth, walking) always count; so does a step past someone's horizon (we don't
+-- know their list that far yet).
+function GP.Shared(view, step)
+  local qs = step.quests or {}
+  if #qs == 0 then return true end
+  local have = {}
+  for _, n in ipairs(view.needers[step] or {}) do have[n] = true end
+  local pos = GP.Pos(step)
+  for _, n in ipairs(view.names) do
+    if not have[n] and pos <= (view.horizon[n] or 0) then return false end
+  end
+  return true
+end
+
+-- the queue and extras without the steps not everyone needs; with no shared step left, as they were
+function GP.OnlyShared(view, queue, extras)
+  local q, e = {}, {}
+  for _, s in ipairs(queue) do if GP.Shared(view, s) then q[#q + 1] = s end end
+  for _, s in ipairs(extras) do if GP.Shared(view, s) then e[#e + 1] = s end end
+  local any = false
+  for _, s in ipairs(q) do if #(s.quests or {}) > 0 then any = true break end end
+  if not any then return queue, extras, false end
+  return q, e, true
+end
+
 function GP.Pos(step) return (step.guide.order or 0) * 100000 + (step.index or 0) end
 
 -- is this step inside everyone else's known list (so "only one needs it" is true)?

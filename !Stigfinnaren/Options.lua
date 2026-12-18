@@ -15,6 +15,8 @@ O.SECTIONS = {
     { "hideGuidelime", "Hide Guidelime's own window", "Guidelime would show the same guide twice (/sf guidelime)." },
   } },
   { "Speed helpers", {
+    { "zoneMode", "Zone mode", "The quests of the zone you're in, in the shortest order; then on with TUG. Off: TUG mode, TUG's own order. Also in the guide menu (/sf zone)." },
+    { "sharedOnly", "Group: shared quests only", "In a group, only the quests everyone still needs (and flights, hearth). Off: everyone's quests, shared ones first (/sf shared)." },
     { "tugOrder", "Follow TUG's order exactly", "Steps in TUG's order, no quests left out as slow. Off: the nearest step first and slow quests left out (/sf tug)." },
     { "auto", "Accept and turn in TUG quests", "Only quests the route wants. Hold Shift at the NPC to do it yourself (/sf auto)." },
     { "fly", "Fly to the step's destination", "At the flight master, on a \"Fly to\" step (/sf fly)." },

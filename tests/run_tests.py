@@ -1394,7 +1394,7 @@ def options_test(tug):
       SlashCmdList.STIGFINNAREN('minimap')
     """)
     check(g.CAT is not None and g.CAT.name == "Stigfinnaren", "options page is registered under AddOns")
-    check(g.NCHECK == 27, "options page has a switch for every setting (%d)" % g.NCHECK)
+    check(g.NCHECK == 29, "options page has a switch for every setting (%d)" % g.NCHECK)
     check(g.AUTO_OFF is False and g.ARROW_OFF is False, "unticking a switch turns that part off")
     check(g.AUTO_BOX is True, "a /sf command updates the switch on the page")
     check(g.SETTINGS.opened == "Stigfinnaren", "/sf options opens the page")
@@ -2789,8 +2789,51 @@ def leftover_test():
     print("        nearest first: %s | TUG exactly: %s" % (g.FREE, g.STRICT))
     check(g.FREE != "abcdh" and g.STRICT == "abchd",
           "Follow TUG exactly: TUG's order, a ready hand-in next to the nearest step (%s)" % g.STRICT)
+    # Zone mode: the zone of TUG's next step, its steps in the part you're on and the ones of quests
+    # you already have, shortest first; a hand-in for a quest you take in another zone waits for it
+    lua.execute("""
+      local P, Q = { name = 'P' }, { name = 'Q' }
+      local function st(key, x, map, guide, kind, qk, id)
+        local q = { id = id or (#key + x), kind = qk or 'QC' }
+        return { key = key, kind = kind or 'do', _x = x, _map = map, guide = guide, quests = { q }, todoQuests = { q } }
+      end
+      local a, x, b = st('a', 900, 1, P), st('x', 50, 2, P), st('b', 100, 1, P)
+      local y = st('y', 60, 2, P, 'accept', 'QA', 77)
+      local c, t = st('c', 500, 1, P), st('t', 510, 1, P, 'turnin', 'QT', 77)
+      local l, m = st('l', 200, 1, Q, 'do', 'QC', 55), st('m', 300, 1, Q, 'accept', 'QA', 56)
+      local function pt(s) return { _x = s._x, map = s._map } end
+      local function dist(p, q) return math.abs(p._x - q._x) end
+      local function keys(r) local k = {} for _, s in ipairs(r.route) do k[#k + 1] = s.key end return table.concat(k, '') end
+      -- a quest taken here leads to another zone: its hand-in and the follow-up there come along
+      local k, K = st('k', 400, 1, P, 'accept', 'QA', 88), st('K', 450, 2, P, 'turnin', 'QT', 88)
+      local n = st('n', 460, 2, Q, 'accept', 'QA', 89)
+      n.quests[1].after = { 88 }
+      local o = { queue = { a, x, b, y, k, c, t, K, l, m, n }, start = { _x = 0 }, point = pt, dist = dist, zone = true,
+                  inLog = function(id) return id == 55 end }
+      ZONE = keys(SF.Router.Plan(o))
+    """)
+    print("        zone mode: %s" % g.ZONE)
+    check(g.ZONE == "blkKncaxytm",
+          "Zone mode: the zone's steps and where its quests lead, shortest first; the rest after in TUG's order (%s)" % g.ZONE)
     # a group: a step waits only when its part is old for everyone who still needs it
     load_addon_file(lua, "Group.lua")
+    # "Shared quests only": just what everyone needs; flights stay; past someone's horizon counts as shared
+    lua.execute("""
+      local GP = SF.Group
+      local g = { order = 1 }
+      local function st(i, nq) return { index = i, guide = g, quests = nq == 0 and {} or { { id = i } } } end
+      local both, mine, fly, far = st(1), st(2), st(3, 0), st(50)
+      local view = { names = { 'Me', 'Friend' }, horizon = { Me = 100050, Friend = 100010 },
+                     needers = { [both] = { 'Me', 'Friend' }, [mine] = { 'Me' }, [fly] = { 'Me' }, [far] = { 'Me' } } }
+      local q, _, on = GP.OnlyShared(view, { both, mine, fly, far }, {})
+      local out = {}
+      for _, s in ipairs(q) do out[#out + 1] = s.index end
+      SHARED = table.concat(out, ',') .. '/' .. tostring(on)
+      local q2, _, on2 = GP.OnlyShared(view, { mine, fly }, {})
+      SHARED = SHARED .. ' | ' .. #q2 .. '/' .. tostring(on2)
+    """)
+    check(g.SHARED == "1,3,50/true | 2/false",
+          "shared quests only: what everyone needs, plus flights; nothing shared -> everything (%s)" % g.SHARED)
     lua.execute("""
       local GP = SF.Group
       local part = { maxLevel = 12 }
@@ -2913,7 +2956,7 @@ def part_question_test(tug):
           { status = 'skip', reason = DR, quests = { { reason = DR } } }, { status = 'skip', reason = DR, quests = { { reason = DR } } } } },
         { name = 'Skipped part', steps = { { status = 'skip', reason = 'x', quests = { {} } } } } } }
       SF.UI.FillGuideMenu()
-      BFD_LABEL = SF.UI.guideMenu.items[2].label .. ' / ' .. SF.UI.guideMenu.items[3].label
+      BFD_LABEL = SF.UI.guideMenu.items[3].label .. ' / ' .. SF.UI.guideMenu.items[4].label
       SF.UI.result = real
       SF.UI.FillGuideMenu()
     """)
@@ -3403,7 +3446,7 @@ def social_group_test(tug):
       SF.UI.ToggleGuideMenu()
       local m = SF.UI.guideMenu
       MENU_OPEN = m:IsShown()
-      MENU_FIRST = m.items[1].label .. ' / ' .. #m.items
+      MENU_FIRST = m.items[2].label .. ' / ' .. #m.items
       local row
       for _ = 1, 10 do
         for _, rw in ipairs(m.rows) do if rw._shown and rw.item and rw.item.name == PICK then row = rw end end
@@ -3698,7 +3741,7 @@ def social_group_test(tug):
       MENU_CLOSED = not m:IsShown()
       SF.UI.ToggleGuideMenu()
       m.offset = 0; SF.UI.FillGuideMenu()
-      m.rows[1]:Click(); RunTimers()
+      m.rows[2]:Click(); RunTimers()
       AUTO_NOW = SF.UI.result.current.guide.name
       AUTO_SAVED = StigfinnarenChar.guideFrom
       WORLD_DOTS = SF.Map.worldDotCount

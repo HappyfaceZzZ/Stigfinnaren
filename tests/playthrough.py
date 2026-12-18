@@ -333,6 +333,7 @@ def main():
     ap.add_argument("--to-level", type=int, default=60)
     ap.add_argument("--zone-secs", type=int, default=180, help="time one trip to another zone costs")
     ap.add_argument("--trace", default="", help="print every Now step between two levels, e.g. 30-37")
+    ap.add_argument("--zone", action="store_true", help="Zone mode instead of TUG mode")
     ap.add_argument("--old-handins-now", action="store_true",
                     help="compare: far hand-ins from old parts don't wait for the route")
     args = ap.parse_args()
@@ -368,7 +369,10 @@ def main():
         """)
     lua.execute("DUNGEON_YES = 0.5; DUNGEON_ANSWERS = {}; LATER_RATE = 0.04; POSTPONED = {}; STEPS_DONE = 0; NOPOINT = {}")
     lua.execute(PLAY)
-    lua.execute("FireEvent('PLAYER_LOGIN'); RunTimers(); SF.Refresh(); RunTimers()")
+    lua.execute("FireEvent('PLAYER_LOGIN'); RunTimers()")
+    if args.zone:
+        lua.execute("StigfinnarenDB.zoneMode = true")
+    lua.execute("SF.Refresh(); RunTimers()")
 
     trace = [int(x) for x in args.trace.split("-")] if args.trace else None
     errors, stuck, times = {}, [], []

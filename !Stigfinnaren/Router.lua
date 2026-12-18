@@ -22,6 +22,7 @@ R.SWITCH = 400     -- yards saved before the current step is replaced
 R.TUG_YARDS = 75   -- yards each pair of steps out of TUG's order costs
 R.AT = 100         -- yards: you're at the now step (doing it) - it stays
 R.NEAR = 60        -- yards: "same area as next"
+R.ZONE_WINDOW = 40 -- Zone mode: steps of the zone planned in one go
 
 local MOVABLE = { accept = true, ["do"] = true, turnin = true, ["goto"] = true }
 local RANK = { QA = 1, QC = 2, QT = 3 }
@@ -196,6 +197,67 @@ function R.Plan(o)
   local rest = {}
   for j = i, #queue do rest[#rest + 1] = queue[j] end
 
+  -- Zone mode (o.zone): the zone of TUG's next step. Its steps in the part you're on, plus
+  -- where its quests lead: their objectives, hand-ins and follow-up quests in any zone, and the
+  -- steps of quests you already have (o.inLog) in this zone or this part - all in the shortest
+  -- order. The rest of TUG (other zones, flights, later parts) comes after, in TUG's order.
+  -- A step that needs one left out (a hand-in for a quest you take elsewhere) waits with it.
+  local zoneMap
+  if o.zone and start and queue[1] then
+    local p1 = MOVABLE[queue[1].kind] and o.point(queue[1], start)
+    zoneMap = p1 and p1.map
+  end
+  if zoneMap then
+    local part = queue[1].guide
+    local function taken(s)
+      local qs = quests(s)
+      if #qs == 0 or not o.inLog then return false end
+      for _, q in ipairs(qs) do if q.kind == "QA" or not o.inLog(q.id) then return false end end
+      return true
+    end
+    local zseg, zrest, left = {}, {}, {}
+    local here, handed = {}, {}   -- quests of this batch, and the ones it hands in
+    -- a step of a quest this batch takes, or a follow-up of one it hands in
+    local function follows(s)
+      local qs = quests(s)
+      if #qs == 0 then return false end
+      for _, q in ipairs(qs) do
+        local ok = here[q.id] and q.kind ~= "QA"
+        if q.kind == "QA" then for _, a in ipairs(q.after or {}) do if handed[a] then ok = true end end end
+        if not ok then return false end
+      end
+      return true
+    end
+    info = {}
+    for j, s in ipairs(queue) do
+      local take = false
+      if #zseg < R.ZONE_WINDOW and MOVABLE[s.kind] then
+        local p = o.point(s, start)
+        if p and dist(start, p) then
+          local inZone = p.map == zoneMap
+          take = (inZone and s.guide == part) or (taken(s) and (inZone or s.guide == part)) or follows(s)
+          if take then
+            for _, b in ipairs(left) do if needs(s, b) then take = false break end end
+          end
+          if take then info[s] = { point = p, order = j, reasons = {} } end
+        end
+      end
+      if take then
+        for _, q in ipairs(quests(s)) do
+          here[q.id] = true
+          if q.kind == "QT" then handed[q.id] = true end
+        end
+        zseg[#zseg + 1] = s
+        if o.ready and s.kind == "turnin" and o.ready(s) then info[s].ready = true end
+      else
+        zrest[#zrest + 1] = s
+        left[#left + 1] = s
+      end
+    end
+    if #zseg > 0 then seg, rest = zseg, zrest end
+  end
+  local tugYards = (zoneMap and o.zone) and 0 or R.TUG_YARDS
+
   -- 1b. a quest that's ready to hand in, further down TUG's list, with its NPC near you or
   -- near the route: hand it in on the way. TUG's order doesn't hold it back (a quest gives
   -- the same XP or more the sooner you hand it in), and what it opens still waits for TUG.
@@ -275,7 +337,7 @@ function R.Plan(o)
       sum = sum + cost(cur, info[s].point) + penalty(s) * (n - k + 1) / n
       cur = info[s].point
     end
-    return sum + inversions(order) * R.TUG_YARDS
+    return sum + (tugYards > 0 and inversions(order) * tugYards or 0)
   end
 
   local rules = pairsOf(seg)
@@ -325,7 +387,7 @@ function R.Plan(o)
               if not (info[t].extra or info[t].ready) and info[t].order < info[s].order then skips = skips + 1 end
             end
           end
-          local c = cost(cur, info[s].point) + skips * R.TUG_YARDS + penalty(s)
+          local c = cost(cur, info[s].point) + skips * tugYards + penalty(s)
           if not bestC or c < bestC then best, bestC = k, c end
         end
       end
@@ -484,7 +546,7 @@ function R.Plan(o)
       end
       if k == 1 and inf.order > 1 then
         inf.reasons[#inf.reasons + 1] = switched and "you took another path" or "closest right now"
-      elseif k - 1 < tugRank then
+      elseif k - 1 < tugRank and tugYards > 0 then
         inf.reasons[#inf.reasons + 1] = "closer than TUG's order"
       end
     end

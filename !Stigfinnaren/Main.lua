@@ -502,11 +502,11 @@ local function syncWithSpeed()
   for id in pairs(SF.Insights.Gear()) do decided[id] = false end
   for id in pairs(fids or {}) do decided[id] = false end
   store.avoid = SF.Speed.Avoid(decided)
-  if StigfinnarenDB.tugOrder ~= false then store.avoid = {} end
+  if StigfinnarenDB.tugOrder ~= false or StigfinnarenDB.zoneMode then store.avoid = {} end
   local sync = SF.Sync.Run(SF.guides, G, store)
   local rate = xpRate()
   -- "Follow TUG exactly": no quest is left out as slow
-  for _ = 1, (StigfinnarenDB.tugOrder == false) and 3 or 0 do
+  for _ = 1, (StigfinnarenDB.tugOrder == false and not StigfinnarenDB.zoneMode) and 3 or 0 do
     local cands, seen = {}, {}
     for _, s in ipairs(sync.queue) do
       if s.kind == "accept" then
@@ -930,6 +930,10 @@ local function plan(sync)
     view = GP.Build({ sync = sync, me = me, stepById = byId,
                       canTake = function(id) return G.CanTake(id, player.level) end })
     queue, extras = view.queue, view.extras
+    -- "Shared quests only": just the steps everyone still needs
+    if StigfinnarenDB.sharedOnly then
+      queue, extras, view.onlyShared = GP.OnlyShared(view, queue, extras)
+    end
     lastJoin = {}
     for s in pairs(view.join) do lastJoin[#lastJoin + 1] = s end
     table.sort(lastJoin, function(a, b) return a.index < b.index end)
@@ -1013,13 +1017,18 @@ local function plan(sync)
     route, info = {}, {}
     local used = {}
     for _, s in ipairs(GP.PlanSteps(byId)) do
-      if view.needers[s] and not used[s] then used[s] = true; route[#route + 1] = s end
+      if view.needers[s] and not used[s] and not (view.onlyShared and not GP.Shared(view, s)) then
+        used[s] = true; route[#route + 1] = s
+      end
     end
     for _, s in ipairs(queue) do if not used[s] then route[#route + 1] = s end end
   else
     local ok, r = pcall(SF.Router.Plan, {
       queue = queue, extras = extras, start = start,
-      strict = StigfinnarenDB.tugOrder ~= false,
+      -- TUG mode: TUG's order. Zone mode: the zone's quests in the shortest order
+      strict = StigfinnarenDB.tugOrder ~= false and not StigfinnarenDB.zoneMode,
+      zone = StigfinnarenDB.zoneMode or nil,
+      inLog = function(id) return G.LogQuest(id) ~= nil end,
       point = locate, dist = G.Distance, prevFirst = (view and lastRouteFirst) or lastCurrentKey, prevOrder = lastOrder,
       -- a hand-in whose quests are all complete in your log (in a group: only yours to hand in)
       ready = function(s)
@@ -1761,6 +1770,12 @@ function SF.PickGuide(name, fromGroup)
   end
 end
 UI.onPickGuide = SF.PickGuide
+-- the mode row in the guide menu: TUG mode <-> Zone mode
+UI.onMode = function()
+  SF.SetOption("zoneMode", not StigfinnarenDB.zoneMode)
+  SF.Print(StigfinnarenDB.zoneMode and "Zone mode: the quests of the zone you're in, in the shortest order."
+                                   or "TUG mode: TUG's own order.")
+end
 UI.onResize = function() SF.Replan() end
 -- "Go" on a suggestion: the arrow shows the way there; again (or arriving) goes back to the route
 UI.onGo = function(id)
@@ -2261,7 +2276,7 @@ local function onOff(v) return v and "on" or "off" end
 -- on/off commands: /sf <command> -> option key (labels come from the options page)
 local TOGGLES = {
   compact = "compact", arrow = "arrow", map = "pins", guidelime = "hideGuidelime", minimap = "minimap",
-  tug = "tugOrder", auto = "auto", fly = "fly", vendor = "vendor", buttons = "buttons", sound = "sound",
+  tug = "tugOrder", zone = "zoneMode", shared = "sharedOnly", auto = "auto", fly = "fly", vendor = "vendor", buttons = "buttons", sound = "sound",
   abandon = "abandon", flightpaths = "flightpaths", hearth = "hearth", trainer = "trainer",
   supplies = "supplies", questitems = "questItems", tracker = "tracker",
   dungeons = "dungeons", talents = "talents", rested = "rested", wait = "groupWait", solo = "solo",

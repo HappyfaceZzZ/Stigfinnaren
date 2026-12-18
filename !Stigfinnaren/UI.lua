@@ -1014,7 +1014,10 @@ local MENU_ROWS = 18
 function UI.FillGuideMenu()
   local m, r = UI.guideMenu, UI.result
   if not (m and r) then return end
-  local items = { { label = "Automatic (TUG order)", name = nil } }
+  local zone = StigfinnarenDB.zoneMode
+  local items = {
+    { label = zone and "Mode: Zone  (click for TUG mode)" or "Mode: TUG  (click for Zone mode)", mode = true },
+    { label = "Automatic (TUG order)", name = nil } }
   for _, g in ipairs(r.guides or {}) do
     -- nothing left for you there: done, or skipped (a dungeon you said no to, outgrown...)
     local left, done, skipped, dungeon = false, 0, 0, 0
@@ -1041,8 +1044,8 @@ function UI.FillGuideMenu()
   for i, row in ipairs(m.rows) do
     local it = items[i + m.offset]
     if it then
-      local picked = (it.name == nil and not r.picked) or (it.name and it.name == r.picked)
-      local c = (cur and it.name == cur.name) and C.gold or (it.name == nil and C.good or (it.complete and C.muted or C.text))
+      local picked = not it.mode and ((it.name == nil and not r.picked) or (it.name and it.name == r.picked))
+      local c = it.mode and C.gold or (cur and it.name == cur.name) and C.gold or (it.name == nil and C.good or (it.complete and C.muted or C.text))
       row.t:SetText((picked and "> " or "   ") .. it.label)
       row.t:SetTextColor(c[1], c[2], c[3])
       row.item = it
@@ -1077,7 +1080,9 @@ function UI.ToggleGuideMenu()
       b:SetScript("OnLeave", function(self) self.hl:Hide() end)
       b:SetScript("OnClick", function(self)
         m:Hide()
-        if UI.onPickGuide and self.item then UI.onPickGuide(self.item.name) end
+        if self.item and self.item.mode then
+          if UI.onMode then UI.onMode() end
+        elseif UI.onPickGuide and self.item then UI.onPickGuide(self.item.name) end
       end)
       m.rows[i] = b
     end
@@ -1095,7 +1100,7 @@ function UI.ToggleGuideMenu()
   -- open with the current part in view
   local r, cur = UI.result, UI.result and UI.result.current and UI.result.current.guide
   m.offset = 0
-  for i, g in ipairs(r and r.guides or {}) do if g == cur then m.offset = math.max(0, i + 1 - 4) end end
+  for i, g in ipairs(r and r.guides or {}) do if g == cur then m.offset = math.max(0, i + 2 - 4) end end
   UI.FillGuideMenu()
   m:Show()
 end
@@ -1255,7 +1260,7 @@ function UI.Render()
   stat(2, x.eta and ("~" .. x.eta .. " min") or nil)
   stat(3, r.leftInGuide and tostring(r.leftInGuide) or nil)
   local gname, gpicked = UI.GuideLineName(r)
-  UI.guideText:SetText("Guide: " .. SF.Colorize(gname or "-", C.text)
+  UI.guideText:SetText((StigfinnarenDB.zoneMode and SF.Colorize("Zone  ", C.gold) or "") .. "Guide: " .. SF.Colorize(gname or "-", C.text)
     .. (gpicked and SF.Colorize("  (picked)", C.gold) or "") .. SF.Colorize("  v", C.muted))
   if UI.guideMenu and UI.guideMenu:IsShown() then UI.FillGuideMenu() end
 
