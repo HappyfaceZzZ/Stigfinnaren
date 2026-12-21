@@ -921,6 +921,11 @@ function UI.Tooltip(owner, step)
   if inf and inf.reasons and #inf.reasons > 0 then
     GameTooltip:AddLine(table.concat(inf.reasons, ", "), C.good[1], C.good[2], C.good[3], true)
   end
+  if inf and inf.danger and #inf.danger > 0 then
+    local t = {}
+    for i, m in ipairs(inf.danger) do if i <= 6 then t[#t + 1] = SF.Danger.Label(m) end end
+    GameTooltip:AddLine("Dangerous here: " .. table.concat(t, ", ") .. (#inf.danger > 6 and ", ..." or ""), C.warn[1], C.warn[2], C.warn[3], true)
+  end
   for _, n in ipairs(step.notes or {}) do GameTooltip:AddLine(n, 1, 1, 1, true) end
   if type(owner.grp) == "table" and owner.grp:IsShown() then
     GameTooltip:AddLine("Green line: same area as the step above.", C.good[1], C.good[2], C.good[3], true)
@@ -1323,6 +1328,8 @@ function UI.Render()
     if not (inf and inf.dist) and inLog(step) and step.kind ~= "accept" then
       chips[#chips + 1] = { "in log", C.info }
     end
+    local risk = inf and inf.danger and SF.Danger.Text(inf.danger)
+    if risk then chips[#chips + 1] = { risk, C.warn } end
     local g = inf and inf.grind
     if g then
       chips[#chips + 1] = { string.format("~%d kills, %d XP each, about %d min", g.kills, g.perKill, math.ceil(g.secs / 60)), { 0.80, 0.71, 1 } }

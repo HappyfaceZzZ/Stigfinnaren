@@ -1479,7 +1479,7 @@ def options_test(tug):
       SlashCmdList.STIGFINNAREN('minimap')
     """)
     check(g.CAT is not None and g.CAT.name == "Stigfinnaren", "options page is registered under AddOns")
-    check(g.NCHECK == 30, "options page has a switch for every setting (%d)" % g.NCHECK)
+    check(g.NCHECK == 31, "options page has a switch for every setting (%d)" % g.NCHECK)
     check(g.AUTO_OFF is False and g.ARROW_OFF is False, "unticking a switch turns that part off")
     check(g.AUTO_BOX is True, "a /sf command updates the switch on the page")
     check(g.SETTINGS.opened == "Stigfinnaren", "/sf options opens the page")
@@ -1798,6 +1798,118 @@ def chores_game_test(tug):
     check(g.SESSION_LINE and "This session:" in g.SESSION_LINE and "XP" in g.SESSION_LINE, "/sf session: %s" % g.SESSION_LINE)
     check(g.LAST is not None and g.LAST.xp >= 4000, "the session is saved at logout")
     check(g.ERRORS == 0, "chores and their /sf commands without errors")
+
+
+def restedxp_test(tug):
+    print("\n23b) RestedXP: steps aside while it runs a guide, measured flights, dangerous mobs")
+    setup = """
+      LOADED['RXPGuides'] = true
+      RXPSettings = { profileKeys = { ['Someone Else'] = 'other', [UnitName('player') .. ' - ' .. (GetRealmName and GetRealmName() or '')] = 'mine' },
+                      profiles = { other = { enableQuestAutomation = false }, mine = {} } }
+    """
+    lua = make_player(tug, setup)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF = ADDON_NS
+      local P, me = SF.Partners, RXPSettings.profiles.mine
+      local function by() return tostring(P.By('accept')) .. '/' .. tostring(P.By('turnin')) .. '/' .. tostring(P.By('fly')) .. '/' .. tostring(P.By('sell')) end
+      NOGUIDE = by()                                     -- installed, but no guide for you: ours
+      RXPCData = { currentGuideName = 'Some zone' }
+      GUIDE = by()
+      me.autoSellJunk = true; SELL = P.By('sell'); me.autoSellJunk = nil
+      me.hideGuideWindow = true; HIDDEN = by(); me.hideGuideWindow = nil
+      me.enableQuestAutomation = false; QOFF = by(); me.enableQuestAutomation = nil
+      SUM = P.Summary(P.Handled())
+      P.TakeOver(P.Env(), 'accept')
+      TOOK = tostring(me.enableQuestAutomation) .. '/' .. by()
+
+      -- flights: the first is a guess, your own is measured; the way back too
+      local CH, G = SF.Chores, SF.Game
+      StigfinnarenDB.flights = {}
+      StigfinnarenChar.taxi = { A = { wx = 0, wy = 0, inst = 0 }, B = { wx = 5000, wy = 0, inst = 0 }, C = { wx = 9000, wy = 0, inst = 0 } }
+      local x, real = 0, G.PlayerWorld
+      G.PlayerWorld = function() return x, 0, 0 end
+      local function fly(from, to, secs)
+        x = StigfinnarenChar.taxi[from].wx
+        CH.FlightMapOpened(from); NOW = NOW + 3; FireEvent('PLAYER_CONTROL_LOST')
+        x = StigfinnarenChar.taxi[to].wx + 20; NOW = NOW + secs; FireEvent('PLAYER_CONTROL_GAINED')
+      end
+      local function secs(a, b) return math.floor((CH.FlightSecs(a, b, 5000))) end
+      GUESS = secs('A', 'B')
+      fly('A', 'B', 400)
+      MEASURED = secs('A', 'B') .. '/' .. secs('B', 'A') .. '/' .. secs('B', 'C')
+      -- a fear next to the flight master, or losing control long after: not a flight
+      x = 0; CH.FlightMapOpened('A'); NOW = NOW + 3; FireEvent('PLAYER_CONTROL_LOST'); NOW = NOW + 20; FireEvent('PLAYER_CONTROL_GAINED')
+      CH.FlightMapOpened('A'); NOW = NOW + 60; FireEvent('PLAYER_CONTROL_LOST'); x = 9000; NOW = NOW + 60; FireEvent('PLAYER_CONTROL_GAINED')
+      local n = 0 for _ in pairs(StigfinnarenDB.flights) do n = n + 1 end
+      NOFLIGHT = n
+      fly('B', 'C', 320); fly('A', 'C', 720)
+      LEARNED = math.floor(CH.FlySpeed() * 10 + 0.5)
+      -- a slow flight you know isn't suggested again; one never timed still is
+      StigfinnarenDB.flights = {}
+      local function cut() return CH.FlightShortcut({ wx = 0, wy = 0, inst = 0 }, { wx = 5000, wy = 0, inst = 0 }, G.Distance, 7) ~= nil end
+      SLOW = tostring(cut()); StigfinnarenDB.flights['A>B'] = { secs = 690, yards = 5000 }; SLOW = SLOW .. '/' .. tostring(cut())
+      G.PlayerWorld = real
+
+      -- danger, on made-up mobs
+      local D = SF.Danger
+      local M = { -- level, rank, friendly to, yards from the place, zone
+        [1] = { 'Big', 25, 1, nil, 22, 7 }, [2] = { 'High', 28, 0, nil, 20, 7 }, [3] = { 'Same', 21, 0, nil, 10, 7 },
+        [4] = { 'Ours', 60, 1, 'A', 10, 7 }, [5] = { 'Theirs', 55, 0, 'H', 24, 7 }, [6] = { 'Far', 30, 1, nil, 60, 7 },
+        [7] = { 'Skull', 9999, 3, nil, 10, 7 }, [8] = { 'Target', 30, 1, nil, 10, 7 }, [9] = { 'My level elite', 22, 1, nil, 10, 7 },
+        [10] = { 'Elsewhere', 30, 1, nil, 10, 8 }, [11] = { 'Big', 25, 1, nil, 20, 7 }, [12] = { 'Bit higher', 26, 0, nil, 10, 7 } }
+      local F = { name = 1, maxLevel = 2, rank = 3, friendlyToFaction = 4, zoneID = 6 }
+      local function get(id, f) return M[id][F[f]] end
+      local Game = { Npc = get, Item = function() end, UiMapForArea = function(a) return a * 100 end, Distance = G.Distance,
+                     Questie = function() return { { { 8 } } } end }
+      D.Reset()
+      D.Scan({ ids = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, get = get, faction = 'Alliance', perTick = 2, after = function(f) f() end })
+      local function near(size, step)
+        local list = D.Near({ point = { map = 700, wx = 0, wy = 0, inst = 0, radius = 0 }, step = step, Game = Game,
+          player = { level = 21, groupSize = size }, spawns = function(id) return { { wx = M[id][5], wy = 0, inst = 0 } } end })
+        local t = {} for _, m in ipairs(list) do t[#t + 1] = m.name end
+        return table.concat(t, ','), D.Text(list)
+      end
+      local quest = { kind = 'do', quests = { { id = 1 } } }
+      SOLO, SOLOTEXT = near(1, quest)
+      DUO = near(2, quest); FIVE = near(5, quest)
+
+      -- in the window: on a Do step, gone with the option off
+      local saw
+      D.Near = function(o) saw = o.step.kind; return { { id = 1, name = 'Big', level = 24, elite = true } } end
+      local function chip()
+        SF.Refresh(); RunTimers()
+        local c = SF.UI.result.current
+        return c, SF.UI.extra.info[c] and SF.UI.extra.info[c].danger
+      end
+      local id = 40991
+      QUESTLOG = { { title = 'Test', level = 21, id = id, objectives = { { 'x: 0/5', 'monster', false } } } }
+      local pt = SF.Locate.Point
+      SF.Locate.Point = function(st, ref, Gm)
+        if st.kind == 'do' then local wx, wy, inst = Gm.PlayerWorld() return { wx = wx + 200, wy = wy, inst = inst, map = Gm.PlayerMap(), radius = 0 } end
+        return pt(st, ref, Gm)
+      end
+      StigfinnarenDB.zoneMode = true
+      local c, d = chip()
+      WINDOW = tostring(c and c.kind) .. '/' .. tostring(d and #d) .. '/' .. tostring(saw)
+      SlashCmdList.STIGFINNAREN('danger'); c, d = chip()
+      WINDOWOFF = tostring(d)
+    """)
+    errors = [m for m in g.PRINTED.values() if "Error in" in m]
+    check(not errors, "no errors" + ("" if not errors else ": " + errors[0]))
+    check(g.NOGUIDE == "nil/nil/nil/nil", "RestedXP without a guide for you: the jobs stay ours (%s)" % g.NOGUIDE)
+    check(g.GUIDE == "RestedXP/RestedXP/RestedXP/nil" and g.SELL == "RestedXP", "it runs a guide: it takes, hands in and flies (%s)" % g.GUIDE)
+    check(g.HIDDEN == "nil/nil/nil/nil" and g.QOFF == "nil/nil/RestedXP/nil", "its window hidden, or its switch off: ours (%s, %s)" % (g.HIDDEN, g.QOFF))
+    check("RestedXP handles" in g.SUM and "own guide's quests" in g.SUM, "the login line says so (%s)" % g.SUM)
+    check(g.TOOK == "false/nil/nil/RestedXP/nil", "Use Stigfinnaren turns it off there (%s)" % g.TOOK)
+    check(g.GUESS == 245 and g.MEASURED == "415/415/245", "a flight you took counts with its own time, both ways (%s, then %s)" % (g.GUESS, g.MEASURED))
+    check(g.NOFLIGHT == 1, "a fear, or control lost long after the flight map, is no flight (%s)" % g.NOFLIGHT)
+    check(g.LEARNED == 125, "after three flights the guess uses your own speed (%s)" % g.LEARNED)
+    check(g.SLOW == "true/false", "a flight known to be slow is not worth it (%s)" % g.SLOW)
+    check(g.SOLO == "Big,Theirs,High", "elites above you and mobs far above you; not the quest's own target, your side, far off, your level or skulls (%s)" % g.SOLO)
+    check(g.SOLOTEXT == "careful: Big (elite 25) +2", "said on Now (%s)" % g.SOLOTEXT)
+    check(g.DUO == "Theirs" and g.FIVE == "Theirs", "friends with you: less is dangerous (%s | %s)" % (g.DUO, g.FIVE))
+    check(g.WINDOW == "do/1/do" and g.WINDOWOFF == "nil", "on a Do step, and /sf danger turns it off (%s, %s)" % (g.WINDOW, g.WINDOWOFF))
 
 
 def partners_test(tug):
@@ -5137,6 +5249,7 @@ def main():
     chores_pure_test()
     chores_game_test(files)
     partners_test(files)
+    restedxp_test(files)
     insights_test(files)
     addons_more_test(files)
     suggestions_test(files)

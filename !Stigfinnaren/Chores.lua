@@ -538,6 +538,8 @@ end
 -- step, walk the rest. Returns { point, from, to, secs, walk } when that saves real time.
 C.FLY_YPS = 25        -- yards per second on a gryphon, counting the bends in the path
 C.FLY_OVERHEAD = 45   -- seconds: talk to the flight master, take off, land
+C.FLY_TALK = 15       -- seconds around a flight whose own time is known (the talking)
+C.FLY_LEARN = 3       -- flights of your own before their speed replaces FLY_YPS
 C.FLY_MIN_SAVE = 120  -- seconds a flight must save before it is worth the trouble
 function C.KnownNamed()
   local out = {}
@@ -550,15 +552,61 @@ function C.KnownNamed()
   return out
 end
 
+-- Flights you have taken, timed: StigfinnarenDB.flights["From>To"] = { secs, yards }.
+local function flights() return StigfinnarenDB and StigfinnarenDB.flights or {} end
+function C.FlySpeed()
+  local yards, secs, n = 0, 0, 0
+  for _, f in pairs(flights()) do yards, secs, n = yards + f.yards, secs + f.secs, n + 1 end
+  return n >= C.FLY_LEARN and secs > 0 and yards / secs or C.FLY_YPS
+end
+-- seconds from one flight point to another, talking included: timed (either way), else guessed
+function C.FlightSecs(a, b, yards, speed)
+  local f = flights()[a .. ">" .. b] or flights()[b .. ">" .. a]
+  if f then return f.secs + C.FLY_TALK, true end
+  return C.FLY_OVERHEAD + yards / (speed or C.FlySpeed()), false
+end
+C.FLY_LAND = 300      -- yards: the flight point you landed at is the nearest one within this
+C.FLY_WAIT = 15       -- seconds from the flight map to taking off
+local flight = nil    -- { from, map (when the map opened), start, wx, wy, inst }
+function C.FlightMapOpened(from) flight = { from = from, map = GetTime() } end
+function C.TookOff()
+  if not flight or flight.start or GetTime() - flight.map > C.FLY_WAIT then return end
+  local wx, wy, inst = G.PlayerWorld()
+  if wx then flight.start, flight.wx, flight.wy, flight.inst = GetTime(), wx, wy, inst end
+end
+function C.Landed()
+  local f = flight
+  if not (f and f.start) then return nil end
+  flight = nil
+  local wx, wy, inst = G.PlayerWorld()
+  if not wx or inst ~= f.inst then return nil end
+  local here, secs = { wx = wx, wy = wy, inst = inst }, GetTime() - f.start
+  -- a stun or a fear right after the flight map: you haven't gone anywhere
+  local yards = G.Distance({ wx = f.wx, wy = f.wy, inst = f.inst }, here)
+  if not yards or yards < C.FLY_LAND or secs < 10 then return nil end
+  local best, bestD
+  for _, p in ipairs(C.KnownNamed()) do
+    local d = p.name ~= f.from and G.Distance(here, p)
+    if d and d <= C.FLY_LAND and (not bestD or d < bestD) then best, bestD = p.name, d end
+  end
+  if not (best and f.from) then return nil end
+  StigfinnarenDB.flights = StigfinnarenDB.flights or {}
+  StigfinnarenDB.flights[f.from .. ">" .. best] = { secs = math.floor(secs + 0.5), yards = math.floor(yards + 0.5) }
+  return best
+end
+SF.On("PLAYER_CONTROL_LOST", function() C.TookOff() end)
+SF.On("PLAYER_CONTROL_GAINED", function() if C.Landed() then SF.Replan() end end)
+
 function C.FlightShortcut(from, to, Dist, speed, known)
   if not (from and to and Dist) then return nil end
   speed = math.max(1, speed or 7)
   local direct = Dist(from, to)
   if not direct then return nil end
   local walk = math.max(0, direct - (to.radius or 0)) / speed
-  if walk < C.FLY_MIN_SAVE + C.FLY_OVERHEAD then return nil end
+  if walk < C.FLY_MIN_SAVE + C.FLY_TALK then return nil end
   known = known or C.KnownNamed()
   local best
+  local pace = C.FlySpeed()
   for _, a in ipairs(known) do
     local da = Dist(from, a)
     if da and da / speed < walk then
@@ -567,7 +615,7 @@ function C.FlightShortcut(from, to, Dist, speed, known)
           local db, ab = Dist(b, to), Dist(a, b)
           if db and ab then
             local last = math.max(0, db - (to.radius or 0)) / speed
-            local secs = da / speed + C.FLY_OVERHEAD + ab / C.FLY_YPS + last
+            local secs = da / speed + C.FlightSecs(a.name, b.name, ab, pace) + last
             if not best or secs < best.secs then best = { a = a, b = b, secs = secs, last = last } end
           end
         end
@@ -641,6 +689,7 @@ SF.On("TAXIMAP_OPENED", function()
   local c = char()
   c.taxi = c.taxi or {}
   local mapID = GetTaxiMapID and GetTaxiMapID()
+  local from
   for i = 1, (NumTaxiNodes and NumTaxiNodes() or 0) do
     local kind = TaxiNodeGetType(i)
     if (kind == "CURRENT" or kind == "REACHABLE") and TaxiNodePosition and mapID then
@@ -648,7 +697,9 @@ SF.On("TAXIMAP_OPENED", function()
       local wx, wy, inst = G.World(mapID, (x or 0) * 100, (y or 0) * 100)
       if wx then c.taxi[TaxiNodeName(i)] = { wx = wx, wy = wy, inst = inst } end
     end
+    if kind == "CURRENT" then from = TaxiNodeName(i) end
   end
+  C.FlightMapOpened(from)
   -- the flight master you are talking to is known in any case
   local here = G.PlayerWorld and { G.PlayerWorld() }
   if here and here[1] then c.taxi["@here:" .. math.floor(here[1]) .. "," .. math.floor(here[2])] = { wx = here[1], wy = here[2], inst = here[3] } end

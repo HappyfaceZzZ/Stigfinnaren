@@ -1,9 +1,19 @@
 # Handoff
-Updated: 2026-12-21T14:33+01:00
+Updated: 2026-12-21T21:19+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: all 12-21 work (story, zone choice, flow, group, dungeon quests) committed, pushed and installed on the user's word 12-21; older "NOT installed / uncommitted" notes below are history. Next: user tries it in game (/reload; the friend needs the same version)
 
 ## Latest request and current task
+12-21 NEWEST: user installed RestedXP (RXPGuides 4.11.45) and asked whether it is smarter and what we can take. Read only,
+no addon change. RXP = hand-written fixed step list, no route calculation; installed Forever guides end at about 20-22.
+License CC BY-NC-SA 4.0: take ideas, do not copy code/data/guides. Proposed, awaiting a yes: (1) danger warnings (elites, mobs well above you
+near the next step, from Questie data), (2) measured flight times (Chores guesses 25 yd/s), (3) RXPGuides rules in Partners.lua
+(it accepts/turns in/flies by default; not handled today). Not worth taking: death skips, hearth batching.
+User said "Bygg": all three BUILT. Danger.lua (new; D.Scan by zoneID, D.Near, chip + tooltip on Now, only on Do steps, option `danger`);
+Chores: flights timed in StigfinnarenDB.flights["From>To"]={secs,yards}, C.FlightSecs/FlySpeed; Partners: RXPGuides rules, only while
+RXPCData.currentGuideName is set and its window shown. Test 23b. Questie may list mobs that are not in Forever (e.g. Stitched Patroller).
+User: warnings on 44 of 115 quests "detta gar inte" -> strict rules: elite 3+ above (+2 per friend), other mobs 7+ above (+1 per friend),
+only inside the step's area (min 25 yd), never the quest's own targets: 10 of 115 for two at 32, 12 of 119 for two at 29. Committed and pushed on the user's word; NOT installed (user said only commit and push), not tried in game.
 12-21 FLOW (newest): user asked for a hard look at the quest flow (no needless running, hand in what you stand next
 to), a play-through of Hillsbrad with all quests, and an account of it. Simulated with the real addon + real quest
 data (scratch world.py, walk.lua, hb.py, hb2.py, any.py; not in the game). Fixed: Locate = an objective's own mobs before cloth,

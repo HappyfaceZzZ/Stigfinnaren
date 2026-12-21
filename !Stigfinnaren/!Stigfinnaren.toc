@@ -22,6 +22,7 @@ Router.lua
 Speed.lua
 Clock.lua
 Grind.lua
+Danger.lua
 Sync.lua
 ClassQuests.lua
 NextZone.lua

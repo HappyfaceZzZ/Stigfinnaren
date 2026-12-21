@@ -28,6 +28,7 @@ O.SECTIONS = {
   { "Tips", {
     { "solo", "Level on your own in a group", "For a group that's only social: no shared route, no group cards; Later works as solo (/sf solo)." },
     { "groupWait", "Wait for the group", "A card when someone in the group is dead or offline (/sf wait)." },
+    { "danger", "Dangerous mobs at the next step", "On Now, only for what can really kill you: elites above your level, and mobs far above you, right where the quest is. Levels from Questie (/sf danger)." },
     { "dungeons", "Dungeon for your group", "With 3+ in the group, a dungeon that fits your level (the one the route leads to first), from OneForAll or Attune (/sf dungeons)." },
     { "talents", "Unspent talent points", "Says where your talent plan is: AllClassPlan or OneForAll (/sf talents)." },
     { "upgrades", "Upgrades in your bags", "A card when something in your bags beats what you wear, by GearQuest's score for your spec (or OneForAll's). Yes equips it (/sf upgrades)." },

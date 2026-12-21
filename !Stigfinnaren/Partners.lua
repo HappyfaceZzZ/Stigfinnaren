@@ -18,6 +18,9 @@
 --                      reminds you of unspent talent points; no switch: not needed with OneForAll's bar
 --   Guidelime          GuidelimeData.autoAcceptQuests / autoTurnInQuests ("Current" by default:
 --                      its own current guide = TUG, even with its window hidden), autoSelectFlight
+--   RestedXP           RXPSettings (AceDB) enableQuestAutomation / enableFPAutomation (on unless false),
+--                      autoSellJunk. Only while it runs a guide with its window up: it touches nothing
+--                      but its own guide's quests, so without a guide the jobs stay ours
 --   Questie            Questie.db.profile.autoAccept.enabled / autocomplete (off by default);
 --                      its tracker (trackerEnabled + autoTrackQuests, on by default) tracks every quest;
 --                      turned off like its own /questie tracker toggle: the flag, then QuestieTracker:Update()
@@ -47,6 +50,11 @@ local function eqt(env, key) return env.eqt and env.eqt[key] == true end
 local function ofa(env, key) return env.ofa and env.ofa[key] == true end
 local function gl(env, key) local v = env.gl and env.gl[key]; return v ~= nil and v ~= false end
 local function qp(env) return env.qp end
+-- RestedXP does a job: its switch isn't off and it is running a guide
+local function rxp(env, key)
+  local p = env.rxp
+  return p ~= nil and env.rxpGuide == true and p[key] ~= false and p.hideGuideWindow ~= true and p.showEnabled ~= false
+end
 local function classPart(e) return e.loaded("AllClassPlan_" .. (e.classPart or "")) end
 -- OneForAll's info bar is on and shows this element
 local function ofaBar(e, key)
@@ -105,6 +113,16 @@ P.RULES = {
     fix = set("gl", "autoTurnInQuests", false), where = "Guidelime options > Automation" },
   { job = "fly", addon = "Guidelime", name = "Guidelime", on = function(e) return e.gl and e.gl.autoSelectFlight == true end,
     fix = set("gl", "autoSelectFlight", false), where = "Guidelime options > Automation" },
+
+  { job = "accept", addon = "RXPGuides", name = "RestedXP", on = function(e) return rxp(e, "enableQuestAutomation") end,
+    fix = set("rxp", "enableQuestAutomation", false), where = "RestedXP options (/rxp) > Quest automation" },
+  { job = "turnin", addon = "RXPGuides", name = "RestedXP", on = function(e) return rxp(e, "enableQuestAutomation") end,
+    fix = set("rxp", "enableQuestAutomation", false), where = "RestedXP options (/rxp) > Quest automation" },
+  { job = "fly", addon = "RXPGuides", name = "RestedXP", on = function(e) return rxp(e, "enableFPAutomation") end,
+    fix = set("rxp", "enableFPAutomation", false), where = "RestedXP options (/rxp) > Flight path automation" },
+  { job = "sell", addon = "RXPGuides", name = "RestedXP",
+    on = function(e) local p = e.rxp; return p and p.autoSellJunk == true and p.enableInventoryManager ~= false end,
+    fix = set("rxp", "autoSellJunk", false), where = "RestedXP options (/rxp) > Sell junk" },
 
   { job = "accept", addon = "Questie", name = "Questie",
     on = function(e) local p = qp(e); return p and type(p.autoAccept) == "table" and p.autoAccept.enabled == true end,
@@ -227,6 +245,8 @@ function P.Summary(handled, status)
   end
   if handled.accept == "Leatrix Plus" then
     text = text .. " Note: Leatrix Plus accepts every quest, not only the route's."
+  elseif handled.accept == "RestedXP" then
+    text = text .. " Note: RestedXP only takes its own guide's quests."
   end
   return text
 end
@@ -256,6 +276,25 @@ local function questieProfile()
   return ok and type(p) == "table" and p or nil
 end
 
+-- RestedXP's settings for this character (AceDB: the profile is a plain table, defaults filled in)
+local function rxpProfile()
+  local d = rawget(_G, "RXPSettings")
+  if type(d) ~= "table" or type(d.profiles) ~= "table" then return nil end
+  local me = UnitName and UnitName("player")
+  local full = GetUnitName and GetUnitName("player", true)
+  local realm = GetRealmName and GetRealmName() or ""
+  for char, prof in pairs(type(d.profileKeys) == "table" and d.profileKeys or {}) do
+    if me and (char == me or char == full or char == me .. " - " .. realm or char:sub(1, #me + 1) == me .. " ") then
+      return type(d.profiles[prof]) == "table" and d.profiles[prof] or {}
+    end
+  end
+  return nil
+end
+local function rxpGuide()
+  local c = rawget(_G, "RXPCData")
+  return type(c) == "table" and type(c.currentGuideName) == "string" and c.currentGuideName ~= ""
+end
+
 function P.Env()
   local class
   if UnitClass then class = select(2, UnitClass("player")) end
@@ -268,6 +307,8 @@ function P.Env()
     ofa = type(ofaDB) == "table" and type(ofaDB.qol) == "table" and ofaDB.qol or nil,
     gl = type(rawget(_G, "GuidelimeData")) == "table" and GuidelimeData or nil,
     qp = questieProfile(),
+    rxp = rxpProfile(),
+    rxpGuide = rxpGuide(),
     -- hide Questie's tracker now, the way its own toggle does (in combat: at its next update)
     questieTracker = function()
       pcall(function() QuestieLoader:ImportModule("QuestieTracker"):Update() end)

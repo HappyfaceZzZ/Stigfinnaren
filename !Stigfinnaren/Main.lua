@@ -9,7 +9,7 @@ local DB_DEFAULTS = { compact = false, hidden = false, hideGuidelime = true, arr
                       minimapIcon = {}, abandon = true, flightpaths = true, hearth = true, trainer = true,
                       supplies = true, questItems = true, tracker = true, session = true,
                       dungeons = true, talents = true, rested = true, groupWait = true, solo = false,
-                      addonPanel = true, upgrades = true, tugOrder = true, story = true }
+                      addonPanel = true, upgrades = true, tugOrder = true, story = true, danger = true, flights = {} }
 local CHAR_DEFAULTS = { later = {}, postpone = {}, sticky = {}, dismissedClass = {}, pace = {}, clock = {},
                         keepQuests = {}, keepItems = {}, fpIgnore = {}, taxi = {}, bind = {}, upgradeIgnore = {},
                         dungeonIgnore = {}, dungeonRuns = {}, added = {}, doneByHand = {} }
@@ -1734,6 +1734,16 @@ local function plan(sync)
     end
   end
 
+  -- what is dangerous where Now sends you to do something (the people you take and hand in quests at
+  -- mostly stand in towns); not while a flight, or the way to one, comes first
+  if current and info[current] then
+    local inf = info[current]
+    local at = StigfinnarenDB.danger and not current.via and not current.voyage and current.kind == "do"
+               and inf.point or nil
+    inf.danger = at and SF.Danger.Near({ point = at, step = current, player = player, Game = G,
+      spawns = function(id) return SF.Locate.Spawns(id, G) end }) or nil
+  end
+
   local routeRate = (secs > 0 and projected > 0) and (projected / secs * 3600) or nil
 
   -- what the Now step opens further on (hand in the statuette -> Ruuzel): named on the card,
@@ -2727,6 +2737,11 @@ SF.On("PLAYER_LOGIN", function()
         after = function(fn) C_Timer.After(0.02, function() SF.Try("Grind", fn) end) end,
         done = SF.Replan,
       })
+      SF.Danger.Scan({
+        ids = ids, get = G.NpcRaw, faction = UnitFactionGroup("player"), perTick = 500,
+        after = function(fn) C_Timer.After(0.02, function() SF.Try("Danger", fn) end) end,
+        done = SF.Replan,
+      })
       SF.Chores.ScanFlightMasters({
         ids = ids, get = G.NpcRaw, faction = UnitFactionGroup("player"), perTick = 500,
         after = function(fn) C_Timer.After(0.02, function() SF.Try("FlightMasters", fn) end) end,
@@ -2819,7 +2834,7 @@ local TOGGLES = {
   abandon = "abandon", flightpaths = "flightpaths", hearth = "hearth", trainer = "trainer",
   supplies = "supplies", questitems = "questItems", tracker = "tracker",
   dungeons = "dungeons", talents = "talents", rested = "rested", wait = "groupWait", solo = "solo",
-  panel = "addonPanel", upgrades = "upgrades", story = "story",
+  panel = "addonPanel", upgrades = "upgrades", story = "story", danger = "danger",
 }
 
 -- bags or gear changed: look for upgrades again
@@ -3036,7 +3051,7 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Print("/sf reset - move back   |   /sf class - show hidden suggestions   |   /sf pace   |   /sf group   |   /sf catchup   |   /sf hold   |   /sf focus <dungeon or quest>   |   /sf add <quest>   |   /sf guidelime   |   /sf trails")
     SF.Print("/sf tug   |   /sf auto   |   /sf fly   |   /sf vendor   |   /sf buttons   |   /sf sound   (each turns that part on/off)")
     SF.Print("/sf abandon | flightpaths | hearth | trainer | supplies | questitems | tracker (on/off)   |   /sf session")
-    SF.Print("/sf dungeons | talents | rested | wait (on/off)   |   /sf addons - who does what (your other addons)")
+    SF.Print("/sf dungeons | danger | talents | rested | wait (on/off)   |   /sf addons - who does what (your other addons)")
     SF.Print("/sf setup - the first-time setup again")
     SF.Print("Key bindings: Esc > Key Bindings > AddOns > Stigfinnaren.")
   end

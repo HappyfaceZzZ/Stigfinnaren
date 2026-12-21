@@ -264,6 +264,7 @@ All of these are on by default, and each can be turned off on the options page.
 | 🎁 | **Rewards** | If no choice is an upgrade you can use, the one that sells for the most is taken. If one is an upgrade, you pick (chat says which). With OneForAll installed, "upgrade" means by its stat weights for your class and spec (chat shows the % gain), not just a higher item level. |
 | 🦅 | **Flights** | On a "Fly to" step, opening the flight master flies you there. |
 | 💰 | **Vendor** | Gray items are sold and gear repaired when you open a vendor. A warning when 3 or fewer bag slots are left. |
+| ⏲️ | **Flight times** | Your own flights are timed, and those times decide whether flying beats walking (also for the way back). A flight you never took is estimated, from your own flights once you have three. |
 | 🎯 | **Buttons** | The step's quest item, and a button that targets the next objective mob. Both can be key-bound. |
 | ⏱️ | **Quest clock** | The real time you spend on each quest is stored and used instead of the estimate next time a quest is judged. |
 | 🔔 | **Done** | A sound and a short gold flash when a step is done. |
@@ -291,6 +292,7 @@ Cards too, for things only Stigfinnaren can see. Each can be turned off.
 | | Tip | When |
 |---|---|---|
 | ⏳ | **Wait for the group** | Someone in the group is dead or offline: don't pull the next mobs yet. |
+| ⚠️ | **Danger** | On Now, only for what can really kill you right where the quest is: an elite 3+ levels above you or another mob 7+ above: "careful: Narillasanz (elite 44, rare)". Hover for all of them. Friends with you raise the limits, and the quest's own targets are never warned about. Levels and places from Questie (`/sf danger`). |
 | 📚 | **Guide part** | Under the XP bar: the TUG part the step is from. Click it for every part and pick where the route starts (*Automatic* follows TUG's order again). Quests already in your log from earlier parts stay in the route. |
 | 🗝️ | **Dungeon runs** | Some TUG parts are dungeon runs (like *Ruins of Lordaeron & Deadmines*). Their quests stay out of the route until a card asks "Run Ruins of Lordaeron?": **Yes** puts them in, **No** keeps the route around it, solo or in a group. `/sf class` asks again. |
 | 🏰 | **Dungeon for your group** | 3+ in the group and a dungeon fits your level and side (from OneForAll or Attune; the one the next steps lead to comes first), with its quests: how many are in your log and where to pick up the rest (Attune). |
@@ -310,6 +312,7 @@ addon, so it reads the other addons' own settings and steps aside where they alr
 | **Ellesmere Quest Tracker** | *Auto accept* / *Auto turn in* / *Auto track zone* | accepting / turning in / the quest tracker | yes |
 | **OneForAll** | *Auto accept* / *Auto turn in* / *Sell junk* / *Auto repair* | the same jobs | yes |
 | **Guidelime** | *Auto accept / turn in* ("Current", on by default) / *Auto select flight* | accepting / turning in / picking the flight | yes |
+| **RestedXP** | *Quest automation* / *Flight path automation* (on by default) / *Sell junk*, while it runs a guide with its window open | accepting / turning in / picking the flight / selling | yes |
 | **Questie** | *Auto accept* / *Auto complete* (off by default) | accepting / turning in | yes |
 | **Questie** | its tracker with *Auto track quests* (on by default) | the quest tracker | yes (turns its tracker off, no reload) |
 | **OneForAll** | its info bar with *New trainer spells* | the trainer reminder (recommended: OneForAll) | – |
