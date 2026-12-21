@@ -384,7 +384,7 @@ def group_test(tug):
     check(kal.eval("SF.Group.plan and SF.Group.plan.from") == "Rasmus", "Rasmus (the leader) works out the route and sends it")
     rc, kc = ras.eval("SF.result.current.key"), kal.eval("SF.result.current.key")
     check(rc == kc, "both have the same now step (%s)" % rc)
-    check(ras.eval("SF.UI.statusText") == "you lead the route" and kal.eval("SF.UI.statusText") == "following the group",
+    check(ras.eval("SF.UI.statusText") == "you lead the route" and kal.eval("SF.UI.statusText") == "following Rasmus",
           "statusraden: \"%s\" / \"%s\"" % (ras.eval("SF.UI.statusText"), kal.eval("SF.UI.statusText")))
     check(ras.eval("SF.UI.secGroup") is None, "no group box in the window")
 
@@ -767,7 +767,7 @@ def split_group_test(tug):
     for lua in players.values():
         lua.execute("SF.Replan(); RunTimers()")
     st = ras.eval("SF.UI.statusText")
-    check(st in ("you lead the route", "following the group") or "catch up" in st,
+    check((st == "you lead the route" or st.startswith("following ")) or "catch up" in st,
           "same part again: the shared route (\"%s\")" % st)
     ras.execute("PARTY = {}; LEADER = nil; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers(); SF.Replan(); RunTimers()")
     check(ras.eval("SF.Group.myWait") is None, "leaving the group forgets the wait answer (a new group is asked again)")
@@ -935,6 +935,18 @@ def group_zone_test(tug):
         lua.execute("X, Y = %d, %d" % (x, y))
     sync_all()
     r1, k1 = route(ras), route(kal)
+    # Zone mode goes by the logs, not by a TUG part: the line under the level names the zone
+    line = lambda lua: str(lua.eval("(SF.UI.guideText._text:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', ''))"))
+    for lua in players.values():
+        lua.execute("StigfinnarenChar.guideFrom = SF.sync.guides[#SF.sync.guides].name; SF.Refresh(); RunTimers()")
+    where = [line(lua) for lua in players.values()]
+    left = [(lua.eval("SF.result.leftInGuide"), lua.eval("1 + #SF.result.upcoming")) for lua in players.values()]
+    check(all(a >= b for a, b in left), "group Zone mode: steps left is the route's, not a TUG part's (%s)" % left)
+    print("        the zone line: %s" % where)
+    check(all(w.startswith("Zone  ") and "Guide" not in w and "picked" not in w and len(w) > 9 for w in where),
+          "group Zone mode: the window names the route's zone, not a picked TUG part")
+    for lua in players.values():
+        lua.execute("StigfinnarenChar.guideFrom = nil; SF.Refresh(); RunTimers()")
     for lua in players.values():
         lua.execute("StigfinnarenDB.sharedOnly = true")
     sync_all()

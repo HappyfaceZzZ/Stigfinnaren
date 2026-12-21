@@ -1832,7 +1832,7 @@ local function plan(sync)
   end
 
   return {
-    current = current, upcoming = upcoming, info = info,
+    current = current, upcoming = upcoming, info = info, left = #route,
     projected = projected, routeRate = routeRate, switched = switched,
     members = members, iPlan = view and planner == me, start = start,
     behind = behind, gap = gap, catchup = catchup, behindQuests = behindQuests, meet = meet,
@@ -2042,6 +2042,8 @@ local function draw()
   local view = {}
   for k, v in pairs(sync) do view[k] = v end
   view.current, view.upcoming = routed.current, routed.upcoming
+  -- "steps left": of the TUG part, or in Zone mode of the whole route
+  if StigfinnarenDB.zoneMode then view.leftInGuide = routed.left end
 
   local rate = xpRate()
   local p = sync.player
@@ -2072,7 +2074,9 @@ local function draw()
     if routed.catchup then
       UI.statusText = (routed.catchup == G.MyName()) and "helping you catch up" or ("helping " .. routed.catchup .. " catch up")
     else
-      UI.statusText = routed.iPlan and "you lead the route" or "following the group"
+      local leads
+      for _, m in ipairs(routed.members) do if m.planner then leads = m.name end end
+      UI.statusText = routed.iPlan and "you lead the route" or ("following " .. (leads or "the group"))
     end
   elseif StigfinnarenDB.solo and G.InRealParty() then
     UI.statusText = "on your own"

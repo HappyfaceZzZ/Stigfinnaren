@@ -4,6 +4,13 @@ Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: all 12-21 work (story, zone choice, flow, group, dungeon quests) committed, pushed and installed on the user's word 12-21; older "NOT installed / uncommitted" notes below are history. Next: user tries it in game (/reload; the friend needs the same version)
 
 ## Latest request and current task
+12-21 23:50 NEWEST: the two now find each other (friend's window: "following the group"). User: "he does not get Hillsbrad, it
+doesn't follow me". The route DID follow (Hillsbrad steps, "for Grim"); the window misled: "Guide: 36-37Arathi (picked)" in Zone
+mode. Changed: Zone mode's line says "Zone <zone of the route>", steps left = the route's, no "Taken early for ...", status
+"following <name>". All tests OK. Installed, committed and pushed on the user's word. Not known: what the user's own Now showed.
+Older: 23:40 (solved): after the fix they still do not see each other. Screenshot (lvl 29) said "on your own" = `solo` on in a real
+group on that computer; user says they have tried `/sf solo`. The user's own saved file had solo=false at 23:30. Waiting for
+the status text and `/sf group` output from both computers. No code change.
 12-21 LATEST (23:30): user: friend has the newest SF but "is not in our group". Cause: Forever surnames. Addon message
 sender = "Kalle Elunar", UnitName("party1") = "Kalle"; GP.Prune dropped the friend at every GROUP_ROSTER_UPDATE (and equal
 levels could give two route leaders). Fix: GP.First (first name) for sender and catch-up target in Group.lua; /sf group now

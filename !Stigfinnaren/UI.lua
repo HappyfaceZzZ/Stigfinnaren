@@ -1100,6 +1100,23 @@ function UI.GuideLineName(r)
   return r.picked, true
 end
 
+local function zoneName(point)
+  local info = point and point.map and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(point.map)
+  return info and info.name or nil
+end
+
+-- Zone mode: the zone of the first step with a place on the map
+function UI.RouteZone(r, info)
+  local function of(s) return s and zoneName(info[s] and info[s].point) end
+  local z = of(r.current)
+  if z then return z end
+  for _, s in ipairs(r.upcoming or {}) do
+    z = of(s)
+    if z then return z end
+  end
+  return nil
+end
+
 -- Which TUG part a step is for. A step from a part before the one you picked is
 -- one TUG takes early (Redridge quests at the end of 20-22): say so.
 -- "VERB" and the rest of the label ("Take: X" -> "TAKE QUEST", "X")
@@ -1140,11 +1157,6 @@ function UI.NpcFor(step, G)
   return nil
 end
 
-local function zoneName(point)
-  local info = point and point.map and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(point.map)
-  return info and info.name or nil
-end
-
 -- the line under the quest: "Foreman Oslow - Redridge Mountains", or why it is taken early
 function UI.NowWhere(step, inf, r, G)
   if step.voyage then
@@ -1164,8 +1176,8 @@ function UI.NowWhere(step, inf, r, G)
   local zone = zoneName(inf and inf.point)
   if zone then parts[#parts + 1] = zone end
   local w = UI.WhereText(step, r)
-  if w ~= step.guide.name then parts[#parts + 1] = w end
-  if #parts == 0 then return w end
+  if w ~= step.guide.name and not StigfinnarenDB.zoneMode then parts[#parts + 1] = w end
+  if #parts == 0 then return StigfinnarenDB.zoneMode and "" or w end
   return table.concat(parts, "  -  ")
 end
 
@@ -1239,8 +1251,13 @@ function UI.Render()
   stat(2, x.eta and ("~" .. x.eta .. " min") or nil)
   stat(3, r.leftInGuide and tostring(r.leftInGuide) or nil)
   local gname, gpicked = UI.GuideLineName(r)
-  UI.guideText:SetText((StigfinnarenDB.zoneMode and SF.Colorize("Zone  ", C.gold) or "") .. "Guide: " .. SF.Colorize(gname or "-", C.text)
-    .. (gpicked and SF.Colorize("  (picked)", C.gold) or "") .. SF.Colorize("  v", C.muted))
+  if StigfinnarenDB.zoneMode then
+    -- Zone mode goes by the quest logs, not by a TUG part: say the zone the route is in
+    UI.guideText:SetText(SF.Colorize("Zone  ", C.gold) .. SF.Colorize(UI.RouteZone(r, info) or "-", C.text) .. SF.Colorize("  v", C.muted))
+  else
+    UI.guideText:SetText("Guide: " .. SF.Colorize(gname or "-", C.text)
+      .. (gpicked and SF.Colorize("  (picked)", C.gold) or "") .. SF.Colorize("  v", C.muted))
+  end
   if UI.guideMenu and UI.guideMenu:IsShown() then UI.FillGuideMenu() end
 
   -- now card
