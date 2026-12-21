@@ -4,6 +4,12 @@ Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: all 12-21 work (story, zone choice, flow, group, dungeon quests) committed, pushed and installed on the user's word 12-21; older "NOT installed / uncommitted" notes below are history. Next: user tries it in game (/reload; the friend needs the same version)
 
 ## Latest request and current task
+12-21 LATEST (23:30): user: friend has the newest SF but "is not in our group". Cause: Forever surnames. Addon message
+sender = "Kalle Elunar", UnitName("party1") = "Kalle"; GP.Prune dropped the friend at every GROUP_ROSTER_UPDATE (and equal
+levels could give two route leaders). Fix: GP.First (first name) for sender and catch-up target in Group.lua; /sf group now
+says which case it is (raid, solo, no group, friend silent) and asks again. Tests: pump() sends with a surname in all group
+tests, new checks in 15e. The 9d52e62 version was already installed by the user. This fix: INSTALLED on the user's word, committed and pushed,
+not tried in game; both players need it. Two people with the same first name in a group still collide (known, rare).
 12-21 NEWEST: user installed RestedXP (RXPGuides 4.11.45) and asked whether it is smarter and what we can take. Read only,
 no addon change. RXP = hand-written fixed step list, no route calculation; installed Forever guides end at about 20-22.
 License CC BY-NC-SA 4.0: take ideas, do not copy code/data/guides. Proposed, awaiting a yes: (1) danger warnings (elites, mobs well above you

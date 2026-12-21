@@ -2919,9 +2919,21 @@ SlashCmdList.STIGFINNAREN = function(msg)
     SF.Print(string.format("Your pace: %.0f s per kill/item (%d samples). Real time measured for %d quests.",
       SF.Speed.Unit(pace), pace.samples or 0, SF.Clock.Count(StigfinnarenDB.questTimes)))
   elseif msg == "group" then
-    if not GP.Active() then
-      SF.Print("Nobody in the group has Stigfinnaren (or you are not in a group).")
+    local party = G.PartyNames()
+    if IsInRaid and IsInRaid() then
+      SF.Print("You are in a raid: the shared route is for groups of up to 5.")
+    elseif StigfinnarenDB.solo then
+      SF.Print("You level on your own (/sf solo turns the shared route back on).")
+    elseif #party == 0 then
+      SF.Print("You are not in a group.")
     else
+      for _, name in ipairs(party) do
+        if not GP.members[name] then
+          SF.Print(name .. " is in your group, but nothing heard from their Stigfinnaren. They need Guidelime "
+            .. "and the TUG guide on too, and \"Level on your own\" off (/sf solo). Asking again now.")
+        end
+      end
+      if GP.Count() < #party then GP.Send("H", "", true) end
       for name, m in pairs(GP.members) do
         SF.Print(string.format("%s: level %d, version %s%s", name, m.level or 0, m.version or "?",
           (GP.plan and GP.plan.from == name) and ", leads the route" or ""))

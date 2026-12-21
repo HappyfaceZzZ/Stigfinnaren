@@ -128,6 +128,12 @@ function GP.ForgetSent() lastSent = {} end
 -- receiving ------------------------------------------------------------------------
 local buffers = {}
 
+-- A character's first name. WoW Forever has surnames: a message's sender is "Kalle Elunar"
+-- (maybe with a realm), while UnitName, and so the party list, says "Kalle".
+function GP.First(name)
+  return ((name or ""):gsub("%-.*$", ""):gsub("%s.*$", ""))
+end
+
 local function member(name)
   local m = GP.members[name]
   if not m then
@@ -141,7 +147,7 @@ end
 -- returns the kind of a complete message (or nil while waiting for more chunks)
 function GP.OnMessage(sender, text, me, isMe)
   if isMe and isMe(sender or "") then return nil end
-  sender = (sender or ""):gsub("%-.*$", "")
+  sender = GP.First(sender)
   if sender == "" or sender == me then return nil end
   local kind, id, i, n, part = text:match("^(%a)\t(%d+)\t(%d+)\t(%d+)\t(.*)$")
   if not kind then return nil end
@@ -173,7 +179,7 @@ function GP.OnMessage(sender, text, me, isMe)
     m.waits = data == "1"
   elseif kind == "C" then
     local target, yes = data:match("^(.+):([01])$")
-    if target then GP.Choose(target, yes == "1", sender) end
+    if target then GP.Choose(GP.First(target), yes == "1", sender) end
   elseif kind == "G" then
     -- someone picked the guide part for the group ("-": back to automatic)
     GP.picked = { from = sender, name = (data ~= "-" and data ~= "") and data or nil }

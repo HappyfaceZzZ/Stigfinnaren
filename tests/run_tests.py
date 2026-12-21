@@ -316,6 +316,11 @@ def smoke_test(tug):
     check("ready in 10 min" in g.HLABEL, "hearth on cooldown is shown: " + g.HLABEL)
 
 
+# WoW Forever: characters have a surname. UnitName gives "Kalle", the sender of an addon
+# message is "Kalle Elunar": every group test runs like that.
+SURNAME = " Elunar"
+
+
 def pump(players, echo=None):
     """Deliver addon messages between fake clients, like the party channel does.
     echo(name): also hand each message back to its sender, under that sender name (the real
@@ -329,7 +334,7 @@ def pump(players, echo=None):
                 moved = True
                 for other, olua in players.items():
                     if other != name:
-                        olua.eval("function(p, t, s) FireEvent('CHAT_MSG_ADDON', p, t, 'PARTY', s) end")(msg.prefix, msg.text, name + "-Realm")
+                        olua.eval("function(p, t, s) FireEvent('CHAT_MSG_ADDON', p, t, 'PARTY', s) end")(msg.prefix, msg.text, name + SURNAME)
                     elif echo:
                         olua.eval("function(p, t, s) FireEvent('CHAT_MSG_ADDON', p, t, 'PARTY', s) end")(msg.prefix, msg.text, echo(name))
         for lua in players.values():
@@ -841,6 +846,24 @@ def group_self_done_test(tug):
     members = ras.eval("(function() local t = {} for n in pairs(SF.Group.members) do t[#t + 1] = n end table.sort(t) return table.concat(t, ',') end)()")
     print("        Rasmus's group members: " + str(members))
     check(members == "Kalle", "your own messages coming back (as 'Rasmus Steelmount') don't make you a member")
+    # the game says "the group changed" all the time (zones, levels, offline): nobody is lost by it
+    kal.execute("OUTBOX = {}")
+    ras.execute("FireEvent('GROUP_ROSTER_UPDATE')")
+    check(ras.eval("SF.Group.members['Kalle'] ~= nil"), "a group update keeps a friend whose messages come with a surname")
+    check(ras.eval("SF.Group.First('Kalle Elunar')") == "Kalle" and ras.eval("SF.Group.First('Kalle-Realm')") == "Kalle"
+          and ras.eval("SF.Group.First('Kalle Elunar-Realm')") == "Kalle", "surname and realm are left out of the name")
+    # /sf group says what is wrong: alone, on your own, or the friend's addon is silent
+    said = lambda lua: "\n".join(str(m) for m in lua.globals().PRINTED.values())
+    def group_says(setup):
+        ras.execute("for k in pairs(PRINTED) do PRINTED[k] = nil end " + setup + " SlashCmdList.STIGFINNAREN('group')")
+        return said(ras)
+    check("Kalle: level" in group_says(""), "/sf group: lists the friend")
+    text = group_says("KEEP = SF.Group.members; SF.Group.members = {}")
+    check("Kalle is in your group" in text and "nothing heard" in text, "/sf group: a silent friend is named")
+    check("on your own" in group_says("StigfinnarenDB.solo = true"), "/sf group: says when you level on your own")
+    text = group_says("StigfinnarenDB.solo = false; KEEPP = PARTY; PARTY = {}")
+    check("not in a group" in text, "/sf group: says when you are not in a group")
+    ras.execute("PARTY = KEEPP; SF.Group.members = KEEP; SF.Refresh(); RunTimers()")
     def now_has(lua):
         return lua.eval("(function() for _, q in ipairs(SF.result.current and SF.result.current.quests or {}) do if q.id == %d then return true end end return false end)()" % tq)
     before = now_has(ras)
