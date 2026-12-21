@@ -335,6 +335,18 @@ function G.RequiredLevel(id)
   return type(r) == "number" and r > 0 and r or nil
 end
 
+-- the zone a map belongs to: inside a cave or a starting valley the game gives a smaller map
+-- (mapType above 3), and quests are filed under the zone
+function G.ZoneMap(map)
+  local get = C_Map and C_Map.GetMapInfo
+  for _ = 1, 4 do
+    local info = map and get and get(map)
+    if not (info and info.mapType and info.mapType > 3 and info.parentMapID and info.parentMapID > 0) then break end
+    map = info.parentMapID
+  end
+  return map
+end
+
 -- Could you take this quest right now (e.g. if a friend shares it)?
 function G.CanTake(id, playerLevel)
   if G.IsCompleted(id) or log[id] then return false end

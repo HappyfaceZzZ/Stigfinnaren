@@ -381,8 +381,7 @@ def group_test(tug):
     check(rc == kc, "both have the same now step (%s)" % rc)
     check(ras.eval("SF.UI.statusText") == "you lead the route" and kal.eval("SF.UI.statusText") == "following the group",
           "statusraden: \"%s\" / \"%s\"" % (ras.eval("SF.UI.statusText"), kal.eval("SF.UI.statusText")))
-    check(ras.eval("SF.UI.secGroup._shown") and "Kalle" in ras.eval("SF.UI.memberRows[1].left._text"),
-          "group row in the window: " + re.sub(r"\|c\w{8}|\|r", "", ras.eval("SF.UI.memberRows[1].left._text") or ""))
+    check(ras.eval("SF.UI.secGroup") is None, "no group box in the window")
 
     ras.execute("""
       local view = SF.Group.Build({ sync = SF.sync, me = 'Rasmus', stepById = SF.StepById })
@@ -484,8 +483,7 @@ def group_test(tug):
       for _, s in ipairs(SF.sync.queue) do for _, q in ipairs(s.todoQuests or {}) do if q.id == LATER_Q then SOLO = true end end end
     """)
     check(ras.globals().IN_GROUP and not ras.globals().SOLO, "Later quests come back in a group, go away solo again")
-    check(ras.eval("SF.Group.Active()") is False and ras.eval("SF.UI.statusText") in ("following you", "new path")
-          and not ras.eval("SF.UI.secGroup._shown"), "leaving the group: back to own route")
+    check(ras.eval("SF.Group.Active()") is False and ras.eval("SF.UI.statusText") in ("following you", "new path"), "leaving the group: back to own route")
 
 
 def group_theirs_test(tug):
@@ -719,10 +717,6 @@ def split_group_test(tug):
     check(ras.eval(card + "._shown and " + card + ".yes._shown") and rt.startswith("Kalle is still on " + kpart.split("&")[0]),
           "Rasmus is asked whether to wait: \"%s\"" % rt)
     check(ras.eval("SF.UI.statusText") == "ahead of the group", "Rasmus' status: " + str(ras.eval("SF.UI.statusText")))
-    row = re.sub(r"\|c\w{8}|\|r", "", ras.eval("SF.UI.memberRows[1].right._text") or "")
-    check(row.startswith(kpart.split("&")[0][:16]) and ", ~" in row and row.endswith(" min") and len(row) <= 30
-          and "Kalle" in ras.eval("SF.UI.memberRows[1].left._text") and ras.eval("SF.UI.memberRows[1].bar._alpha") == 0,
-          "Rasmus' group row shows Kalle's part and time left, short: " + row)
     kt = kal.eval(card + ".title._text") or ""
     check(kt.startswith("Rasmus is ahead, in " + rpart.split("&")[0]) and kal.eval("SF.UI.statusText") == "Rasmus is ahead",
           "Kalle is told who is ahead: \"%s\"" % kt)
@@ -931,6 +925,26 @@ def group_zone_test(tug):
     check("Ydo" in r2 and "Ydo" in k2 and "X" not in r2 + k2,
           "group Zone mode, shared quests only: just the quests you both have")
     check(r1 == k1 and r2 == k2, "group Zone mode: the same steps in the same order for both (a made do step keeps its own id)")
+
+    # the zone's story goes by the lowest level in the group; on your own, by yours
+    levels = []
+    for party in (True, False):
+        if party:
+            kal.execute("PLAYER.level = 19")
+        else:
+            ras.execute("PARTY = {}; LEADER = nil; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()")
+        if party:
+            sync_all()
+        levels.append(ras.eval("""(function()
+          local S, seen = SF.Story, nil
+          S.data = S.data or {}
+          local real = S.Told
+          S.Told = function(m, G, o, pick) seen = o.level; return real(m, G, o, pick) end
+          SF.Refresh(); RunTimers()
+          S.Told = real
+          return seen
+        end)()"""))
+    check(levels == [19, 21], "the story goes by the lowest level in the group, alone by yours (%s)" % levels)
 
 
 def group_pick_test(tug):
@@ -1465,7 +1479,7 @@ def options_test(tug):
       SlashCmdList.STIGFINNAREN('minimap')
     """)
     check(g.CAT is not None and g.CAT.name == "Stigfinnaren", "options page is registered under AddOns")
-    check(g.NCHECK == 29, "options page has a switch for every setting (%d)" % g.NCHECK)
+    check(g.NCHECK == 30, "options page has a switch for every setting (%d)" % g.NCHECK)
     check(g.AUTO_OFF is False and g.ARROW_OFF is False, "unticking a switch turns that part off")
     check(g.AUTO_BOX is True, "a /sf command updates the switch on the page")
     check(g.SETTINGS.opened == "Stigfinnaren", "/sf options opens the page")
@@ -2872,11 +2886,19 @@ def leftover_test():
       local function keys(r) local k = {} for _, s in ipairs(r.route) do k[#k + 1] = s.key end return table.concat(k, '') end
       -- a quest whose objective has no place: its hand-in (here in zone 1) waits for it
       local nd, nt = st('p', nil, nil, 'do', 'QC', 99), st('P', 120, 1, 'turnin', 'QT', 99)
-      ZONE = keys(SF.Router.Plan({ queue = { a, nt, n, e, d, b, h, nd, c }, start = { _x = 0, map = 1 }, point = pt, dist = dist, zone = true }))
+      local function plan() return keys(SF.Router.Plan({ queue = { a, nt, n, e, d, b, h, nd, c }, start = { _x = 0, map = 1 },
+        point = pt, dist = dist, zone = true })) end
+      -- zone 2 just over the border: planned together with zone 1 (d before its hand-in h)
+      BORDER = plan()
+      -- zone 2 far away: zone 1 first
+      d._x, e._x = -9000, -9100
+      ZONE = plan()
     """)
     print("        zone mode: %s" % g.ZONE)
     check(g.ZONE[:3] == "bca" and g.ZONE[3:5] in ("ed", "de") and g.ZONE[5:] in ("hnpP", "hpPn", "hpnP") and g.ZONE.index("p") < g.ZONE.index("P"),
           "Zone mode: the zone you're in first (fastest order), then the next zone; a hand-in waits for its zone (%s)" % g.ZONE)
+    check(g.BORDER.index("e") < g.BORDER.index("a") and g.BORDER.index("d") < g.BORDER.index("h"),
+          "Zone mode: what lies just over the zone's border is done on the same trip (%s)" % g.BORDER)
     # a group: a step waits only when its part is old for everyone who still needs it
     load_addon_file(lua, "Group.lua")
     # "Shared quests only": just what everyone needs; flights stay; past someone's horizon counts as shared
@@ -3004,6 +3026,557 @@ def zone_mode_test(tug):
       NZ.list = nil
     """)
     check(g.LEADS == "3,1", "next zone: quests here handed in elsewhere, breadcrumbs first (%s)" % g.LEADS)
+
+
+def zone_near_test(tug):
+    print("\n24m) Zone mode: a finished quest is handed in when you're next to its NPC")
+    # places by quest and kind, in yards east of you; everything else as usual
+    setup = """
+      SF = ADDON_NS
+      AT = {}
+      local real = SF.Locate.Point
+      SF.Locate.Point = function(step, ref, Game)
+        local qs = (step.todoQuests and #step.todoQuests > 0) and step.todoQuests or step.quests or {}
+        for _, q in ipairs(qs) do
+          local d = AT[q.id .. q.kind]
+          if d then
+            local x, y, inst = Game.PlayerWorld()
+            return { wx = x + d, wy = y, inst = inst, map = Game.PlayerMap(), radius = 0 }
+          end
+        end
+        return real(step, ref, Game)
+      end
+      function Entry(id, done)
+        return { title = 'Q' .. id, level = 21, id = id, complete = done or nil,
+                 objectives = { { done and 'x: 5/5' or 'x: 0/5', 'monster', done or false } } }
+      end
+      function Now()
+        local c = SF.UI.result.current
+        return c and (c.kind .. ':' .. tostring(c.quests[1] and c.quests[1].id)) or 'nil'
+      end
+      function InRoute(id)
+        for _, s in ipairs(SF.lastRoute or {}) do for _, q in ipairs(s.quests or {}) do if q.id == id then return true end end end
+        return false
+      end
+    """
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + setup + """
+      StigfinnarenDB.zoneMode = true
+      local A, B = 1, 2
+      -- you're on A's mobs, B's NPC is 60 yards off; B gets done
+      AT = { [A .. 'QC'] = 10, [A .. 'QT'] = -900, [B .. 'QC'] = 300, [B .. 'QT'] = 60 }
+      QUESTLOG = { Entry(A), Entry(B) }
+      SF.Refresh(); RunTimers(); SF.Refresh(); RunTimers()
+      BEFORE = Now():gsub(':' .. A .. '$', ':A')
+      -- done, but far away: no reason to leave what you're doing
+      AT[B .. 'QT'] = 700
+      QUESTLOG = { Entry(A), Entry(B, true) }
+      SF.Refresh(); RunTimers()
+      FARAWAY = Now():gsub(':' .. A .. '$', ':A')
+      -- its NPC is next to you: now; and it stays while you're a little further off
+      AT[B .. 'QT'] = 60
+      SF.Refresh(); RunTimers()
+      NEAR = Now():gsub(':' .. B .. '$', ':B')
+      AT[B .. 'QT'] = 150
+      SF.Refresh(); RunTimers()
+      KEEP = Now():gsub(':' .. B .. '$', ':B')
+      -- Later on a quest in your log: it stays away
+      AT = { [A .. 'QC'] = 10, [A .. 'QT'] = 900, [B .. 'QC'] = 300, [B .. 'QT'] = 60 }
+      QUESTLOG = { Entry(A), Entry(B, true) }
+      StigfinnarenChar.later[B] = true
+      SF.Refresh(); RunTimers()
+      LATER = tostring(InRoute(A)) .. '/' .. tostring(InRoute(B))
+    """)
+    print("        before %s | done, 60 yd: %s | 700 yd: %s | later: %s"
+          % (g.BEFORE, g.NEAR, g.FARAWAY, g.LATER))
+    check(g.NEAR == "turnin:B", "a finished quest whose NPC is next to you is the Now step (%s)" % g.NEAR)
+    check(g.KEEP == "turnin:B", "and it stays the Now step a little further off (%s)" % g.KEEP)
+    check(g.FARAWAY == "do:A", "a finished quest far away doesn't pull you off what you're doing (%s)" % g.FARAWAY)
+    check(g.LATER == "true/false", "Later works on a quest in your log in Zone mode (%s)" % g.LATER)
+
+    # two finished quests: the one whose NPC you walk past goes first, one out of the way doesn't
+    lua.execute("""
+      StigfinnarenChar.later[2] = nil
+      AT = { ['1QC'] = 3000, ['1QT'] = 3000, ['2QT'] = 110, ['3QT'] = 900 }
+      QUESTLOG = { Entry(1), Entry(2, true), Entry(3, true) }
+      SF.Refresh(); RunTimers(); FIRST = Now()
+      AT['3QT'] = -60
+      SF.Refresh(); RunTimers(); ASIDE = Now()
+      AT['3QT'] = 50
+      SF.Refresh(); RunTimers(); PASSING = Now()
+    """)
+    check(g.FIRST == "turnin:2" and g.ASIDE == "turnin:2" and g.PASSING == "turnin:3",
+          "a finished quest whose NPC you walk past is handed in in passing, one behind you waits (%s, %s, %s)"
+          % (g.FIRST, g.ASIDE, g.PASSING))
+
+    # a friend's hand-in you have no part in: once you've been there you go on, and aren't called back
+    ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    kal = make_player(tug, "PLAYER_NAME = 'Kalle'")
+    for name, lua in (("Rasmus", ras), ("Kalle", kal)):
+        lua.execute(LEVEL21 + setup + """
+          StigfinnarenDB.zoneMode = true
+          AT = { ['1QC'] = 3000, ['1QT'] = 3000, ['2QT'] = 500 }
+          QUESTLOG = { Entry(1)%s }
+          PARTY = { '%s' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()
+        """ % ((", Entry(2, true)", "Kalle") if name == "Rasmus" else ("", "Rasmus")))
+    def walk(d):
+        kal.execute("AT['2QT'] = %d" % d)
+        for _ in range(3):
+            pump({"Rasmus": ras, "Kalle": kal})
+            for lua in (ras, kal):
+                lua.execute("SF.Refresh(); RunTimers()")
+        return kal.eval("Now()")
+    went = [walk(d) for d in (40, 100, 40, 100, 300)]
+    check(len(set(went)) == 1 and went[0] == "do:1",
+          "group: a friend's hand-in you've been at doesn't call you back and forth (%s)" % ", ".join(went))
+
+    # the highest level leads, whoever is party leader; the same level: the party leader
+    lua.execute("""
+      local GP, keep = SF.Group, SF.Group.members
+      GP.members = { Anna = { level = 29 }, Kalle = { level = 33 }, Olle = { level = 33 } }
+      LEADS = table.concat({ GP.Planner('Me', 'Anna', 32), GP.Planner('Me', 'Olle', 32), GP.Planner('Me', 'Anna', 34),
+        GP.Planner('Me', 'Me', 33), GP.Planner('Me', 'Me', 29) }, ',')
+      GP.members = keep
+    """)
+    check(lua.eval("LEADS") == "Kalle,Olle,Me,Me,Kalle", "group: the highest level always leads the route (%s)" % lua.eval("LEADS"))
+    ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    kal = make_player(tug, "PLAYER_NAME = 'Kalle'")
+    for lua, other in ((ras, "Kalle"), (kal, "Rasmus")):
+        lua.execute(LEVEL21 + setup + ("PLAYER.level = 24" if lua is ras else "") + """
+          StigfinnarenDB.zoneMode = true
+          AT = { ['1QC'] = 500, ['2QC'] = 900, ['1QT'] = 3000, ['2QT'] = 3000 }
+          QUESTLOG = { Entry(1), Entry(2) }
+          PARTY = { '%s' }; LEADER = 'Kalle'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()
+        """ % other)
+    for _ in range(4):
+        pump({"Rasmus": ras, "Kalle": kal})
+        for lua in (ras, kal):
+            lua.execute("SF.Refresh(); RunTimers()")
+    lead = (ras.eval("tostring(SF.lastPlanInput.planner)"), kal.eval("tostring(SF.lastPlanInput.planner)"))
+    check(lead == ("Rasmus", "Rasmus"), "group: level 24 leads though level 21 is party leader (%s, %s)" % lead)
+    # the leader's step for a quest can have another id than yours: still followed, in that order
+    kal.execute("""
+      SF.Group.plan = { from = 'Rasmus', ids = { 'other:QC:2', 'other:QC:1' }, at = SF.Group.now() }
+      SF.Replan(); RunTimers()
+    """)
+    check(kal.eval("Now()") == "do:2", "group: the leader's order holds when a quest is another step for you (%s)" % kal.eval("Now()"))
+
+    # each has a kill quest the other lacks, in the same place: nobody waits for the other
+    ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+    kal = make_player(tug, "PLAYER_NAME = 'Kalle'")
+    for lua, mine, theirs, other in ((ras, 1, 2, "Kalle"), (kal, 2, 1, "Rasmus")):
+        lua.execute(LEVEL21 + setup + """
+          StigfinnarenDB.zoneMode = true
+          AT = { ['%dQC'] = 60, ['%dQC'] = 10, ['1QT'] = 900, ['2QT'] = 900 }
+          QUESTLOG = { Entry(%d) }
+          PARTY = { '%s' }; LEADER = 'Kalle'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()
+        """ % (mine, theirs, mine, other))
+    for _ in range(4):
+        pump({"Rasmus": ras, "Kalle": kal})
+        for lua in (ras, kal):
+            lua.execute("SF.Refresh(); RunTimers()")
+    both = (ras.eval("Now()"), kal.eval("Now()"), ras.eval("tostring(InRoute(2))"))
+    check(both == ("do:1", "do:2", "true"),
+          "group: your own kills go before helping with a friend's in the same place (%s, %s, theirs in route %s)" % both)
+
+    # a group: yours is done, your friend's isn't - yours still goes in when you're next to the NPC
+    for shared in ("false", "true"):
+        ras = make_player(tug, "PLAYER_NAME = 'Rasmus'")
+        kal = make_player(tug, "PLAYER_NAME = 'Kalle'")
+        players = {"Rasmus": ras, "Kalle": kal}
+        for name, lua in players.items():
+            done = "true" if name == "Kalle" else "false"
+            lua.execute(LEVEL21 + setup + """
+              StigfinnarenDB.zoneMode = true; StigfinnarenDB.sharedOnly = %s
+              AT = { ['1QC'] = 10, ['1QT'] = -900, ['2QC'] = 300, ['2QT'] = 60 }
+              QUESTLOG = { Entry(1), Entry(2, %s) }
+              PARTY = { '%s' }; LEADER = 'Rasmus'; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers()
+            """ % (shared, done, "Kalle" if name == "Rasmus" else "Rasmus"))
+        for _ in range(4):
+            pump(players)
+            for lua in players.values():
+                lua.execute("SF.Refresh(); RunTimers()")
+        r, k = ras.eval("Now()"), kal.eval("Now()")
+        print("        group, shared only %s: Rasmus (not done) %s | Kalle (done) %s" % (shared, r, k))
+        check(k == "turnin:2" and r != "turnin:2",
+              "group: the one who is done hands in, the other goes on (shared only %s: %s / %s)" % (shared, r, k))
+
+
+def objective_place_test(tug):
+    print("\n24m2) Where to go for an objective: its own mobs before cloth, shops and chests")
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute("""
+      SF = ADDON_NS
+      -- mob 1: the quest's own; mob 2: drops cloth in eight zones; object 1: chests in eight zones; mob 3: a shop
+      local all = {}
+      for a = 1, 8 do all[a] = { { 50, 50 } } end
+      local npc = { [1] = { [1] = { { 10, 10 } } }, [2] = all, [3] = { [1] = { { 90, 90 } } } }
+      local item = { [1] = { npcDrops = { 1 } }, [2] = { npcDrops = { 2 } }, [3] = { objectDrops = { 1 } }, [4] = { vendors = { 3 } } }
+      local OBJ
+      local fake = setmetatable({
+        HasQuestie = function() return true end,
+        UiMapForArea = function(a) return a end,
+        World = function(m, x, y) return m * 10000 + x * 10, y * 10, 0 end,
+        Npc = function(id, f) if f == 'spawns' then return npc[id] end end,
+        Object = function(id, f) if f == 'spawns' then return all end end,
+        Item = function(id, f) return item[id][f] end,
+        Questie = function(id, f) if f == 'objectives' then return OBJ end end,
+        LogQuest = function() return nil end,
+        Distance = function(a, b) return math.abs(a.wx - b.wx) end,
+      }, { __index = SF.Game })
+      local function where(...)
+        SF.Locate.Clear()
+        local items = {}
+        for _, i in ipairs({ ... }) do items[#items + 1] = { i } end
+        OBJ = { nil, nil, items }
+        local q = { id = 1, kind = 'QC' }
+        local p = SF.Locate.Point({ kind = 'do', quests = { q }, todoQuests = { q } }, nil, fake)
+        if not p then return 'none' end
+        local x = p.wx % 10000
+        return x == 100 and 'mob' or x == 900 and 'shop' or 'anywhere'
+      end
+      PLACES = table.concat({ where(2, 1), where(3, 1), where(4, 1), where(4, 2), where(3, 4), where(3), where(2) }, ',')
+    """)
+    check(g.PLACES == "mob,mob,mob,anywhere,shop,anywhere,anywhere",
+          "the quest's own mobs come first; chests all over the world only when it's all there is (%s)" % g.PLACES)
+    lua.execute("""
+      local who = { [1] = 7, [2] = 7, [3] = 8 }
+      local fake = { Npc = function(id, f) return f == 'name' and 'N' .. id or nil end,
+                     Questie = function(id) return { { who[id] } } end }
+      ONE = tostring(SF.Story.OnePerson({ ids = { 1, 2 } }, fake)) .. '/' .. tostring(SF.Story.OnePerson({ ids = { 1, 2, 3 } }, fake))
+    """)
+    check(g.ONE == "true/false", "a chain with one person all the way (a collection) is no zone story (%s)" % g.ONE)
+
+
+def dungeon_quest_test(tug):
+    print("\n24m3) Zone mode: dungeon quests close by, and a dungeon before you leave the area")
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF = ADDON_NS
+      StigfinnarenDB.zoneMode = true
+      local G = SF.Game
+      -- quests 1 and 2: dungeon 77, taken from someone D yards away; 3: too high; 4: an ordinary quest, far off
+      D, FAR4, DUNGEON = 100, 9000, { [1] = 77, [2] = 77, [3] = 77 }
+      LVL = { [1] = 21, [2] = 22, [3] = 40, [4] = 21 }
+      local dz, take, lvl, name, area, you = G.QuestDungeonZone, G.CanTake, G.QuestLevel, G.QuestName, G.AreaName, SF.Search.ForYou
+      G.QuestDungeonZone = function(id) if LVL[id] then return DUNGEON[id] end return dz(id) end
+      G.CanTake = function(id, l) if LVL[id] then return not G.LogQuest(id) end return take(id, l) end
+      G.QuestLevel = function(id) return LVL[id] or lvl(id) end
+      G.QuestName = function(id, d) return LVL[id] and 'Q' .. id or name(id, d) end
+      G.AreaName = function(a) return a == 77 and 'The Hole' or area(a) end
+      G.QuestieDoable = function() return true end
+      SF.Search.ForYou = function(id, p, q) return LVL[id] and true or you(id, p, q) end
+      local real = SF.Locate.Point
+      SF.Locate.Point = function(step, ref, Game)
+        local q = step.quests and step.quests[1]
+        if q and LVL[q.id] then
+          if DUNGEON[q.id] and q.kind == 'QC' then return nil end
+          local x, y, inst = Game.PlayerWorld()
+          return { wx = x + (q.id == 4 and FAR4 or D), wy = y, inst = inst, map = q.id == 4 and -1 or Game.PlayerMap(), radius = 0 }
+        end
+        return real(step, ref, Game)
+      end
+      SF.NextZone.list, SF.NextZone.dungeon = SF.NextZone.list or {}, { [77] = { 1, 2, 3 } }
+      local function E(id) return { title = 'Q' .. id, level = 21, id = id, objectives = { { 'x: 0/5', 'monster', false } } } end
+      local function cards()
+        SF.Refresh(); RunTimers()
+        local t = {}
+        for _, s in ipairs(SF.UI.extra.suggestions or {}) do
+          if tostring(s.id):find('^dungeontake') or tostring(s.id):find('^dungeonleave') then t[#t + 1] = s.title .. ' ' .. s.text:gsub('^.-min%. ', '') end
+        end
+        return table.concat(t, ' || ')
+      end
+      QUESTLOG = { E(4) }; CLOSE = cards()
+      D = 2000; AWAY = cards()
+      QUESTLOG = { E(1), E(4) }; LEAVE = cards()
+      FAR4 = 200; STAY = cards()
+      FAR4 = 9000; StigfinnarenDB.dungeons = false; OFF = cards(); StigfinnarenDB.dungeons = true
+      SF.UI.onDismiss('dungeonleave77'); GONE = cards()
+      local inf
+      for _, s in ipairs(SF.lastRoute or {}) do if s.kind == 'do' and s.quests[1].id == 1 then inf = SF.UI.extra.info[s] end end
+      INSIDE = inf and inf.reasons and inf.reasons[1]
+    """)
+    errors = [m for m in g.PRINTED.values() if "Error in" in m]
+    check(not errors, "no errors" + ("" if not errors else ": " + errors[0]))
+    check(g.CLOSE == "2 dungeon quests close by: The Hole Take Q1, Q2.", "dungeon quests next to you, at any group size, not those far above you (%s)" % g.CLOSE)
+    check(g.AWAY == "", "not when they are far away (%s)" % g.AWAY)
+    check(g.LEAVE.startswith("Before you leave: The Hole 1 quest for it in your log.") and "Not taken yet: Q2." in g.LEAVE,
+          "the route leaves the area with a dungeon quest undone: said first (%s)" % g.LEAVE)
+    check(g.STAY == "" and g.OFF == "" and g.GONE == "", "quiet while there is more to do here, with the option off and after Later (%s|%s|%s)" % (g.STAY, g.OFF, g.GONE))
+    check(g.INSIDE == "inside The Hole", "a dungeon quest's step says where it is done (%s)" % g.INSIDE)
+
+
+def story_test(tug):
+    print("\n24n) Zone mode: the zone's story: chapters, dots, and on to the next zone")
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF = ADDON_NS
+      local S = SF.Story
+      -- 1 > 2 > 3 (one name), 4 on its own, 5 > 6 > 7 where 7 needs level 40, 8 > 9 > 10 for another faction,
+      -- 3 leads to 11 in another zone by a breadcrumb; 21 and 22 can't both be done
+      local Q = {
+        [1] = { name = 'The Lost Mine', zoneOrSort = 1, questLevel = 20 },
+        [2] = { name = 'The Lost Mine', zoneOrSort = 1, questLevel = 21, preQuestSingle = { 1 } },
+        [3] = { name = 'The Lost Mine', zoneOrSort = 1, questLevel = 22, preQuestSingle = { 2 }, breadcrumbForQuestId = 11 },
+        [4] = { name = 'Alone', zoneOrSort = 1, questLevel = 20 },
+        [5] = { name = 'Wolves', zoneOrSort = 1, questLevel = 18, nextQuestInChain = 6 },
+        [6] = { name = 'More Wolves', zoneOrSort = 1, questLevel = 19 },
+        [7] = { name = 'The Pack Leader', zoneOrSort = 1, questLevel = 42, preQuestGroup = { 6 }, requiredLevel = 40 },
+        [8] = { name = 'H', zoneOrSort = 1 }, [9] = { name = 'H', zoneOrSort = 1, preQuestSingle = { 8 } },
+        [10] = { name = 'H', zoneOrSort = 1, preQuestSingle = { 9 } },
+        [11] = { name = 'Report Abroad', zoneOrSort = 2, questLevel = 24 },
+      }
+      local LOG, DONE = {}, {}
+      local Game = {
+        Questie = function(id, f) return Q[id] and Q[id][f] end, QuestName = function(id) return Q[id] and Q[id].name end,
+        UiMapForArea = function(a) return 100 + a end, AllQuestIds = function() local t = {} for i = 1, 11 do t[i] = i end return t end,
+        LogQuest = function(id) return LOG[id] end, IsCompleted = function(id) return DONE[id] == true end,
+        ExclusiveDone = function() return false end, RequiredLevel = function(id) return Q[id].requiredLevel end,
+        MissingPre = function(id)
+          for _, f in ipairs({ 'preQuestSingle', 'preQuestGroup' }) do
+            for _, p in ipairs(Q[id][f] or {}) do if not DONE[p] then return { any = { p } } end end
+          end
+        end,
+      }
+      local o = { level = 21, forYou = function(id) return id < 8 or id > 10 end }
+      local realData = S.data
+      for _ = 1, 400 do RunTickers(1) end   -- the real scan is over
+      S.data = nil; S.Scan(Game); for _ = 1, 10 do RunTickers(1) end
+      SCANNED = tostring(S.data ~= nil and S.data ~= realData)
+      local function text()
+        local t = {}
+        for _, st in ipairs(S.Zone(101, Game, o)) do
+          t[#t + 1] = st.title .. ' ' .. st.done .. '/' .. st.total .. ' ' .. st.state .. (st.next and (' ' .. st.next.action .. ' ' .. st.next.id) or st.level and (' ' .. st.level) or '')
+        end
+        return table.concat(t, ' | ')
+      end
+      FRESH = text()
+      LOG[2] = { complete = false }; DONE[5] = true; DONE[6] = true
+      MID = text()
+      LOG[2] = { complete = true }
+      READY = text()
+      ORDER = table.concat(S.Chains(101, Game, o.forYou)[1].ids, ',')
+      S.Set(realData)
+    """)
+    print("        " + g.FRESH + "\n        " + g.MID + "\n        " + g.READY + "\n        order " + g.ORDER)
+    check(g.FRESH == "The Lost Mine 0/4 take Take 1 | Wolves 0/3 take Take 5" or
+          g.FRESH == "The Lost Mine 0/4 take Take 1 | The Pack Leader 0/3 take Take 5",
+          "chains of three or more in the zone, named, where to start; not single quests or the other faction's")
+    check(g.MID.startswith("The Lost Mine 1/4 active Do 2 | ") and g.MID.endswith("2/3 wait 40"),
+          "how far you are: what came before is behind you; the level a chain goes on at")
+    check("active Hand in 2" in g.READY, "a finished quest in a chain: hand in")
+    check(g.ORDER == "1,2,3,11", "in order, and on into the next zone (%s)" % g.ORDER)
+
+    # the main story: zone 1 has two big chains and a small one, a level 60 chain, and a same-person chain
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF = ADDON_NS
+      local S = SF.Story
+      for _ = 1, 400 do RunTickers(1) end
+      Q, NPC = {}, {}
+      local id = 0
+      -- a chain of n quests in a zone, `people` different npcs, the last one ending in zone `to`
+      local function chain(name, zone, level, n, people, to, boss)
+        local first = id + 1
+        for k = 1, n do
+          id = id + 1
+          local a, b = zone * 1000 + first * 10 + (k - 1) % people, zone * 1000 + first * 10 + k % people
+          NPC[a] = NPC[a] or { name = 'N' .. a, spawns = { [zone] = {} } }
+          NPC[b] = NPC[b] or { name = 'N' .. b, spawns = { [zone] = {} } }
+          if k == n and to then b = 900000 + id; NPC[b] = { name = 'Far', spawns = { [to] = {} } } end
+          Q[id] = { name = name, zoneOrSort = zone, questLevel = level, startedBy = { { a } }, finishedBy = { { b } },
+                    preQuestSingle = k > 1 and { id - 1 } or nil }
+          if boss and k == n then NPC[800000 + id] = { name = 'Boss', rank = 1 }; Q[id].objectives = { { { 800000 + id } } } end
+        end
+        return first
+      end
+      FIRST = {}
+      FIRST.big = chain('The Big One', 1, 24, 8, 6, 2, true)
+      FIRST.early = chain('The Early One', 1, 20, 7, 6)
+      FIRST.small = chain('Small', 1, 20, 3, 2)
+      FIRST.raid = chain('Raid', 1, 60, 12, 9)
+      FIRST.same = chain('Over and Over', 1, 21, 14, 1)
+      FIRST.next = chain('Next Zone', 2, 30, 8, 5)
+      FIRST.back = chain('Back Again', 3, 15, 9, 5)
+      FIRST.city = chain('Town', 4, 28, 9, 5)
+      LOG, DONE = {}, {}
+      local realG = SF.Game
+      Fake = {
+        Questie = function(i, f) return Q[i] and Q[i][f] end, QuestName = function(i) return Q[i] and Q[i].name end,
+        Npc = function(i, f) return NPC[i] and NPC[i][f] end,
+        UiMapForArea = function(a) return 100 + a end, AllQuestIds = function() local t = {} for i = 1, id do t[i] = i end return t end,
+        LogQuest = function(i) return LOG[i] end, IsCompleted = function(i) return DONE[i] == true end,
+        ExclusiveDone = function() return false end, RequiredLevel = function() end,
+        MissingPre = function(i) local p = Q[i].preQuestSingle if p and not DONE[p[1]] then return { any = p } end end,
+      }
+      local o = { level = 25, forYou = function() return true end, city = function(n) return n == 'Zone 4' end,
+                  zoneName = function(m) return 'Zone ' .. (m - 100) end }
+      S.data = nil; S.Scan(Fake); for _ = 1, 10 do RunTickers(1) end
+      local t = {}
+      for _, c in ipairs(S.Arc(101, Fake, o.forYou)) do t[#t + 1] = c.title end
+      ARC = table.concat(t, ' > ')
+      local function told(pick)
+        local r = S.Told(101, Fake, o, pick)
+        return (r.now and r.now.title or '-') .. ' ' .. tostring(r.n) .. '/' .. #r.chapters .. ' side ' .. #r.side .. (r.done and ' done' or '')
+      end
+      TOLD = told()
+      PICK = told(FIRST.small)
+      for i = FIRST.early, FIRST.early + 6 do DONE[i] = true end
+      TOLD2 = told()
+      for i = FIRST.big, FIRST.big + 7 do DONE[i] = true end
+      TOLD3 = told()
+      local on = S.Onward(101, Fake, o)
+      ONWARD = on and on.name or 'nil'
+      local on2 = S.Onward(101, Fake, { level = 25, forYou = o.forYou, city = o.city, zoneName = o.zoneName,
+                                        leads = { { id = 5, name = 'Go West', map = 102 } } })
+      ONWARD2 = on2.name .. ' by ' .. on2.quest.name
+      -- a zone whose quests are still too hard comes after one with quests you can do; with levels
+      -- left to gain in this zone (its story isn't told) it can be the next one
+      local hard = chain('Hard', 5, 28, 9, 5)
+      for i = hard, hard + 8 do Q[i].requiredLevel = 23 end
+      local easy = chain('Easy', 6, 22, 9, 5)
+      Fake.RequiredLevel = function(i) return Q[i].requiredLevel end
+      S.data = nil; S.Scan(Fake); for _ = 1, 10 do RunTickers(1) end
+      local function onto(level)
+        local r = S.Onward(101, Fake, { level = level, forYou = o.forYou, zoneName = o.zoneName, skip = { [102] = true, [103] = true, [104] = true },
+                                        leads = { { id = 6, name = 'Too Soon', map = 105 } } })
+        return r and r.name or 'nil'
+      end
+      HARD_TOLD = onto(22) .. ', ' .. onto(25)
+      for i = FIRST.big, FIRST.big + 7 do DONE[i] = nil end
+      HARD_UNTOLD = onto(23)
+    """)
+    print("        %s | %s | pick: %s | %s | %s | on to %s, %s" % (g.ARC, g.TOLD, g.PICK, g.TOLD2, g.TOLD3, g.ONWARD, g.ONWARD2))
+    check(g.ARC == "The Early One > The Big One",
+          "a zone's chapters: its big chains, lowest level first; no raid chain, no repeats, no small ones (%s)" % g.ARC)
+    check(g.TOLD.startswith("The Early One 1/2") and g.TOLD2.startswith("The Big One 2/2") and g.TOLD3.endswith("done")
+          and g.TOLD3.startswith("- "), "chapter by chapter, then the zone is done")
+    check(g.PICK.startswith("Small "), "you can follow another story instead (%s)" % g.PICK)
+    check(g.ONWARD == "Zone 2" and g.ONWARD2 == "Zone 2 by Go West",
+          "it leads on: a zone of the next levels, not back, not a city; with the quest that takes you there")
+
+    check(g.HARD_TOLD == "Zone 6, Zone 5" and g.HARD_UNTOLD == "Zone 5",
+          "the next zone has quests you can do at your level (told at 22, 25: %s; 23 with story left: %s)" % (g.HARD_TOLD, g.HARD_UNTOLD))
+
+    # in the window: only in Zone mode, between XP / hour and Now; a click on a dot, the other stories, off
+    lua = make_player(tug)
+    g = lua.globals()
+    lua.execute(LEVEL21 + """
+      SF = ADDON_NS
+      SF.Refresh(); RunTimers()
+      local S = SF.Story
+      STORY_TUG = tostring(S.section:IsShown())
+      local map = SF.Game.ZoneMap(SF.Game.PlayerMap())
+      local x, y, inst = SF.Game.PlayerWorld()
+      S.data = S.data or {}
+      local function st(key, title, done, total, state, kind)
+        local steps = {}
+        for k = 1, total do steps[k] = { id = key * 100 + k, name = title, state = k <= done and 'done' or k == done + 1 and kind or 'later' } end
+        return { key = key, title = title, done = done, total = total, state = state, steps = steps,
+                 next = kind and { id = key * 100 + done + 1, name = title, kind = kind == 'take' and 'QA' or 'QC' } or nil }
+      end
+      local one, two, side = st(1, 'One', 2, 5, 'active', 'do'), st(2, 'Two', 0, 4, 'take', 'take'), st(3, 'Side', 0, 3, 'take', 'take')
+      DONE_ALL = false
+      S.Told = function(m, G, o, pick)
+        STORY_MAP = tostring(m == map)
+        if DONE_ALL then one.next, two.next = nil, nil; return { chapters = { one, two }, side = { side }, done = true } end
+        if pick == 3 then return { chapters = { one, two }, side = { side }, now = side, picked = true } end
+        return { chapters = { one, two }, side = { side }, n = 1, now = one }
+      end
+      S.Onwards = function() return { { map = 9, name = 'Elsewhere', fits = 12, quest = { id = 901, name = 'The Road' } }, MORE } end
+      local real = SF.Locate.Point
+      SF.Locate.Point = function(step, ref, Game)
+        local id = step.quests and step.quests[1] and step.quests[1].id
+        if id == 103 or id == 201 or id == 901 then return { wx = x + 300, wy = y, inst = inst, map = map, radius = 0 } end
+        return real(step, ref, Game)
+      end
+      StigfinnarenDB.zoneMode = true
+      SF.Refresh(); RunTimers()
+      local b = S.box
+      local function words() return table.concat({ b.zone.right:GetText(), b.title.t:GetText(), b.title.right:GetText(), b.what.t:GetText(), b.next.t:GetText(), b.next.right:GetText() }, ' | ') end
+      local function dots() local n = 0 for _, d in ipairs(b.dots) do if d:IsShown() then n = n + 1 end end return n end
+      WORDS, DOTS = words(), dots()
+      HEADS = table.concat({ S.head:GetText(), SF.UI.headNow:GetText(), SF.UI.headNext:GetText(), SF.UI.headSugg:GetText() }, ', ')
+      for _, d in ipairs(b.dots) do d:GetScript('OnEnter')(d); d:GetScript('OnLeave')(d) end
+      b.dots[3]:GetScript('OnClick')(b.dots[3]); SF.Refresh(); RunTimers()
+      STORY_GOAL = tostring(SF.Map.goal and SF.Map.goal.id)
+      b.dots[3]:GetScript('OnClick')(b.dots[3])
+      STORY_NOGOAL = tostring(SF.Map.goal and SF.Map.goal.id)
+      b.dots[1]:GetScript('OnClick')(b.dots[1])
+      STORY_DONEDOT = tostring(SF.Map.goal and SF.Map.goal.id)
+      local h = S.section:GetHeight()
+      b.next:GetScript('OnClick')(b.next); LISTED = tostring(S.section:GetHeight() > h) .. ' ' .. tostring(b.rows[1].t:GetText())
+      b.rows[1]:GetScript('OnClick')(b.rows[1]); RunTimers()
+      SF.Refresh(); RunTimers(); PICKED = words()
+      StigfinnarenChar.storyPick = nil
+      -- a quest you're on: its first objective that isn't done
+      QUESTLOG = { { title = 'One', level = 20, id = 103, objectives = { { 'a: 5/5', 'monster', true }, { 'b: 1/5', 'monster', false } } } }
+      SF.Refresh(); RunTimers()
+      OBJECTIVE = b.what.t:GetText()
+      -- an empty log: the route takes the story's next quest; all told: the quest that leads on
+      QUESTLOG = {}
+      SF.Refresh(); RunTimers()
+      local function now() local c = SF.UI.result.current return c and (c.kind .. ':' .. tostring(c.quests[1] and c.quests[1].id)) or 'nil' end
+      TAKE = now()
+      local said = 0
+      local realPrint = SF.Print
+      SF.Print = function(t) if tostring(t):find('is told') then said = said + 1 end return realPrint(t) end
+      DONE_ALL = true
+      SF.Refresh(); RunTimers(); SF.Refresh(); RunTimers()
+      LEAD, ALLDONE, SAID = now(), words(), said
+      -- two zones to go to: nothing is chosen for you; a click chooses, the same again undoes it
+      MORE = { map = 8, name = 'Quiet Place', fits = 9 }
+      local function redo() NOW = NOW + 11; SF.Refresh(); RunTimers(); SF.Refresh(); RunTimers() end
+      local function zones() local t = {} for _, r in ipairs(b.rows) do if r:IsShown() and r.zone then t[#t + 1] = r.t:GetText() .. ' ' .. r.right:GetText() end end return table.concat(t, ', ') end
+      redo()
+      ASK_NOW, ASK_ROWS, ASK_NEXT, ASK_EMPTY = now(), zones(), b.next.t:GetText(), tostring(SF.UI.emptyTitle)
+      for _, r in ipairs(b.rows) do if r:IsShown() then r:GetScript('OnEnter')(r) end end
+      b.rows[2]:GetScript('OnClick')(b.rows[2]); redo()
+      CHOSE_NOW, CHOSE, CHOSE_ROWS, CHOSE_EMPTY = now(), words(), zones(), tostring(SF.UI.emptyTitle)
+      b.next:GetScript('OnClick')(b.next)
+      b.rows[1]:GetScript('OnClick')(b.rows[1]); redo()
+      CHANGED = now()
+      b.next:GetScript('OnClick')(b.next)
+      b.rows[1]:GetScript('OnClick')(b.rows[1]); redo()
+      UNDONE = zones()
+      MORE = nil; redo()
+      StigfinnarenChar.later[901] = true
+      SF.Refresh(); RunTimers()
+      LATERED = now()
+      SF.SetOption('story', false)
+      SF.Refresh(); RunTimers()
+      STORY_OFF = tostring(S.section:IsShown())
+      -- a cave's own map counts as its zone
+      local realInfo = C_Map.GetMapInfo
+      C_Map.GetMapInfo = function(id) return id == 5 and { mapType = 5, parentMapID = 6 } or { mapType = 3, parentMapID = 7 } end
+      CAVE = SF.Game.ZoneMap(5)
+      C_Map.GetMapInfo = realInfo
+    """)
+    print("        %s (%s dots) | goal %s, %s, %s | listed %s\n        picked: %s\n        take %s | lead %s: %s (said %s) | later %s"
+          % (g.WORDS, g.DOTS, g.STORY_GOAL, g.STORY_NOGOAL, g.STORY_DONEDOT, g.LISTED, g.PICKED, g.TAKE, g.LEAD, g.ALLDONE, g.SAID, g.LATERED))
+    check(g.STORY_TUG == "false" and g.STORY_MAP == "true" and g.STORY_OFF == "false", "the box shows in Zone mode only, and can be turned off")
+    check(g.WORDS.startswith("chapter 1 of 2 | One | quest 3 of 5 | ") and g.WORDS.endswith("Then: Two | +1 more") and g.DOTS == 5,
+          "chapter, title, how far, what to do, what comes after; a dot per quest")
+    check(g.HEADS == "Zone story, Now, Next, Suggestions", "every part of the window has a heading (%s)" % g.HEADS)
+    check(g.STORY_GOAL == "story:103" and g.STORY_NOGOAL == "nil" and g.STORY_DONEDOT == "nil", "a click on a dot: the arrow; again: the route; a done one: nothing")
+    check(g.LISTED == "true Side" and g.PICKED.startswith("side story | Side | 3 quests"), "the other stories: listed, and followed on a click")
+    check(g.OBJECTIVE == "b: 1/5", "a quest you're on: what is left to do in it (%s)" % g.OBJECTIVE)
+    check(g.TAKE == "accept:201", "nothing left in the log here: the route takes the story's next quest (%s)" % g.TAKE)
+    check(g.LEAD == "accept:901" and "Take The Road to Elsewhere" in g.ALLDONE and g.SAID == 1,
+          "the zone's story is told: said once, and the route goes on to the next zone (%s)" % g.LEAD)
+    print("        choose: now %s | %s | %s | %s; chose: %s | %s; changed: %s" % (g.ASK_NOW, g.ASK_ROWS, g.ASK_NEXT, g.ASK_EMPTY, g.CHOSE_NOW, g.CHOSE, g.CHANGED))
+    check(g.ASK_NOW != "accept:901" and g.ASK_ROWS == "Elsewhere 12 quests for you, Quiet Place 9 quests for you"
+          and g.ASK_NEXT == "Where do you want to go next?" and g.ASK_EMPTY == "Where to next?", "more zones to go to: you choose, nothing is chosen for you")
+    check(g.CHOSE_NOW != "accept:901" and "Go to Quiet Place" in g.CHOSE and g.CHOSE.endswith("change zone") and g.CHOSE_ROWS == ""
+          and g.CHOSE_EMPTY == "nil", "your choice holds, and the list folds")
+    check(g.CHANGED == "accept:901" and g.UNDONE == g.ASK_ROWS, "you can change it, or undo it")
+    check(g.LATERED != "accept:901", "Later on it: it is not asked again (%s)" % g.LATERED)
+    check(g.CAVE == 6, "inside a cave it is still the zone's story")
 
 
 def questie_flip_test(tug):
@@ -3446,16 +4019,7 @@ def social_group_test(tug):
       SOLO = SF.Game.GroupSize() == 1 and StigfinnarenDB.solo == true and not SF.Group.Active()
       SlashCmdList.STIGFINNAREN('solo'); RunTimers()
       AGAIN = SF.Game.GroupSize() == 3 and StigfinnarenDB.solo == false
-      -- the button in the window's group section does the same
-      local b = SF.UI.soloBtn
-      BTN1 = b:IsShown() and PlainText(b.label._text)
-      b:Click(); RunTimers()
-      BTN2 = PlainText(b.label._text) .. ' | ' .. PlainText(SF.UI.soloNote._text) .. ' | ' .. SF.UI.statusText
-      CLICK_SOLO = StigfinnarenDB.solo == true and SF.UI.secGroup:IsShown()
-      b:Click(); RunTimers()
-      CLICK_BACK = StigfinnarenDB.solo == false
       PARTY = {}; FireEvent('GROUP_ROSTER_UPDATE'); RunTimers(); SF.Refresh(); RunTimers()
-      NO_PARTY = not SF.UI.secGroup:IsShown()
       -- which TUG part: a line in the window
       GUIDE = PlainText(SF.UI.guideText._text)
       -- a dungeon quest (Questie files it under a dungeon): out of the route until you say yes
@@ -4015,10 +4579,6 @@ def social_group_test(tug):
     """)
     check(g.GONE and g.IN_LIST and g.BACK, "Later while grouped hides the quest now; Do now brings it back")
     check(g.GROUPED == 3 and g.SOLO and g.AGAIN, "/sf solo: a social group counts as no group, and back")
-    print("        button: " + str(g.BTN1) + " -> " + str(g.BTN2))
-    check(g.BTN1 == "Level solo" and g.BTN2 == "Share the route | Levelling on your own | on your own"
-          and g.CLICK_SOLO and g.CLICK_BACK and g.NO_PARTY,
-          "the window's group section has the solo button (and hides out of a group)")
     print("        " + str(g.GUIDE))
     check(str(g.GUIDE).startswith("Guide: ") and "-" in str(g.GUIDE)[7:12], "the window says which TUG part the step is from")
     print("        " + str(g.ASK))
@@ -4336,6 +4896,14 @@ def main():
         return pos.A1 < pos.D1 and pos.D1 < pos.T1 and pos.T1 < pos.A3 and pos.A3 < pos.D3 and pos.D3 < pos.T3
            and pos.A2 < pos.D2 and pos.D2 < pos.T2
       end
+      -- (which orders are allowed is the same every time: listed once)
+      local ORDERS = {}
+      do
+        local keys, all = {}, {}
+        for i, k in ipairs({ 'A1', 'D1', 'T1', 'A2', 'D2', 'T2', 'A3', 'D3', 'T3' }) do keys[i] = { key = k, i = i } end
+        perms(keys, #keys, all, {}, {})
+        for _, o in ipairs(all) do if ok(o) then ORDERS[#ORDERS + 1] = o end end
+      end
       WORST, WORSE_THAN_TUG, SUMR = 1, 0, 0
       for run = 1, 150 do
         local function r() return math.random(0, 1500) end
@@ -4348,9 +4916,11 @@ def main():
         local plan = Plan(st, {}, start)
         local got = Yards(plan.route, start)
         local best = math.huge
-        local all = {}
-        perms(st, #st, all, {}, {})
-        for _, o in ipairs(all) do if ok(o) then best = math.min(best, Yards(o, start)) end end
+        for _, order in ipairs(ORDERS) do
+          local o = {}
+          for k, x in ipairs(order) do o[k] = st[x.i] end
+          best = math.min(best, Yards(o, start))
+        end
         WORST = math.max(WORST, got / best); SUMR = SUMR + got / best
         if got > Yards(st, start) + 1 then WORSE_THAN_TUG = WORSE_THAN_TUG + 1 end
       end
@@ -4578,6 +5148,10 @@ def main():
     leftover_test()
     questie_flip_test(files)
     zone_mode_test(files)
+    zone_near_test(files)
+    objective_place_test(files)
+    dungeon_quest_test(files)
+    story_test(files)
     part_question_test(files)
     setup_test(files)
     guidelime_questie_test(files)

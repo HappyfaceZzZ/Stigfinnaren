@@ -82,8 +82,42 @@ local function finished(name, logQ)
   return false
 end
 
+-- Where an item comes from: its drops (mobs, objects) and whether that is anywhere at all: cloth
+-- or a crafted thing lies in chests all over the world, and a chest is no place to go for it.
+local ANYWHERE = 5     -- zones
+local itemCache = {}
+local function itemSource(item, Game)
+  local c = itemCache[item]
+  if c then return c end
+  c = { drops = {}, vendors = {} }
+  for _, npc in ipairs(Game.Item(item, "npcDrops") or {}) do addAll(c.drops, spawnsOf("npc", npc, Game)) end
+  c.mobs = #c.drops > 0
+  for _, ob in ipairs(Game.Item(item, "objectDrops") or {}) do addAll(c.drops, spawnsOf("obj", ob, Game)) end
+  local zones, n = {}, 0
+  for _, p in ipairs(c.drops) do
+    if p.map and not zones[p.map] then zones[p.map] = true; n = n + 1 end
+  end
+  c.anywhere = n > ANYWHERE
+  itemCache[item] = c
+  return c
+end
+-- the shops that sell it (your faction's)
+local function shops(item, Game)
+  local out = {}
+  local mine = Game.Player and (Game.Player() or {}).faction == "Horde" and "H" or "A"
+  local list = Game.Item(item, "vendors")
+  for _, npc in ipairs(type(list) == "table" and list or {}) do
+    local to = Game.Npc(npc, "friendlyToFaction")
+    if type(to) ~= "string" or to:find(mine, 1, true) then addAll(out, spawnsOf("npc", npc, Game)) end
+  end
+  return out
+end
+
+-- where to go for what's left of a quest: its own mobs, objects and drops first; then what drops
+-- in many zones; then what a shop sells. What only lies in chests here and there gives no place,
+-- unless it's all the quest asks for.
 local function objectivePoints(obj, Game, logQ)
-  local pts = {}
+  local pts, common, buy, chests, left = {}, {}, {}, {}, 0
   if type(obj) ~= "table" then return pts end
   local function name(kind, id, text)
     if type(text) == "string" and text ~= "" then return text end
@@ -99,8 +133,9 @@ local function objectivePoints(obj, Game, logQ)
   for _, o in ipairs(obj[3] or {}) do
     local item = o[1]
     if not finished(name("item", item, o[2]), logQ) then
-      for _, npc in ipairs(Game.Item(item, "npcDrops") or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
-      for _, ob in ipairs(Game.Item(item, "objectDrops") or {}) do addAll(pts, spawnsOf("obj", ob, Game)) end
+      local src = itemSource(item, Game)
+      if #src.drops == 0 then addAll(buy, shops(item, Game))
+      else addAll(not src.anywhere and pts or src.mobs and common or chests, src.drops) end
     end
   end
   for _, o in ipairs(obj[5] or {}) do
@@ -108,7 +143,11 @@ local function objectivePoints(obj, Game, logQ)
       for _, npc in ipairs(o[1] or {}) do addAll(pts, spawnsOf("npc", npc, Game)) end
     end
   end
-  return pts
+  if #pts > 0 then return pts end
+  if #common > 0 then return common end
+  if #buy > 0 then return buy end
+  for _, k in ipairs({ 1, 2, 3, 5 }) do left = left + #(obj[k] or {}) end
+  return left == 1 and chests or pts
 end
 
 local function nearest(pts, ref, Game)
@@ -196,6 +235,6 @@ end
 -- All spawn points of one NPC (used by Grind).
 function L.Spawns(npcId, Game) return spawnsOf("npc", npcId, Game) end
 
-function L.Clear() wipe(spawnCache) end
+function L.Clear() wipe(spawnCache); wipe(itemCache) end
 
 return L

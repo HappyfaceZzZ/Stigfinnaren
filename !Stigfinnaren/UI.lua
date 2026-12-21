@@ -125,6 +125,19 @@ local function sectionLabel(parent, label)
   return f
 end
 
+-- the heading of a section: its name, and in gray what it is (cut off before `right`)
+local function heading(parent, label, what, right)
+  local h = text(parent, 11, C.gold)
+  h:SetPoint("TOPLEFT", PAD, -5)
+  h:SetText(label)
+  h.what = text(parent, 10, C.muted)
+  h.what:SetPoint("BOTTOMLEFT", h, "BOTTOMRIGHT", 6, 0)
+  if right then h.what:SetPoint("RIGHT", right, "LEFT", -6, 0) else h.what:SetPoint("RIGHT", parent, "RIGHT", -PAD, 0) end
+  h.what:SetText(what)
+  return h
+end
+UI.Heading = heading
+
 -- a rounded "pill": left cap, stretched middle, right cap (media/pill.tga)
 local function pillParts(f, sub, inset, h)
   local cap = h / 2 - inset
@@ -540,53 +553,14 @@ function UI.Create()
   UI.guideLine:EnableMouse(true)
   UI.guideLine:SetScript("OnMouseUp", function() GameTooltip:Hide(); UI.ToggleGuideMenu() end)
 
-  -- group section: one line per friend
-  local gs = CreateFrame("Frame", nil, f)
-  UI.secGroup = gs
-  separator(gs)
-  local gl = sectionLabel(gs, "Group"); gl:SetPoint("TOPLEFT", PAD, -7)
-  UI.memberRows = {}
-  for i = 1, 4 do
-    local r = CreateFrame("Frame", nil, gs)
-    r:SetHeight(16)
-    r:SetPoint("TOPLEFT", PAD, -20 - (i - 1) * 17); r:SetPoint("TOPRIGHT", -PAD, -20 - (i - 1) * 17)
-    r.right = text(r, 10, C.muted, "NumberFontNormalSmall"); r.right:SetPoint("RIGHT"); r.right:SetJustifyH("RIGHT")
-    r.bar = statusBar(r, C.xp, 3); r.bar:SetWidth(50); r.bar:SetPoint("RIGHT", r.right, "LEFT", -8, 0)
-    r.left = text(r, 11, C.text); r.left:SetPoint("LEFT"); r.left:SetPoint("RIGHT", r.bar, "LEFT", -6, 0)
-    UI.memberRows[i] = r
-  end
-  -- level solo / share the route: for a group that's only social (same as /sf solo)
-  -- a quiet text link, not a button: it's a setting, not the next thing to do
-  UI.soloBtn = laterButton(gs, "Level solo")
-  UI.soloBtn:SetPoint("TOPRIGHT", -PAD + 6, -4)
-  for _, t in ipairs(UI.soloBtn.edge) do t:Hide() end
-  for _, t in ipairs(UI.soloBtn.fill) do t:Hide() end
-  UI.soloBtn.label:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
-  UI.soloBtn:HookScript("OnEnter", function(self) self.label:SetTextColor(C.gold[1], C.gold[2], C.gold[3]) end)
-  UI.soloBtn:HookScript("OnLeave", function(self) self.label:SetTextColor(C.muted[1], C.muted[2], C.muted[3]) end)
-  UI.soloBtn:SetScript("OnClick", function() SF.SetOption("solo", not StigfinnarenDB.solo) end)
-  UI.soloBtn:HookScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    if StigfinnarenDB.solo then
-      GameTooltip:AddLine("Share the route")
-      GameTooltip:AddLine("Level together: one route for everyone in the group with Stigfinnaren.", 1, 1, 1, true)
-    else
-      GameTooltip:AddLine("Level solo")
-      GameTooltip:AddLine("Only grouped for fun? Keep your own route; Later and the cards work as when you play alone.", 1, 1, 1, true)
-    end
-    GameTooltip:Show()
-  end)
-  UI.soloBtn:HookScript("OnLeave", function() GameTooltip:Hide() end)
-  UI.soloNote = text(gs, 11, C.muted)
-  UI.soloNote:SetPoint("TOPLEFT", PAD, -22)
-  gs:Hide()
+  -- the zone's story (Zone mode): a gold box, drawn by Story.lua
+  UI.secStory = SF.Story and SF.Story.Create(f) or nil
 
   -- "Now" section
   local now = CreateFrame("Frame", nil, f)
   UI.secNow = now
   separator(now)
-  local nl = sectionLabel(now, "Now"); nl:SetPoint("TOPLEFT", PAD, -7)
-  nl:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+  UI.headNow = heading(now, "Now", "do this first")
   local card = panel(now, T.surface, C.line)
   UI.card = card
   -- a thin bar on the left in the quest's color
@@ -636,8 +610,8 @@ function UI.Create()
   local nx = CreateFrame("Frame", nil, f)
   UI.secNext = nx
   separator(nx)
-  local sl = sectionLabel(nx, "Next"); sl:SetPoint("TOPLEFT", PAD, -7)
   UI.nextMeta = text(nx, 9, C.muted); UI.nextMeta:SetPoint("TOPRIGHT", -PAD, -7); UI.nextMeta:SetJustifyH("RIGHT")
+  UI.headNext = heading(nx, "Next", "your route after that", UI.nextMeta)
   UI.rows = {}
   for i = 1, UI.MAX_ROWS do
     local r = CreateFrame("Button", nil, nx)
@@ -670,7 +644,7 @@ function UI.Create()
   local sg = CreateFrame("Frame", nil, f)
   UI.secSugg = sg
   separator(sg)
-  local sgl = sectionLabel(sg, "Suggestions"); sgl:SetPoint("TOPLEFT", PAD, -7)
+  UI.headSugg = heading(sg, "Suggestions", "tips, you choose")
   UI.suggCards = {}
   for i = 1, UI.SUGG_MAX do
     local c = panel(sg, T.surface, C.line)
@@ -707,7 +681,7 @@ function UI.Create()
   separator(ad)
   local head = CreateFrame("Button", nil, ad)
   head:SetPoint("TOPLEFT", PAD, -4); head:SetPoint("TOPRIGHT", -PAD, -4); head:SetHeight(14)
-  UI.addonsLabel = sectionLabel(head, "Good to know"); UI.addonsLabel:SetPoint("LEFT")
+  UI.addonsLabel = text(head, 11, C.gold); UI.addonsLabel:SetText("Good to know"); UI.addonsLabel:SetPoint("LEFT")
   UI.addonsCount = text(head, 9, C.muted); UI.addonsCount:SetPoint("RIGHT"); UI.addonsCount:SetJustifyH("RIGHT")
   head:SetScript("OnClick", function()
     StigfinnarenDB.addonsCollapsed = not (StigfinnarenDB.addonsCollapsed ~= false)   -- folded until you open it
@@ -1264,62 +1238,6 @@ function UI.Render()
     .. (gpicked and SF.Colorize("  (picked)", C.gold) or "") .. SF.Colorize("  v", C.muted))
   if UI.guideMenu and UI.guideMenu:IsShown() then UI.FillGuideMenu() end
 
-  -- group
-  local members = x.members
-  local party = G.InRealParty and G.InRealParty()
-  local function soloButton(label)
-    UI.soloBtn.label:SetText(label)
-    UI.soloBtn:SetWidth(UI.soloBtn.label:GetStringWidth() + 12)
-    UI.soloBtn:SetShown(party and true or false)
-  end
-  UI.soloNote:Hide()
-  if members and #members > 0 then
-    soloButton("Level solo")
-    for i, row in ipairs(UI.memberRows) do
-      local m = members[i]
-      if m then
-        local name = SF.Colorize(m.name, C.text) .. SF.Colorize("  lvl " .. (m.level or "?"), C.muted)
-        if m.planner then name = name .. SF.Colorize("  leads", C.gold) end
-        if m.catchup then name = name .. SF.Colorize("  catching up", C.good) end
-        if m.ahead then name = name .. SF.Colorize(m.waits and "  waits" or "  ahead", C.gold) end
-        row.left:SetText(name)
-        local far = m.dist and m.dist > 100
-        local c = (m.dist == nil or far) and C.warn or C.muted
-        if m.part and m.part.name then
-          -- a split group: which part they're on and about how long it has left
-          -- (no XP bar then: the name needs the room)
-          row.right:SetText(string.format("%s, ~%d min", SF.Group.ShortPart(m.part.name, 18), math.max(1, math.ceil((m.part.secs or 0) / 60))))
-          c = C.muted
-          row.bar:SetWidth(1)
-          row.bar:SetAlpha(0)
-        else
-          row.right:SetText(m.dist and (SF.Num(m.dist) .. " yd") or m.zone or "other zone")
-          row.bar:SetWidth(50)
-          row.bar:SetAlpha(1)
-        end
-        row.right:SetTextColor(c[1], c[2], c[3])
-        row.bar:SetValue(m.frac or 0)
-        row:Show()
-      else
-        row:Hide()
-      end
-    end
-    local n = math.min(#members, #UI.memberRows)
-    UI.secGroup:SetHeight(20 + n * 17 + 4)
-    UI.secGroup:Show()
-  elseif party then
-    -- in a group without a shared route: you level solo, or nobody else has Stigfinnaren
-    for _, row in ipairs(UI.memberRows) do row:Hide() end
-    local solo = StigfinnarenDB.solo
-    soloButton(solo and "Share the route" or "Level solo")
-    UI.soloNote:SetText(solo and "Levelling on your own" or "Nobody else here has Stigfinnaren")
-    UI.soloNote:Show()
-    UI.secGroup:SetHeight(20 + 17 + 4)
-    UI.secGroup:Show()
-  else
-    UI.secGroup:Hide()
-  end
-
   -- now card
   local card, step = UI.card, r.current
   UI.nowStep = step
@@ -1674,7 +1592,9 @@ function UI.Render()
 
   -- stack sections
   local top = -25
-  for _, sec in ipairs({ UI.secLevel, UI.secGroup, UI.secTabs, UI.secNow, UI.secAsk, UI.secNext, UI.secSugg, UI.secAddons, UI.secFoot }) do
+  local secs = { UI.secLevel, UI.secTabs, UI.secNow, UI.secAsk, UI.secNext, UI.secSugg, UI.secAddons, UI.secFoot }
+  if UI.secStory then table.insert(secs, 2, UI.secStory) end
+  for _, sec in ipairs(secs) do
     if sec:IsShown() then
       sec:ClearAllPoints()
       sec:SetPoint("TOPLEFT", UI.frame, "TOPLEFT", 1, top)

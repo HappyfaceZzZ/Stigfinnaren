@@ -62,8 +62,8 @@ the same way, but treats it as a **map of what is left** instead of a checklist:
    Right-click the minimap icon for the options.
 7. **Bring friends.** If everyone in the party has Stigfinnaren, you share one route
    automatically. Nothing to set up.
-   Only grouped for fun? **Level solo** in the window's Group section (or `/sf solo`) keeps
-   your own route, and the group cards stay away. **Later** while grouped hides a quest for
+   Only grouped for fun? `/sf solo` (or **Level on your own in a group** in the
+   options) keeps your own route, and the group cards stay away. **Later** while grouped hides a quest for
    now; solo, Later quests are kept for when you play with friends.
 
 Type `/sf help` in game for every command.
@@ -230,6 +230,12 @@ window to the current step only.
 Everyone in the party who runs Stigfinnaren shares progress through addon messages. The
 window lists each member with their level, XP and distance, or the zone they are in when
 it differs from yours. Elite quests are only kept while you are in a group.
+
+**Who leads?** The highest level among you always leads the route, whoever is party leader. At the
+same level the party leader does. `/sf group` tells you who it is.
+
+**Dungeon quests (Zone mode):** a quest for a dungeon you can take close by gets a card, and so does a
+dungeon you still have quests for when the route is about to leave the area. Any group size.
 
 **Handed yours in?** When you stand at a hand-in (or pick-up) that only a friend still needs,
 it is no longer your Now step: you get your next step, with a gray chip

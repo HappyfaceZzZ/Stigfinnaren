@@ -1,9 +1,87 @@
 # Handoff
-Updated: 2026-12-07 (flight shortcut)
+Updated: 2026-12-21T14:33+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
-Status: pushed 0f57e8c (12-10): Follow TUG exactly, Questie yes-cache, Already done, /sf report
+Status: all 12-21 work (story, zone choice, flow, group, dungeon quests) committed, pushed and installed on the user's word 12-21; older "NOT installed / uncommitted" notes below are history. Next: user tries it in game (/reload; the friend needs the same version)
 
 ## Latest request and current task
+12-21 FLOW (newest): user asked for a hard look at the quest flow (no needless running, hand in what you stand next
+to), a play-through of Hillsbrad with all quests, and an account of it. Simulated with the real addon + real quest
+data (scratch world.py, walk.lua, hb.py, hb2.py, any.py; not in the game). Fixed: Locate = an objective's own mobs before cloth,
+shops and chests all over the world; Router R.BORDER = 1000 yd = a neighbour zone's steps just over the border are
+planned with this zone; Main HANDIN_PASS = a finished quest whose NPC you walk past goes first; beenThere = a
+friend's hand-in no longer flips Now at the 60 yd edge; sharedOnce + SHARED_NEAR = shared quests only: one being
+ahead doesn't drop a quest for the other; Story S.OnePerson = cloth donations are no story; story quest only when
+closer than the log's nearest step. Hillsbrad+Alterac solo: lvl 32 14 283 -> 10 060 yd, lvl 29 8 203 -> 4 305 yd.
+Group 32+29: the back-and-forth is gone, but the two still spend much of the time > 250 yd apart, and the leader
+walks 14 470 yd (all quests) vs 10 060 solo. That is the known weak spot. Tests added (24b, 24m, 24m2).
+522 checks OK, zone_check errors [].
+User asked about XP: the simulation gave too few kills (8 per quest). With likelier kills (hbx.py) lvl 29 starting half
+way dings 30 at the first Southshore hand-ins and 31 at Stormwind Ho!, so the 4 305 yd figure is too short: about
+12 300 yd and 18 hand-ins, no Lua errors. New quests are picked up as they level. Addon unchanged by this. Install still awaits a yes.
+User (firm rule): THE HIGHEST LEVEL ALWAYS LEADS. GP.Planner(me, leader, myLevel): highest level, tie = party leader, then
+name; also whose picked guide part counts. README updated. Fixed too: a follower did not know the leader's step when the
+same quest has another step id for them (Main known()), so both could wait for each other forever; own kills in the same
+place go before helping (SAME_PLACE 60). Group replay 32+29 with XP: 17 of 18 quests done by both, no deadlock, but
+still > 250 yd apart in about two thirds of the turns. Both players need the same addon version.
+Then replayed with two who KEEP TOGETHER (hb3.py, as the user plays): 18 of 18 quests done by both, arrows at the same
+place in 379 of 396 turns (shared only: 360 of 372), never > 250 yd apart, 32 -> 33 and 29 -> almost 31, about 13 000 yd each.
+So the "apart" figures above came from the simulation, not the addon. No addon change in that turn. NOT installed (user has not answered the question).
+User: DUNGEON QUESTS ARE ABOUT THE MOST IMPORTANT. The old dungeon card needs 3+ in the group, so a duo never saw one, and
+Zone mode was silent about them. Built (Zone mode, option `dungeons`, any group size): NextZone.Scan also collects
+NZ.dungeon, NZ.Dungeons(); cards dungeontake<zone> (quests within 300 yd) and dungeonleave<zone> (route leaves, dungeon
+within 3000 yd, quests in the log); a dungeon Do step says "inside X". Test 24m3, README. 532 checks OK, zone_check errors [].
+City of Dalaran (Attune 28-35): An Alarming Request -> Heart of Disruption (key) + Starving Arcane at Modera; A Green Sample
+and Power Overwhelming in Stormwind. The simulation does not play inside dungeons. NOT installed, uncommitted.
+12-21 NEWEST: user: give choices of next zone when a zone is done (STV has too many Horde). Built: S.Onwards (up to
+S.CHOICES=4), S.Asks, rows in the gold box, S.onZone -> StigfinnarenChar.storyNext[map]; storyTake never picks a zone
+while d.choose; empty Now card says "Where to next?". In a group the route leader's choice decides (not synced).
+All 517 checks OK, zone_check errors []. NOT installed (picture shown), uncommitted.
+12-21 LATEST: user asked if lvl 29+32 works in Hillsbrad, then "forsok fixa bada": (1) groupLow(player) in Main.lua:
+the zone story and the leads go by the group's lowest level; (2) S.Onward (Story.lua) puts zones with >= S.READY (8)
+doable quests first, counted at your level, +S.GAIN (2) while this zone's story isn't told. Hillsbrad -> STV, but told
+at 29 -> Wetlands; every other zone in arc.py unchanged. Tests added; the random-routes test lists its orders once
+(suite 117 s -> 13 s). NOT installed, uncommitted.
+12-21 newest: user: "ta bort group, den ger inget". The whole Group box is REMOVED from UI.lua (solo stays as
+/sf solo and in the options); tests and README adjusted. User said "skippa test nu": NOTHING RUN after the
+removal (last 514 OK was before it). NOT installed, uncommitted. Run tests before a commit unless told not to.
+Slow test (2 min): the "random routes" part in main() builds all 9! orders 150 times; could be built once.
+12-21: user wants headings that tell the window's lists apart. Added UI.Heading (gold name + gray
+explanation) on Zone story, Group, Now, Next, Suggestions. NOT installed yet: shown first, awaiting OK. Group's text is now "friends' level and distance" (the first one was unclear). All 514 checks OK (12-21).
+12-21 BUILT, INSTALLED (user said yes), ALL TESTS OK, UNCOMMITTED: the zone's story. The side
+frame is gone; Story.lua now makes a gold section between XP / hour and Now (UI.secStory). S.Arc =
+1-3 chapters per zone (score: quests here + 2 x people + 3 x dungeon quests + elite at the end +
+ends in another zone; >= 60 % of the best; lowest level first), S.Told = chapter/quest you're on,
+S.Onward = next zone (level fit + breadcrumb + where the chapters go; not cities, not told ones).
+Main: storyNow/storyTake/storyStep: with nothing left in the log for the zone, Now takes the
+story's next quest (main, side stories while main waits for a level, then the breadcrumb, then
+the next zone's story). Later skips it. A line in chat + flash when a zone is told. Option
+`story`, /sf story. Tests 24n. On real Forever data (scratch flow.py) an empty log at Elwynn led
+on by itself: Westfall, Redridge, Duskwood, Wetlands, Dustwallow, Badlands...
+Next: user tries it in game (/reload), then ask commit and push.
+12-21 later still: v3 look is "better"; user wants ONE main questline per zone (the big one that
+leads on). They play FOREVER, not Classic. Looked for data: Questie has no such field; the wiki's
+warcraft.wiki.gg/wiki/Forever_campaign says where each zone leads on but its Forever quest pages
+(tried Westfall, Duskwood, Hillsbrad) do not exist; whether the client's C_QuestLine has data is
+unknown (could be probed in game). Proposed: compute it from Questie's Forever quests: quests in
+the zone + 2 x NPCs + 3 x dungeon quests, highest = main story (only worked out by hand so far);
+box shows the main story, others folded as side stories. NOT built, awaiting OK.
+12-21 later: user wants the story NOT as a side frame but as a small gold-edged box inside the
+window, between the XP / hour section (UI.secLevel) and the Now/Next log (sketch): one line per
+chain, under it a line with a dot per quest (done = gold, now = big, another zone = blue), hover
+= quest + NPC + zone, click = arrow. v2 was unclear (one quest or three?); v3 shown: separate block per story, "quest 5 of 13", what to do now under the dots. NOT built yet:
+awaiting OK, then rebuild Story.lua's frame as a section in UI.lua's stack; show before install.
+12-21 user: Zone mode did not say to hand in quests right next to them. Reproduced (test 24m)
+and fixed in Main plan(): a hand-in finished in MY log within HANDIN_NEAR 120 yd (kept to
+HANDIN_KEEP 180) goes first, solo, as planner and as follower; Later/Not now/Already done now
+work on log quests in Zone mode; shared-only keeps your own finished hand-ins.
+Same turn, user wants the zone's main story/breadcrumb quests in a frame of their own (like
+attunements, per zone). Built: new Story.lua (chains of 3+ from Questie pre/next/breadcrumb,
+side frame, click = arrow), option `story`, /sf story, G.ZoneMap (caves count as the zone),
+test 24n. Full suite incl. 24m and 24n: ALL TESTS OK (12-21). User then said: SHOW ME BEFORE INSTALLING. The install had
+already run (told the user, not to /reload); a mockup was shown. Known weak spot: an opened
+chain whose quests share one name lists the same text many times. Awaiting the user's view of
+the look; then ask before commit/push.
+
 User: "then run the test :)" = build and run the play-through bot (option 2 of the testing
 ideas), then fix what it finds. Done. Next: user feedback, then ask to commit and push.
 Still only offered, not requested: static checks/CI, in-game `/sf selftest`, CurseForge

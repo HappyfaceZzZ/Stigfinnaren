@@ -22,6 +22,7 @@ R.SWITCH = 400     -- yards saved before the current step is replaced
 R.TUG_YARDS = 75   -- yards each pair of steps out of TUG's order costs
 R.AT = 100         -- yards: you're at the now step (doing it) - it stays
 R.NEAR = 60        -- yards: "same area as next"
+R.BORDER = 1000    -- Zone mode, yards: steps of a neighbour zone this close to this zone's count as here
 R.ZONE_WINDOW = 40 -- Zone mode: steps planned in one go
 
 local MOVABLE = { accept = true, ["do"] = true, turnin = true, ["goto"] = true }
@@ -236,7 +237,29 @@ function R.Plan(o)
     if start.map and byMap[start.map] and #free(start.map) > 0 then first = start.map end
     for _, m in ipairs(maps) do if not first and #free(m) > 0 then first = m end end
     if first then
-      local q2, used = free(first), {}
+      -- a zone's border is only a line on the map: what lies just across it is planned together
+      -- with this zone, so you don't turn back at the border and come again later
+      local reach, here = {}, { start }
+      for _, s in ipairs(byMap[first]) do reach[s] = true; here[#here + 1] = o.point(s, start) end
+      for _, m in ipairs(maps) do
+        if m ~= first then
+          for _, s in ipairs(byMap[m]) do
+            local p = o.point(s, start)
+            for _, h in ipairs(here) do
+              local d = dist(h, p)
+              if d and d <= R.BORDER then reach[s] = true break end
+            end
+          end
+        end
+      end
+      local q2, used = {}, {}
+      for _, s in ipairs(queue) do
+        if reach[s] then
+          local ok = true
+          for _, t in ipairs(queue) do if not reach[t] and needs(s, t) then ok = false break end end
+          if ok then q2[#q2 + 1] = s end
+        end
+      end
       for _, s in ipairs(q2) do used[s] = true end
       zoneOnly = #q2
       for _, m in ipairs(maps) do

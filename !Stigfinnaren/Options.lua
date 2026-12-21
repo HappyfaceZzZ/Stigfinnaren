@@ -16,6 +16,7 @@ O.SECTIONS = {
   } },
   { "Speed helpers", {
     { "zoneMode", "Zone mode", "You pick up the quests you like; the route does the ones in your log in the fastest order. Off: TUG mode, TUG's quests in TUG's order. Also in the guide menu (/sf zone)." },
+    { "story", "Zone mode: the zone's story", "A gold box above Now: the zone's biggest quest chains as chapters, a dot per quest, and the zone it leads on to. With nothing left in your log here, the route takes the story's next quest (/sf story)." },
     { "sharedOnly", "Group: shared quests only", "In a group, only the quests everyone still needs (and flights, hearth). Off: everyone's quests, shared ones first (/sf shared)." },
     { "tugOrder", "Follow TUG's order exactly", "Steps in TUG's order, no quests left out as slow. Off: the nearest step first and slow quests left out (/sf tug)." },
     { "auto", "Accept and turn in TUG quests", "Only quests the route wants. Hold Shift at the NPC to do it yourself (/sf auto)." },

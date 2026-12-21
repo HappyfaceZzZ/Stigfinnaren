@@ -3,8 +3,8 @@
 --   S  state: level, xp, position
 --   T  guide steps the member still has to do (from their own sync)
 --   L  quest log with progress
---   P  the shared route (only the planner sends it: the party leader, or the
---      alphabetically first member with the addon if the leader doesn't have it)
+--   P  the shared route (only the planner sends it: the highest level among you with the addon;
+--      the same level: the party leader, else the alphabetically first)
 --   H  hello: "send me everything"
 --   C  the group's answer to "help X catch up?" ("Kalle:1" / "Kalle:0")
 --   W  the one ahead of a split group waits for the others ("1") or not ("0")
@@ -202,12 +202,14 @@ end
 
 function GP.Active() return GP.Count() > 0 end
 
--- who works out the route
-function GP.Planner(me, leader)
-  if leader == me then return me end
-  if leader and GP.members[leader] then return leader end
-  local best = me
-  for name in pairs(GP.members) do if name < best then best = name end end
+-- who works out the route: the highest level always leads (the same level: the party leader,
+-- else the first by name)
+function GP.Planner(me, leader, myLevel)
+  local best, top = me, myLevel or 0
+  for name, m in pairs(GP.members) do
+    local l = m.level or 0
+    if l > top or (l == top and best ~= leader and (name == leader or name < best)) then best, top = name, l end
+  end
   return best
 end
 

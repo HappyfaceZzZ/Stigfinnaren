@@ -9,7 +9,7 @@ local DB_DEFAULTS = { compact = false, hidden = false, hideGuidelime = true, arr
                       minimapIcon = {}, abandon = true, flightpaths = true, hearth = true, trainer = true,
                       supplies = true, questItems = true, tracker = true, session = true,
                       dungeons = true, talents = true, rested = true, groupWait = true, solo = false,
-                      addonPanel = true, upgrades = true, tugOrder = true }
+                      addonPanel = true, upgrades = true, tugOrder = true, story = true }
 local CHAR_DEFAULTS = { later = {}, postpone = {}, sticky = {}, dismissedClass = {}, pace = {}, clock = {},
                         keepQuests = {}, keepItems = {}, fpIgnore = {}, taxi = {}, bind = {}, upgradeIgnore = {},
                         dungeonIgnore = {}, dungeonRuns = {}, added = {}, doneByHand = {} }
@@ -203,7 +203,7 @@ local function playerPoint()
   if G.InInstance() then return nil end
   local px, py, inst = G.PlayerWorld()
   if not px then return nil end
-  return { wx = px, wy = py, inst = inst, radius = 0, map = G.PlayerMap() }
+  return { wx = px, wy = py, inst = inst, radius = 0, map = G.ZoneMap(G.PlayerMap()) }
 end
 
 -- learn where you walk from one zone into another (for the route line)
@@ -289,6 +289,18 @@ local function logStep(id, k)
   end
   return s
 end
+-- Zone mode: the story's next quest to take, a step of its own
+local function storyStep(id)
+  local key = "story:QA:" .. id
+  local s = addedCache[key]
+  if not s then
+    local q = { id = id, kind = "QA", name = G.QuestName(id) }
+    s = { key = key, kind = "accept", index = id * 3, guide = LOG_GUIDE, quests = { q }, todoQuests = { q },
+          status = "todo", story = true }
+    addedCache[key] = s
+  end
+  return s
+end
 -- ids in the group's shared order ("order.index") for steps that aren't TUG's: a friend's quest
 -- log step or added quest; an added step you have yourself is the same table as yours
 otherStep = function(id)
@@ -307,7 +319,7 @@ otherStep = function(id)
   elseif order ~= LOG_GUIDE.order then
     return nil
   end
-  if r == 0 then return nil end
+  if r == 0 then return order == LOG_GUIDE.order and storyStep(qid) or nil end
   return logStep(qid, r == 1 and "QC" or "QT")
 end
 local focusQuests
@@ -615,8 +627,10 @@ local function publish(sync, force)
   GP.Send("S", GP.EncodeState(sync.player, playerPoint(), zoneName(), partLeft(sync)), force)
   GP.Send("T", GP.EncodeSteps(steps, behind), force)
   if GP.myWait ~= nil then GP.Send("W", GP.myWait and "1" or "0", force) end
-  -- the leader's picked guide part is the group's (also for someone who joins later)
-  if StigfinnarenChar.guideFrom and G.LeaderName() == G.MyName() then GP.Send("G", StigfinnarenChar.guideFrom, force) end
+  -- the picked guide part of the one who leads is the group's (also for someone who joins later)
+  local leads = G.LeaderName()
+  if GP.Active() then leads = GP.Planner(G.MyName(), leads, sync.player.level) end
+  if StigfinnarenChar.guideFrom and leads == G.MyName() then GP.Send("G", StigfinnarenChar.guideFrom, force) end
   GP.Send("L", GP.EncodeLog(G.LogQuests()), force)
   local c = GP.EncodeChoice()
   if c then GP.Send("C", c, force) end
@@ -647,6 +661,102 @@ local function grindFor(need, start, player)
   })
   grindCache = { key = key, pos = start, best = best }
   return best
+end
+
+-- in a group: the lowest level among you (a quest should be one everyone can take)
+local function groupLow(player)
+  local low = player.level
+  if GP.Active() then
+    for _, m in pairs(GP.members) do if m.level and m.level < low then low = m.level end end
+  end
+  return low
+end
+
+-- the quests of a zone that lead on to another one (looked up again every few seconds at most)
+local leadsCache = {}
+local function leadsHere(map, player)
+  local who, low = player, groupLow(player)
+  local c = leadsCache
+  if c.map == map and c.level == low and c.list == SF.NextZone.list and GetTime() - c.at < 5 then return c.leads end
+  if low < player.level then
+    who = {}
+    for k, v in pairs(player) do who[k] = v end
+    who.level = low
+  end
+  local forYou = function(id) return SF.Search.ForYou(id, player, G) and G.QuestieDoable(id) ~= false end
+  leadsCache = { map = map, level = low, list = SF.NextZone.list, at = GetTime(),
+                 leads = SF.NextZone.Leads(map, who, G, forYou) }
+  return leadsCache.leads
+end
+
+-- Zone mode: where you are in the zone's story, and the zone it leads on to (Story.lua)
+local function storyZone(m)
+  local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+  return info and info.name or nil
+end
+local onwardCache = {}
+local function storyNow(player, start)
+  local db, S = StigfinnarenDB, SF.Story
+  if not (db.zoneMode and db.story and start and start.map) then return nil end
+  local map = start.map
+  local d = { map = map, zone = storyZone(map), zoneName = storyZone, loading = S.data == nil,
+              told = { chapters = {}, side = {} } }
+  if d.loading then return d end
+  local o = {
+    level = groupLow(player), zoneName = storyZone, city = function(n) return SF.Chores.CITIES[n] end,
+    doable = function(id) return G.QuestieDoable(id) ~= false end,
+    forYou = function(id) return SF.Search.ForYou(id, player, G) end,
+    leads = leadsHere(map, player),
+  }
+  o.near = function(m)
+    local c = S.Arc(m, G, o.forYou)[1]
+    local p = c and locate({ kind = "accept", quests = { { id = c.ids[1], kind = "QA" } } }, start)
+    return p and p.inst == start.inst
+  end
+  d.told = S.Told(map, G, o, (StigfinnarenChar.storyPick or {})[map])
+  -- (every zone is weighed: only now and then)
+  local c = onwardCache
+  if c.map ~= map or c.level ~= o.level or c.leads ~= o.leads or c.data ~= S.data or GetTime() - c.at > 10 then
+    c = { map = map, level = o.level, leads = o.leads, data = S.data, at = GetTime(), zones = S.Onwards(map, G, o) }
+    onwardCache = c
+  end
+  -- the next zone is yours to choose; with one only, that is the one
+  d.choices = c.zones
+  local pick = (StigfinnarenChar.storyNext or {})[map]
+  for _, z in ipairs(d.choices) do if z.map == pick then d.onward = z end end
+  if not d.onward and #d.choices == 1 then d.onward = d.choices[1] end
+  d.choose = not d.onward and #d.choices > 1
+  d.opts = o
+  return d
+end
+-- the quest the story wants you to take next, when your log has nothing left in this zone
+-- (empty = nothing anywhere: then also the next zone's story, wherever it starts)
+local function storyTake(player, start, empty)
+  local d = storyNow(player, start)
+  if not d or d.loading then return nil end
+  local function free(id)
+    return id and not G.LogQuest(id) and not G.IsCompleted(id) and not StigfinnarenChar.later[id]
+      and not notNow[id] and not (StigfinnarenChar.postpone or {})[id]
+  end
+  local function from(told)
+    local n = told.now and told.now.next
+    if n and n.kind == "QA" and free(n.id) then return n.id end
+    for _, c in ipairs(told.chapters) do
+      if c.next and c.next.kind == "QA" and free(c.next.id) then return c.next.id end
+    end
+  end
+  local function side()
+    for _, c in ipairs(d.told.side) do
+      if c.next and c.next.kind == "QA" and free(c.next.id) then return c.next.id end
+    end
+  end
+  -- the main story waits for a level: the zone's other stories meanwhile; told: onwards
+  local id = from(d.told) or (d.told.now and side())
+  if id then return id end
+  local on = d.onward
+  if on and on.quest and free(on.quest.id) then return on.quest.id end
+  if not empty then return nil end
+  return on and from(SF.Story.Told(on.map, G, d.opts)) or side()
 end
 
 local function suggestions(player, routed)
@@ -726,8 +836,8 @@ local function suggestions(player, routed)
     end
     out[#out + 1] = {
       id = "catchup", kind = "ask", title = title,
-      text = (target == me) and "Should the route help you catch up? Your best quests go first. No: the route follows the leader's part."
-                            or ("Should the route help " .. target .. " catch up? " .. target .. "'s best quests go first, the others get XP from your kills. No: the route follows the leader's part."),
+      text = (target == me) and "Should the route help you catch up? Your best quests go first. No: the route follows the highest level's part."
+                            or ("Should the route help " .. target .. " catch up? " .. target .. "'s best quests go first, the others get XP from your kills. No: the route follows the highest level's part."),
     }
   end
   local IN, db, ch = SF.Insights, StigfinnarenDB, StigfinnarenChar
@@ -893,6 +1003,48 @@ local function suggestions(player, routed)
       end
     end
   end
+  -- Zone mode: dungeon quests to take next to you, and a dungeon close by you have quests for when
+  -- the route is about to leave (their Do steps have no place on the map, so the route can't say it)
+  if db.zoneMode and db.dungeons and start and start.map and SF.NextZone.dungeon then
+    local NZ = SF.NextZone
+    local function names(list, max)
+      local t = {}
+      for i, q in ipairs(list) do if i <= max then t[#t + 1] = q.name end end
+      return table.concat(t, ", ") .. (#list > max and (" and " .. (#list - max) .. " more") or "")
+    end
+    local leaving = true
+    for _, s in ipairs({ routed.current, unpack(routed.upcoming or {}) }) do
+      local q = s and s.quests and s.quests[1]
+      -- (its own hand-in waits for the run)
+      local p = q and not G.QuestDungeonZone(q.id) and locate(s, start)
+      local y = p and G.Distance(start, p)
+      if p and (p.map == start.map or (y and y <= SF.Router.BORDER)) then leaving = false break end
+    end
+    local list = NZ.Dungeons(player, G, {
+      forYou = function(id) return SF.Search.ForYou(id, player, G) and G.QuestieDoable(id) ~= false end,
+      skip = function(id) return ch.later[id] or notNow[id] or (ch.postpone or {})[id] or false end,
+      point = function(id, kind)
+        return locate({ kind = kind == "QA" and "accept" or "turnin", quests = { { id = id, kind = kind } } }, start)
+      end,
+      dist = function(p) return G.Distance(start, p) end,
+    })
+    for _, d in ipairs(list) do
+      local near, far = {}, {}
+      for _, q in ipairs(d.take) do
+        if q.dist and q.dist <= NZ.TAKE_NEAR then near[#near + 1] = q else far[#far + 1] = q end
+      end
+      if #near > 0 and not ch.dismissedClass["dungeontake" .. d.zone] then
+        out[#out + 1] = { id = "dungeontake" .. d.zone, prio = 2, point = near[1].point, goLabel = "Take: " .. near[1].name,
+          title = (#near == 1 and "Dungeon quest close by: " or #near .. " dungeon quests close by: ") .. d.name,
+          text = "Take " .. names(near, 3) .. "." }
+      end
+      if leaving and #d.log > 0 and d.dist and d.dist <= NZ.LEAVE_NEAR and not ch.dismissedClass["dungeonleave" .. d.zone] then
+        out[#out + 1] = { id = "dungeonleave" .. d.zone, prio = 2, title = "Before you leave: " .. d.name,
+          text = #d.log .. (#d.log == 1 and " quest" or " quests") .. " for it in your log. Find a group now, or come back later."
+            .. (#far > 0 and (" Not taken yet: " .. names(far, 3) .. ".") or "") }
+      end
+    end
+  end
   -- Zone mode, nothing left in your log for this zone: the quests here that lead on
   if StigfinnarenDB.zoneMode and start and start.map and SF.NextZone.list then
     local left = false
@@ -901,19 +1053,8 @@ local function suggestions(player, routed)
       if p and p.map == start.map then left = true break end
     end
     if not left then
-      local forYou = function(id) return SF.Search.ForYou(id, player, G) and G.QuestieDoable(id) ~= false end
-      -- in a group: quests everyone can take, so by the lowest level among you
-      local who, low = player, player.level
-      if GP.Active() then
-        for _, m in pairs(GP.members) do if m.level and m.level < low then low = m.level end end
-      end
-      if low < player.level then
-        who = {}
-        for k, v in pairs(player) do who[k] = v end
-        who.level = low
-      end
       local n = 0
-      for _, q in ipairs(SF.NextZone.Leads(start.map, who, G, forYou)) do
+      for _, q in ipairs(leadsHere(start.map, player)) do
         if n >= SF.NextZone.SHOW then break end
         if not StigfinnarenChar.added[q.id] then
           n = n + 1
@@ -944,7 +1085,7 @@ SF.SUGG_DEFAULT = 6   -- class quests
 function SF.RankSuggestions(cards, start, dist, speed)
   for i, c in ipairs(cards) do
     c._i = i
-    c.prio = SF.SUGG_PRIO[c.id] or SF.SUGG_DEFAULT
+    c.prio = SF.SUGG_PRIO[c.id] or c.prio or SF.SUGG_DEFAULT
     if c.point and start and not c._where then
       local d = dist(start, c.point)
       if d then
@@ -967,7 +1108,24 @@ end
 -- Route + everything the window and the map need, from the last sync.
 -- Cheap enough to run every few seconds while you move.
 local lastRouteFirst      -- the shared route's first step (may be someone else's hand-in)
+local SHARED_NEAR = 2000 -- yards: shared quests only: with something shared this close, your own wait
+local sharedOnce = {}     -- quests everyone in the group had: shared until done, also when one is ahead
+local beenThere = {}      -- someone else's steps you've been at (key -> true), until they're done
+local SAME_PLACE = 60     -- yards between two kill areas that count as one place
 local THEIRS_HERE = 60   -- yards: at someone else's hand-in, it's theirs, not your Now
+local STORY_LOG = 18     -- quests in your log before the story stops asking you to take more
+local HANDIN_NEAR = 120  -- yards: Zone mode, a finished quest's NPC this close is the Now step...
+local HANDIN_PASS = 25   -- yards extra: on the way to one of them, another this little out of the way goes first
+local HANDIN_KEEP = 180  -- ...and stays it until you're this far away (no flicker at the edge)
+-- a hand-in whose quests are all complete in your own log
+local function finishedByMe(s)
+  local qs = s.kind == "turnin" and (s.todoQuests or s.quests) or {}
+  for _, q in ipairs(qs) do
+    local lq = q.kind == "QT" and G.LogQuest(q.id)
+    if not (lq and lq.complete) then return false end
+  end
+  return #qs > 0
+end
 local function plan(sync)
   local player = sync.player
   local start = playerPoint()
@@ -1012,7 +1170,7 @@ local function plan(sync)
   else
     lastJoin = {}
   end
-  local planner = view and GP.Planner(me, G.LeaderName())
+  local planner = view and GP.Planner(me, G.LeaderName(), player.level)
   local behind, gap, catchup, behindQuests
   if view then
     local levels = GP.Levels(view, me, player)
@@ -1081,7 +1239,14 @@ local function plan(sync)
   local zoneSet
   if StigfinnarenDB.zoneMode and which ~= "focus" then
     local names = view and view.names or { me }
-    local logs = { [me] = G.LogQuests() or {} }
+    -- your log, without what you said Later (or Already done) to
+    local mine, wait = {}, StigfinnarenChar.postpone or {}
+    for id, lq in pairs(G.LogQuests() or {}) do
+      if not StigfinnarenChar.later[id] and not notNow[id] and not wait[id] and not G.IsCompleted(id) then
+        mine[id] = lq
+      end
+    end
+    local logs = { [me] = mine }
     for _, n in ipairs(names) do
       if n ~= me then logs[n] = (GP.members[n] and GP.members[n].log) or {} end
     end
@@ -1135,11 +1300,65 @@ local function plan(sync)
         end
       end
     end
-    -- shared quests only: steps everyone needs (nothing shared: everything)
+    -- shared quests only: steps everyone needs (nothing shared: everything), and what you have
+    -- finished (your friend may have handed it in already)
     if view and StigfinnarenDB.sharedOnly and #names > 1 then
       local shared = {}
-      for _, s in ipairs(out) do if #who[s] >= #names then shared[#shared + 1] = s end end
-      if #shared > 0 then out = shared end
+      -- (one of you finishing it first doesn't take it from the others' route)
+      for _, id in ipairs(ids) do
+        local all = true
+        for _, n in ipairs(names) do if not logs[n][id] then all = false break end end
+        if all then sharedOnce[id] = true end
+      end
+      for _, s in ipairs(out) do
+        local both = false
+        for _, q in ipairs(s.todoQuests or s.quests or {}) do both = both or sharedOnce[q.id] end
+        if both or #who[s] >= #names or finishedByMe(s) then shared[#shared + 1] = s end
+      end
+      -- a quest one of you has with nothing shared anywhere near it comes along too: it goes before
+      -- you leave the area (often a follow-up the other is about to take). Measured from quest to
+      -- quest, not from you: the list doesn't change while you walk
+      if #shared > 0 then
+        local at, inShared = {}, {}
+        for _, s in ipairs(shared) do
+          inShared[s] = true
+          -- (a hand-in only one of you has left holds nobody up)
+          if s.kind == "do" or #who[s] >= #names then at[#at + 1] = start and locate(s, start) or nil end
+        end
+        for _, s in ipairs(out) do
+          local p = start and s.kind == "do" and not inShared[s] and locate(s, start)
+          if p then
+            local alone = true
+            for _, o in ipairs(at) do
+              local d = G.Distance(p, o)
+              if d and d < SHARED_NEAR then alone = false break end
+            end
+            if alone then shared[#shared + 1] = s end
+          end
+        end
+        out = shared
+      end
+    end
+    -- nothing left in the logs for this zone: the story's next quest, or the one that leads on
+    if start and start.map and StigfinnarenDB.story then
+      local here, near = false, nil
+      for _, s in ipairs(out) do
+        local p = locate(s, start)
+        if p and G.ZoneMap(p.map) == start.map then here = true break end
+        local d = p and G.Distance(start, p)
+        if d and (not near or d < near) then near = d end
+      end
+      local n = 0
+      for _ in pairs(G.LogQuests() or {}) do n = n + 1 end
+      local id = not here and n < STORY_LOG and storyTake(player, start, #out == 0)
+      local s = id and storyStep(id)
+      -- (what your log has left just over the zone's border comes first when that is closer)
+      local p = s and near and locate(s, start)
+      if p and (G.Distance(start, p) or 0) > near then s = nil end
+      if s then
+        out[#out + 1] = s
+        who[s] = { me }
+      end
     end
     zoneSet = {}
     for _, s in ipairs(out) do
@@ -1161,11 +1380,28 @@ local function plan(sync)
     return p
   end
   local route, info, switched
-  if view and planner ~= me and GP.PlanFresh() then
+  if view and planner ~= me and GP.PlanFresh() and GP.plan.from == planner then
     -- follow the planner's order; anything it doesn't list comes after
     route, info = {}, {}
     local used = {}
-    for _, s in ipairs(GP.PlanSteps(byId)) do
+    -- the same quest can be another step for you (you're in different guide parts): found by its quest
+    local mineBy = {}
+    for _, s in ipairs(queue) do
+      for _, q in ipairs(s.todoQuests or s.quests or {}) do
+        local k = q.kind .. q.id
+        mineBy[k] = mineBy[k] or s
+      end
+    end
+    local function known(id)
+      local s = byId(id)
+      if not zoneSet or (s and zoneSet[s]) then return s end
+      for _, q in ipairs(s and s.quests or {}) do
+        if mineBy[q.kind .. q.id] then return mineBy[q.kind .. q.id] end
+      end
+      local kind, quest = tostring(id):match("^%a+:(Q%u):(%d+)$")
+      return kind and mineBy[kind .. quest] or s
+    end
+    for _, s in ipairs(GP.PlanSteps(known)) do
       if view.needers[s] and not used[s] and not (view.onlyShared and not GP.Shared(view, s))
          and not (zoneSet and not zoneSet[s]) then
         used[s] = true; route[#route + 1] = s
@@ -1254,18 +1490,71 @@ local function plan(sync)
     end
   end
 
+  -- a quest done inside a dungeon has no place on the map: the card says which dungeon
+  for _, s in ipairs(route) do
+    local q = s.kind == "do" and s.quests and s.quests[1]
+    local dz = q and G.QuestDungeonZone(q.id)
+    if dz and not (start and locate(s, start)) then
+      info[s] = info[s] or { reasons = {} }
+      if #(info[s].reasons or {}) == 0 then info[s].reasons = { "inside " .. (G.AreaName(dz) or "a dungeon") } end
+    end
+  end
+
   -- the others' own hand-ins and pick-ups stay in the shared order (the planner sends them).
   -- Once you are there (you handed yours in) they aren't your steps any more: yours go on,
   -- and the card says who is still handing in. Further away they are where the group goes.
   local theirsNow = {}
   lastRouteFirst = route[1] and route[1].key
+  -- Zone mode: you're next to the NPC of a quest you have finished: hand it in now, nearest
+  -- first, whatever the route was doing and also when a friend in the group isn't done yet
+  if zoneSet and start then
+    local near, dist, order, at = {}, {}, {}, {}
+    for k, s in ipairs(route) do
+      if finishedByMe(s) and not StigfinnarenChar.sticky[s.key] then
+        local p = locate(s, start)
+        local d = p and G.Distance(start, p)
+        if d and d <= (s.key == lastCurrentKey and HANDIN_KEEP or HANDIN_NEAR) then
+          near[#near + 1], dist[s], order[s], at[s] = s, d, k, p
+        end
+      end
+    end
+    if #near > 0 then
+      table.sort(near, function(a, b)
+        -- the one you're heading for stays first
+        if (a.key == lastCurrentKey) ~= (b.key == lastCurrentKey) then return a.key == lastCurrentKey end
+        if dist[a] ~= dist[b] then return dist[a] < dist[b] end
+        return order[a] < order[b]
+      end)
+      -- ...but not past the NPC of another one: that is handed in in passing
+      local head, pass, extra = near[1], nil, HANDIN_PASS
+      for k = 2, #near do
+        local s = near[k]
+        local e = dist[s] + (G.Distance(at[s], at[head]) or 1e6) - dist[head]
+        if e <= extra and dist[s] < dist[head] then pass, extra = k, e end
+      end
+      if pass then table.insert(near, 1, table.remove(near, pass)) end
+      local r = {}
+      for _, s in ipairs(near) do
+        info[s] = info[s] or { reasons = {} }
+        info[s].reasons = { "finished, and you're next to it" }
+        r[#r + 1] = s
+      end
+      for _, s in ipairs(route) do if not dist[s] then r[#r + 1] = s end end
+      route = r
+    end
+  end
   if view then
     local mine = {}
     local function here(s)
       local p = start and locate(s, start)
       local d = p and G.Distance(start, p)
-      return d ~= nil and d - (p.radius or 0) <= THEIRS_HERE
+      if d ~= nil and d - (p.radius or 0) <= THEIRS_HERE then beenThere[s.key] = true end
+      -- once there you go on, and aren't called back when you walk away from it
+      return beenThere[s.key] == true
     end
+    local still = {}
+    for _, s in ipairs(route) do still[s.key] = true end
+    for k in pairs(beenThere) do if not still[k] then beenThere[k] = nil end end
     local later = {}
     for id in pairs(StigfinnarenChar.later) do later[id] = true end
     for id in pairs(notNow) do later[id] = true end
@@ -1284,6 +1573,31 @@ local function plan(sync)
       end
     end
     if #mine > 0 then route = mine else theirsNow = {} end
+    -- Zone mode: kills only a friend needs, and your own in the same place: yours first. Else you
+    -- could each stand there helping the other, and nobody does anything
+    local function myKills(s)
+      if s.kind ~= "do" then return false end
+      for _, q in ipairs(s.todoQuests or s.quests or {}) do
+        local lq = q.kind == "QC" and G.LogQuest(q.id)
+        if lq and not lq.complete then return true end
+      end
+      return false
+    end
+    local at = zoneSet and start and route[1] and route[1].kind == "do" and not myKills(route[1]) and locate(route[1], start)
+    if at then
+      for k = 2, #route do
+        local s = route[k]
+        local p = myKills(s) and not StigfinnarenChar.sticky[s.key] and locate(s, start)
+        local d = p and G.Distance(at, p)
+        if d and d - (at.radius or 0) - (p.radius or 0) <= SAME_PLACE then
+          -- (a copy: the group's order isn't yours to change)
+          local r = { s }
+          for i, o in ipairs(route) do if i ~= k then r[#r + 1] = o end end
+          route = r
+          break
+        end
+      end
+    end
   end
 
   -- the guide has nothing left and you're not at max level: grind to the next level
@@ -1640,6 +1954,74 @@ UI.onAddonLine = function(line)
   end
 end
 
+-- the story box's quests can be the arrow's goal; a zone's last chapter done is worth a word
+local lastStoryRows, storyOpen, storyAsks = {}, {}, false
+local function storyData(player, start)
+  lastStoryRows = {}
+  local d = storyNow(player, start)
+  -- nothing on the route because you haven't chosen the next zone: say so
+  if SF.Story.Asks(d) then
+    storyAsks = true
+    UI.emptyTitle, UI.emptyText = "Where to next?", "Choose a zone in the gold box above."
+  elseif storyAsks then
+    storyAsks = false
+    UI.emptyTitle, UI.emptyText = nil, nil
+  end
+  if not d or StigfinnarenDB.compact then return nil end
+  local t = d.told
+  if t.now then
+    for _, q in ipairs(t.now.steps) do
+      if q.state ~= "done" and q.state ~= "later" then lastStoryRows["story:" .. q.id] = true end
+    end
+  end
+  if d.onward and d.onward.quest then lastStoryRows["story:" .. d.onward.quest.id] = true end
+  if t.done and storyOpen[d.map] then
+    local on = d.choose and " Choose your next zone." or d.onward and (" On to " .. d.onward.name .. ".") or ""
+    UIErrorsFrame:AddMessage("The story of " .. (d.zone or "this zone") .. " is told." .. on, SF.color.gold[1], SF.color.gold[2], SF.color.gold[3])
+    SF.Print("The story of " .. (d.zone or "this zone") .. " is told." .. on)
+    UI.Flash()
+  end
+  if #t.chapters > 0 then storyOpen[d.map] = not t.done or nil end
+  return d
+end
+SF.Story.onPick = function(key)
+  local d = SF.Story.shown
+  if not d then return end
+  StigfinnarenChar.storyPick = StigfinnarenChar.storyPick or {}
+  StigfinnarenChar.storyPick[d.map] = key
+  SF.Replan()
+end
+-- the zone you want to go to next; the same again: choose anew
+SF.Story.onZone = function(zone)
+  local d = SF.Story.shown
+  if not d then return end
+  local t = StigfinnarenChar.storyNext or {}
+  StigfinnarenChar.storyNext = t
+  t[d.map] = t[d.map] ~= zone and zone or nil
+  SF.Replan()
+end
+-- a click on a quest in it: the arrow shows the way; again goes back to the route
+SF.Story.onGo = function(id)
+  local M, start = SF.Map, playerPoint()
+  if not (M and start) then return end
+  local key = "story:" .. id
+  if M.goal and M.goal.id == key then
+    M.SetGoal(nil)
+  else
+    local lq = G.LogQuest(id)
+    local kind = (not lq and "QA") or (lq.complete and "QT") or "QC"
+    local p = locate({ kind = kind == "QA" and "accept" or kind == "QC" and "do" or "turnin",
+                       quests = { { id = id, kind = kind } } }, start)
+    local what = (kind == "QA" and "Take: " or kind == "QC" and "Do: " or "Hand in: ") .. (G.QuestName(id, G.Questie(id, "name")) or "?")
+    if not p then SF.Print(what .. " has no place on the map.") return end
+    M.SetGoal(key, p, what)
+    SF.Print("Arrow: " .. what .. ". Click it again for the route.")
+  end
+  UI.goalId = M.goal and M.goal.id
+  SF.Story.Paint()
+  UI.Render()
+end
+
 -- Draw the window from the last sync + a fresh route.
 local function draw()
   local sync = SF.sync
@@ -1693,8 +2075,10 @@ local function draw()
   -- a "Go" whose card is gone (done, dismissed) stops
   local focus = focusList(sync, routed.start)
   local goal = SF.Map and SF.Map.goal
-  if goal and not lastSugg[goal.id] and not lastFocusRows[goal.id] then SF.Map.SetGoal(nil) end
+  local story = storyData(p, routed.start)
+  if goal and not lastSugg[goal.id] and not lastFocusRows[goal.id] and not lastStoryRows[goal.id] then SF.Map.SetGoal(nil) end
   UI.goalId = SF.Map and SF.Map.goal and SF.Map.goal.id
+  SF.Try("story", SF.Story.Show, story)
   UI.Update(view, {
     focus = focus,
     rate = rate, routeRate = (not rate) and routed.routeRate or nil, eta = eta,
@@ -2083,7 +2467,7 @@ UI.onAnswer = function(id, yes)
   GP.Choose(lastBehind, yes, G.MyName())
   GP.Send("C", GP.EncodeChoice(), true)
   SF.Print(yes and ("The route helps " .. lastBehind .. " catch up. Change with /sf catchup.")
-              or "Playing as usual: the route follows the leader's part. Change with /sf catchup.")
+              or "Playing as usual: the route follows the highest level's part. Change with /sf catchup.")
   SF.Replan()
 end
 -- Why a quest is (or isn't) on the route, as lines: /sf quest and the "?" part of the tooltips.
@@ -2335,6 +2719,7 @@ SF.On("PLAYER_LOGIN", function()
     SF.Refresh()
     SF.ClassQuests.Scan(G, G.Player(), SF.Replan)
     SF.NextZone.Scan(G, SF.Replan)
+    SF.Story.Scan(G, SF.Replan)
     local ids = G.AllNpcIds()
     if ids then
       SF.Grind.Scan({
@@ -2434,7 +2819,7 @@ local TOGGLES = {
   abandon = "abandon", flightpaths = "flightpaths", hearth = "hearth", trainer = "trainer",
   supplies = "supplies", questitems = "questItems", tracker = "tracker",
   dungeons = "dungeons", talents = "talents", rested = "rested", wait = "groupWait", solo = "solo",
-  panel = "addonPanel", upgrades = "upgrades",
+  panel = "addonPanel", upgrades = "upgrades", story = "story",
 }
 
 -- bags or gear changed: look for upgrades again

@@ -25,6 +25,7 @@ Grind.lua
 Sync.lua
 ClassQuests.lua
 NextZone.lua
+Story.lua
 Search.lua
 Group.lua
 UI.lua
