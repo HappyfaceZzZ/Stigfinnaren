@@ -342,7 +342,7 @@ function GP.WithinHorizon(view, step, name)
 end
 
 -- What the card says about the group for one step.
--- returns { who, mine (you need it too), wait = {"Kalle 4/10"}, share = { id, names }, progress = {"Kalle 4/10"} }
+-- returns { who, mine (you need it too), wait = {"Kalle: Turtle Meat 4/10"}, share = { id, names }, progress = the same }
 function GP.Annotate(step, view, me, Game)
   local names = view.needers[step] or {}
   local a = { wait = {}, progress = {} }
@@ -357,11 +357,23 @@ function GP.Annotate(step, view, me, Game)
     local m = GP.members[name]
     return m and m.log[id]
   end
-  local function progress(q)
-    local h, n = 0, 0
-    for _, o in ipairs(q.objectives or {}) do h = h + (o.have or 0); n = n + (o.need or 1) end
-    if n == 0 then return nil end
-    return h .. "/" .. n
+  -- what a friend still misses, each thing by itself: "Turtle Meat 5/10". The names come from
+  -- your own log (the same quest lists its objectives in the same order); numbers only without it
+  local function progress(q, id)
+    local own = Game.LogQuest(id)
+    own = own and own.objectives or {}
+    local t, named = {}, false
+    for i, o in ipairs(q.objectives or {}) do
+      local h, n = o.have or 0, o.need or 1
+      if h < n then
+        local what = own[i] and (own[i].text or "") or ""
+        what = what:gsub(":?%s*%d+%s*/%s*%d+", ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub(" slain$", "")
+        if what ~= "" then named = true; what = what .. " " end
+        t[#t + 1] = what .. h .. "/" .. n
+      end
+    end
+    if #t == 0 then return nil end
+    return (named and ": " or " ") .. table.concat(t, ", ")
   end
 
   local iNeed = false
@@ -378,12 +390,18 @@ function GP.Annotate(step, view, me, Game)
       for _, name in ipairs(names) do
         local lq = logOf(name, q.id)
         if lq and not lq.complete then
-          local pr = progress(lq)
-          local label = name .. (pr and (" " .. pr) or "")
+          local label = name .. (progress(lq, q.id) or "")
           if q.kind == "QT" and name ~= me then a.wait[#a.wait + 1] = label end
           if q.kind == "QC" and name ~= me then a.progress[#a.progress + 1] = label end
         end
         if lq then has = has or name else lack[#lack + 1] = name end
+      end
+      -- a friend who has theirs already: say so while you still work on it
+      if q.kind == "QC" and iNeed then
+        for _, name in ipairs(view.names) do
+          local lq = name ~= me and logOf(name, q.id)
+          if lq and lq.complete then a.progress[#a.progress + 1] = name .. ": done" end
+        end
       end
       -- someone joins a quest another one already has: it has to be shared
       if #lack > 0 and has then

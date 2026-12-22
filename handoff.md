@@ -1,10 +1,13 @@
 # Handoff
-Updated: 2026-12-21T21:19+01:00
+Updated: 2026-12-22T01:32+01:00
 Writer: Claude; repo: C:\Users\Rasmus\Documents\EgnaWowAddons (git, branch main)
 Status: all 12-21 work (story, zone choice, flow, group, dungeon quests) committed, pushed and installed on the user's word 12-21; older "NOT installed / uncommitted" notes below are history. Next: user tries it in game (/reload; the friend needs the same version)
 
 ## Latest request and current task
-12-21 23:50 NEWEST: the two now find each other (friend's window: "following the group"). User: "he does not get Hillsbrad, it
+12-22 NEWEST: the friend's chip said "Lunarae 6/11" (all objectives added up). Now GP.Annotate names what is missing: "Lunarae: Turtle
+Meat 5/10" (names from your own log), "Lunarae: done" when theirs is complete. Tests added, all OK. Installed, committed and pushed on the user's word; not tried in game yet.
+Group and names work in game now (screenshot: "you lead the route", "Zone Hillsbrad Foothills").
+12-21 23:50: the two now find each other (friend's window: "following the group"). User: "he does not get Hillsbrad, it
 doesn't follow me". The route DID follow (Hillsbrad steps, "for Grim"); the window misled: "Guide: 36-37Arathi (picked)" in Zone
 mode. Changed: Zone mode's line says "Zone <zone of the route>", steps left = the route's, no "Taken early for ...", status
 "following <name>". All tests OK. Installed, committed and pushed on the user's word. Not known: what the user's own Now showed.

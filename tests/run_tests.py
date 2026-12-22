@@ -403,7 +403,32 @@ def group_test(tug):
     check(sa is not None and sa.share is not None and sa.share.names[1] == "Kalle" and sa.who == "Kalle",
           "\"Share with Kalle\" on a quest only Rasmus has")
     check(list(ras.globals().SHARED.values()) == [share_q], "klick delar questen i spelet")
-    check(wa is not None and list(wa.wait.values()) == ["Kalle 3/10"], "\"Wait for Kalle 3/10\" at the turn-in")
+    check(wa is not None and list(wa.wait.values()) == ["Kalle: Ogre 3/10"],
+          "\"Wait for Kalle: ... 3/10\" at the turn-in (%s)" % (wa and list(wa.wait.values())))
+    # a quest with several objectives: each by its name, what is finished left out; done says done
+    ras.execute("""
+      local view = { names = { 'Rasmus', 'Kalle' }, needers = {} }
+      local step = { kind = 'do', quests = { { id = 555001, kind = 'QC' } } }
+      view.needers[step] = { 'Rasmus', 'Kalle' }
+      local own = { complete = false, objectives = { { text = 'Turtle Meat: 9/10', have = 9, need = 10 },
+                    { text = '1/1 Soothing Spices', have = 1, need = 1 }, { text = 'Murloc slain: 2/8', have = 2, need = 8 } } }
+      local game = { LogQuest = function() return own end }
+      local keep = SF.Group.members
+      local function say(log)
+        SF.Group.members = { Kalle = { log = { [555001] = log } } }
+        return table.concat(SF.Group.Annotate(step, view, 'Rasmus', game).progress, ' | ')
+      end
+      PR1 = say(SF.Group.DecodeLog('555001:0:5/10:1/1:8/8')[555001])
+      PR2 = say(SF.Group.DecodeLog('555001:0:5/10:1/1:0/8')[555001])
+      view.needers[step] = { 'Rasmus' }
+      PR3 = say(SF.Group.DecodeLog('555001:1:10/10:1/1:8/8')[555001])
+      own = nil; view.needers[step] = { 'Kalle' }
+      PR4 = say(SF.Group.DecodeLog('555001:0:5/10:1/1:8/8')[555001])
+      SF.Group.members = keep
+    """)
+    pr = [str(ras.globals()["PR%d" % i]) for i in range(1, 5)]
+    check(pr == ["Kalle: Turtle Meat 5/10", "Kalle: Turtle Meat 5/10, Murloc 0/8", "Kalle: done", "Kalle 5/10"],
+          "a friend's progress: each thing by its name, not added up (%s)" % pr)
 
     # Catch-up: Kalle drops to level 19; some steps only Rasmus needs, some only Kalle
     ras.execute("""
